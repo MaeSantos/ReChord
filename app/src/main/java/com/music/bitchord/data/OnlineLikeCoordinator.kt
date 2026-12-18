@@ -56,6 +56,7 @@ object OnlineLikeCoordinator {
     private val desiredStatuses = HashMap<String, LikeStatus>()
     private val inFlightJobs = HashMap<String, Job>()
     private val pendingSongs = HashMap<String, Song>()
+    private val pendingRollbacks = HashMap<String, MutableList<() -> Unit>>()
 
     private val _events = MutableSharedFlow<LikeMutationEvent>(
         extraBufferCapacity = 64,
@@ -76,6 +77,7 @@ object OnlineLikeCoordinator {
             inFlightJobs.clear()
             desiredStatuses.clear()
             pendingSongs.clear()
+            pendingRollbacks.clear()
             active
         }
         jobs.forEach { it.cancel() }
@@ -106,6 +108,9 @@ object OnlineLikeCoordinator {
             }
             desiredStatuses[videoId] = status
             if (song != null) pendingSongs[videoId] = song
+            if (onRollback != null) {
+                pendingRollbacks.getOrPut(videoId) { mutableListOf() }.add(onRollback)
+            }
             LikeState.set(videoId, status)
             if (active) return@synchronized null
 
@@ -123,7 +128,10 @@ object OnlineLikeCoordinator {
                             if (next == null || next == confirmedStatus) {
                                 if (next == confirmedStatus) desiredStatuses.remove(videoId)
                                 if (inFlightJobs[videoId] === createdJob) inFlightJobs.remove(videoId)
-                                if (videoId !in desiredStatuses) pendingSongs.remove(videoId)
+                                if (videoId !in desiredStatuses) {
+                                    pendingSongs.remove(videoId)
+                                    pendingRollbacks.remove(videoId)
+                                }
                                 return@launch
                             }
                             next to pendingSongs[videoId]
@@ -185,6 +193,7 @@ object OnlineLikeCoordinator {
                                     desiredStatuses.remove(videoId)
                                     if (inFlightJobs[videoId] === createdJob) inFlightJobs.remove(videoId)
                                     pendingSongs.remove(videoId)
+                                    pendingRollbacks.remove(videoId)
                                     true
                                 } else {
                                     false
@@ -192,21 +201,22 @@ object OnlineLikeCoordinator {
                             }
                             if (done) break
                         } else {
-                            val shouldRollback = synchronized(stateLock) {
+                            val rollbacksToRun: List<() -> Unit>? = synchronized(stateLock) {
                                 if (myEpoch != resetEpoch) {
-                                    false
+                                    null
                                 } else if (desiredStatuses[videoId] == target) {
                                     desiredStatuses.remove(videoId)
                                     if (inFlightJobs[videoId] === createdJob) inFlightJobs.remove(videoId)
                                     pendingSongs.remove(videoId)
+                                    val callbacks = pendingRollbacks.remove(videoId).orEmpty()
                                     LikeState.set(videoId, confirmedStatus)
-                                    true
+                                    callbacks
                                 } else {
-                                    false
+                                    null
                                 }
                             }
-                            if (shouldRollback) {
-                                onRollback?.invoke()
+                            if (rollbacksToRun != null) {
+                                rollbacksToRun.forEach { it.invoke() }
                                 break
                             }
                         }
@@ -222,6 +232,7 @@ object OnlineLikeCoordinator {
                             }
                             if (videoId !in desiredStatuses) {
                                 pendingSongs.remove(videoId)
+                                pendingRollbacks.remove(videoId)
                             }
                         }
                     }

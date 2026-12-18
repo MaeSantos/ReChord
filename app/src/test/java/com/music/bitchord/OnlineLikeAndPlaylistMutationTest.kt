@@ -209,6 +209,51 @@ class OnlineLikeAndPlaylistMutationTest {
     }
 
     @Test
+    fun followUpCallerRollbackIsInvokedWhenInFlightJobStartedWithoutRollback() = runBlocking {
+        val firstEntered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val attempt = AtomicInteger(0)
+        val secondRolledBack = AtomicBoolean(false)
+
+        OnlineLikeCoordinator.scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        OnlineLikeCoordinator.listenerProvider = { "acct:prof" }
+        OnlineLikeCoordinator.snapshotLikeWriter = { _, _, _, _, _ -> }
+        OnlineLikeCoordinator.rateApi = { _, _ ->
+            if (attempt.incrementAndGet() == 1) {
+                firstEntered.complete(Unit)
+                gate.await()
+                Result.success(Unit)
+            } else {
+                Result.failure(IOException("network down"))
+            }
+        }
+
+        val song = sampleSong("vidRaceRollback")
+        // First caller (e.g., notification) starts job with null onRollback.
+        OnlineLikeCoordinator.setLike(testContext, song.videoId, LikeStatus.LIKE, LikeStatus.INDIFFERENT, song, onRollback = null)
+        firstEntered.await()
+        // Second caller (e.g., MainViewModel) toggles while job is active and supplies onRollback.
+        OnlineLikeCoordinator.setLike(
+            testContext,
+            song.videoId,
+            LikeStatus.INDIFFERENT,
+            LikeStatus.LIKE,
+            song,
+            onRollback = { secondRolledBack.set(true) },
+        )
+        gate.complete(Unit)
+
+        var waited = 0
+        while (OnlineLikeCoordinator.hasPendingMutation(song.videoId) && waited < 100) {
+            delay(10)
+            waited++
+        }
+        assertFalse(OnlineLikeCoordinator.hasPendingMutation(song.videoId))
+        assertTrue(secondRolledBack.get())
+        assertEquals(LikeStatus.LIKE, LikeState.overrides.value[song.videoId])
+    }
+
+    @Test
     fun listenerMismatchMidFlight_clearsPendingMutationCleanly() = runBlocking {
         var activeListener = "acct:one"
         val entered = CompletableDeferred<Unit>()
