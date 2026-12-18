@@ -225,8 +225,14 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
 
     fun toggleFavoriteFromNotification(videoId: String) {
         val previous = LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
-        val currentSong = player?.currentMediaItem?.toSong()
+        val activePlayer = player
+        val currentSong = activePlayer?.currentMediaItem?.toSong()
             ?.takeIf { it.videoId == videoId }
+            ?: activePlayer?.let { p ->
+                (0 until p.mediaItemCount).firstNotNullOfOrNull { idx ->
+                    p.getMediaItemAt(idx).takeIf { it.mediaId == videoId }?.toSong()
+                }
+            }
         OnlineLikeCoordinator.toggleLike(
             context = context,
             videoId = videoId,

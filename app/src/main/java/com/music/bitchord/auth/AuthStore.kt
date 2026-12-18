@@ -59,10 +59,16 @@ class AuthStore(context: Context) {
                 authUser = channelAuthUser,
                 isBrandAccount = channelPageId != null,
             )
-            return listOf(GoogleAccountSession(
+            val migrated = GoogleAccountSession(
                 accountId = sessionId(legacy, channelDataSyncId), cookie = legacy,
                 profiles = listOf(profile), activeProfileId = profile.profileId,
-            )).also { replaceSessions(it) }
+            )
+            return listOf(migrated).also {
+                replaceSessions(it)
+                if (activeAccountId == null) {
+                    select(migrated.accountId, profile.profileId)
+                }
+            }
         }
         set(value) = replaceSessions(value)
 
@@ -77,6 +83,12 @@ class AuthStore(context: Context) {
     val activeSession: GoogleAccountSession?
         get() = sessions.firstOrNull { it.accountId == activeAccountId }
             ?: sessions.firstOrNull()
+
+    /** Effective profile id for the active session, healing legacy or placeholder-null prefs. */
+    val resolvedActiveProfileId: String?
+        get() = activeProfileId
+            ?: activeSession?.activeProfileId
+            ?: activeSession?.profiles?.firstOrNull()?.profileId
 
     fun replaceSessions(value: List<GoogleAccountSession>) {
         prefs.edit().putString(KEY_SESSIONS, value.toJson()).apply()

@@ -854,10 +854,26 @@ internal fun SectionCard(
     }
 }
 
+internal fun filterArtistShelfItems(items: List<ShelfItem>, query: String): List<ShelfItem> {
+    val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return items
+    val terms = tokens.map { com.music.bitchord.data.SearchTerm(it) }
+    return items.filter { item ->
+        terms.all { term -> term.matches(item.title) || term.matches(item.subtitle) }
+    }
+}
+
 @Composable
 internal fun ArtistShelfGridPage(
     shelf: HomeShelf,
     palette: ArtworkPalette,
+    type: BrowseType,
+    searching: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    autoFocusSearch: Boolean,
+    onSearchFocused: () -> Unit,
     onItemClick: (ShelfItem) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     contentPadding: PaddingValues,
@@ -865,18 +881,27 @@ internal fun ArtistShelfGridPage(
     fallbackSongsFor: (ShelfItem) -> List<Song> = { emptyList() },
 ) {
     val gridState = rememberLazyGridState()
-    val cardKeys = remember(shelf.items) { uniqueKeys(shelf.items) { it.browseId ?: it.videoId ?: it.title } }
+    val filteredItems = remember(shelf.items, query) {
+        filterArtistShelfItems(shelf.items, query)
+    }
+    val cardKeys = remember(filteredItems) { uniqueKeys(filteredItems) { it.browseId ?: it.videoId ?: it.title } }
+    LaunchedEffect(query) {
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            gridState.scrollToItem(0)
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
         val layoutDir = LocalLayoutDirection.current
         val safeH = horizontalSafeInsets.asPaddingValues()
         val safeW = (maxWidth - safeH.calculateStartPadding(layoutDir) - safeH.calculateEndPadding(layoutDir))
             .coerceAtLeast(240.dp)
         val grid = libraryGrid(safeW - PAGE_GUTTER * 2)
+        val topInset = topBarContentPadding()
         LazyVerticalGrid(
             columns = GridCells.Fixed(grid.columns),
             state = gridState,
             contentPadding = PaddingValues(
-                top = topBarContentPadding(),
+                top = topInset + if (searching) SEARCH_BAR_HEIGHT else 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
@@ -886,15 +911,51 @@ internal fun ArtistShelfGridPage(
                 .windowInsetsPadding(horizontalSafeInsets)
                 .padding(horizontal = PAGE_GUTTER),
         ) {
-            items(shelf.items.size, key = { cardKeys[it] }, contentType = { "card" }) { index ->
-                val item = shelf.items[index]
-                SectionCard(
-                    item = item,
+            if (!searching && shelf.title.isNotBlank()) {
+                item(key = "shelf-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                    Text(
+                        text = shelf.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.onBackground,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            if (searching && query.isNotBlank() && filteredItems.isEmpty()) {
+                item(key = "no-matches", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+                    MessageState(stringResource(R.string.nothing_matches, query))
+                }
+            } else {
+                items(filteredItems.size, key = { cardKeys[it] }, contentType = { "card" }) { index ->
+                    val item = filteredItems[index]
+                    SectionCard(
+                        item = item,
+                        palette = palette,
+                        onClick = { onItemClick(item) },
+                        onLongPress = onItemLongPress?.let { { it(item) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        fallbackSongs = fallbackSongsFor(item),
+                    )
+                }
+            }
+        }
+        if (searching) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(palette.background)
+                    .windowInsetsPadding(horizontalSafeInsets)
+                    .padding(top = topInset),
+            ) {
+                DetailSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onClose = onCloseSearch,
+                    autoFocus = autoFocusSearch,
+                    onFocused = onSearchFocused,
                     palette = palette,
-                    onClick = { onItemClick(item) },
-                    onLongPress = onItemLongPress?.let { { it(item) } },
-                    modifier = Modifier.fillMaxWidth(),
-                    fallbackSongs = fallbackSongsFor(item),
+                    type = type,
                 )
             }
         }

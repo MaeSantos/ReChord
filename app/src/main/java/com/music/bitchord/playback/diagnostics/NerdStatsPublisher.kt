@@ -298,10 +298,11 @@ internal class NerdStatsPublisher(
 
     fun publishNerdStats() {
         val player = player ?: return
-        val format = player.audioFormat
+        val format = player.audioFormat ?: return
         val mediaId = player.currentMediaItem?.mediaId
+        if (mediaId != null && audioFormatFor != mediaId) return
         val generation = NerdStats.currentGeneration
-        val measured = format?.measure()
+        val measured = format.measure()
         // DSD reaches the renderer already decimated to PCM (DsdExtractor), so
         // its sample mime is `audio/raw`; the extractor leaves `dsd64` and the
         // like in `codecs`, and that is the name worth showing — with the DSD

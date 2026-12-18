@@ -412,14 +412,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!videoId.isYouTubeVideoId()) return
         if (song != null && !song.hasYouTubeIdentity()) return
         val previous = likeStatusOf(videoId)
+        if (previous == status && !OnlineLikeCoordinator.hasPendingMutation(videoId)) return
+        val listener = playlistCacheListener()
+        val resolvedSong = (song ?: findKnownSong(videoId))?.copy(
+            setVideoId = null,
+            playlistAddedOrdinal = null,
+        )
+        if (status == LikeStatus.LIKE) {
+            prependToLikedListsUi(videoId, resolvedSong)
+            if (listener != null && resolvedSong != null) {
+                PlaylistSnapshotCache.recordPendingOnly(
+                    listener = listener,
+                    browseId = YtMusicRepository.LIKED_MUSIC,
+                    mutation = PlaylistSnapshotCache.pendingAdded(
+                        resolvedSong,
+                        com.music.bitchord.data.playlist.PlaylistInsertPosition.HEAD,
+                    ),
+                )
+            }
+        } else if (previous == LikeStatus.LIKE) {
+            dropFromLikedListsUi(videoId)
+            if (listener != null) {
+                PlaylistSnapshotCache.recordPendingOnly(
+                    listener = listener,
+                    browseId = YtMusicRepository.LIKED_MUSIC,
+                    mutation = PlaylistSnapshotCache.pendingRemoved(videoId),
+                )
+            }
+        }
         OnlineLikeCoordinator.setLike(
             context = getApplication(),
             videoId = videoId,
             status = status,
             previousConfirmed = previous,
             song = song,
-            listener = playlistCacheListener(),
+            listener = listener,
             songLookup = ::findKnownSong,
+            onRollback = {
+                // OnlineLikeCoordinator already restored LikeState to the true confirmed status.
+                val rolledBackToLike = LikeState.overrides.value[videoId] == LikeStatus.LIKE
+                if (listener != null) {
+                    PlaylistSnapshotCache.clearPendingForVideo(listener, YtMusicRepository.LIKED_MUSIC, videoId)
+                }
+                viewModelScope.launch {
+                    if (listener == null || listener == playlistCacheListener()) {
+                        if (rolledBackToLike) {
+                            prependToLikedListsUi(videoId, resolvedSong)
+                        } else {
+                            dropFromLikedListsUi(videoId)
+                        }
+                    }
+                }
+            },
         )
     }
 

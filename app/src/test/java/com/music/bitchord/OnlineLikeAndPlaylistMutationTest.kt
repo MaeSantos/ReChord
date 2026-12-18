@@ -169,12 +169,43 @@ class OnlineLikeAndPlaylistMutationTest {
             Result.success(Unit)
         }
         val unresolved = sampleSong(SPOTIFY_PENDING_PREFIX + "abc")
+        val addonTrack = sampleSong("src:jiosaavn::999")
         OnlineLikeCoordinator.setLike(testContext, unresolved.videoId, LikeStatus.LIKE, LikeStatus.INDIFFERENT, unresolved)
+        OnlineLikeCoordinator.setLike(testContext, addonTrack.videoId, LikeStatus.LIKE, LikeStatus.INDIFFERENT, addonTrack)
         OnlineLikeCoordinator.setLike(testContext, "smb:192.168.1.10/a.flac", LikeStatus.LIKE, LikeStatus.INDIFFERENT, song = null)
         OnlineLikeCoordinator.setLike(testContext, "content://media/external/audio/1", LikeStatus.LIKE, LikeStatus.INDIFFERENT, song = null)
         assertFalse(called.get())
         assertNull(LikeState.overrides.value[unresolved.videoId])
+        assertNull(LikeState.overrides.value[addonTrack.videoId])
         assertNull(LikeState.overrides.value["smb:192.168.1.10/a.flac"])
+    }
+
+    @Test
+    fun optimisticPendingLike_surfacesInUncachedVllmReconcileAndClearsOnRollback() {
+        val browseId = YtMusicRepository.LIKED_MUSIC
+        val liked = sampleSong("newLike1")
+        val existing = sampleSong("oldLike1")
+        PlaylistSnapshotCache.recordPendingOnly(
+            listener = "acct:prof",
+            browseId = browseId,
+            mutation = PlaylistSnapshotCache.pendingAdded(liked, PlaylistInsertPosition.HEAD),
+        )
+        val merged = PlaylistSnapshotCache.reconcileSongs(
+            listener = "acct:prof",
+            browseId = browseId,
+            serverSongs = listOf(existing),
+            serverIsComplete = false,
+        )
+        assertEquals(listOf("newLike1", "oldLike1"), merged.map { it.videoId })
+
+        PlaylistSnapshotCache.clearPendingForVideo("acct:prof", browseId, "newLike1")
+        val afterRollback = PlaylistSnapshotCache.reconcileSongs(
+            listener = "acct:prof",
+            browseId = browseId,
+            serverSongs = listOf(existing),
+            serverIsComplete = false,
+        )
+        assertEquals(listOf("oldLike1"), afterRollback.map { it.videoId })
     }
 
     @Test

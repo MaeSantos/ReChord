@@ -112,12 +112,14 @@ internal fun FrostedSortMenu(
     isAlbum: Boolean,
     isLocalArtist: Boolean = false,
     isLocalAlbumArtist: Boolean = false,
+    isLocalArtistAlbumsShelf: Boolean = false,
     isCacheRelease: Boolean = false,
     offerTrackNumber: Boolean,
     onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val baseSpecs = when {
+        isLocalArtistAlbumsShelf -> LOCAL_ARTIST_ALBUMS_SORT_SPECS
         isCacheRelease -> CACHE_DETAIL_SORT_SPECS
         isLocalAlbumArtist -> LOCAL_ALBUM_ARTIST_SORT_SPECS
         isLocalArtist -> LOCAL_ARTIST_SORT_SPECS
@@ -127,7 +129,7 @@ internal fun FrostedSortMenu(
         else -> ONLINE_PLAYLIST_SORT_SPECS
     }
     // Preserve visibility of any previously saved sort option that is outside this page's default set.
-    val extraSpec = ALL_SONG_SORT_SPECS.firstOrNull { spec ->
+    val extraSpec = if (isLocalArtistAlbumsShelf) null else ALL_SONG_SORT_SPECS.firstOrNull { spec ->
         (selected == spec.asc || selected == spec.desc) && spec !in baseSpecs
     }
     val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
@@ -513,6 +515,12 @@ private val ALL_SONG_SORT_SPECS = listOf(
     SONG_SORT_FOLDER_PATH,
     SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
+)
+private val LOCAL_ARTIST_ALBUMS_SORT_SPECS = listOf(
+    SONG_SORT_TITLE,
+    SONG_SORT_YEAR,
+    SONG_SORT_DATE_ADDED,
+    SONG_SORT_DATE_MODIFIED,
 )
 private val LOCAL_ARTIST_SORT_SPECS = listOf(
     SONG_SORT_TITLE,

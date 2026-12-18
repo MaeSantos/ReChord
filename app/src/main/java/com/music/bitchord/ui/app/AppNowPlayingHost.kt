@@ -497,9 +497,9 @@ internal fun AppNowPlayingContent(
             }
         },
         signedIn = signedIn,
-        likeStatus = actions.likeStatusOf(song),
-        canLike = song.resolveMutationTarget(signedIn = signedIn, localOnlyMode = localOnly) != TrackMutationTarget.NONE,
-        onToggleLike = { actions.toggleLikeOf(song) },
+        likeStatus = actions.likeStatusOf(displayedSong),
+        canLike = displayedSong.resolveMutationTarget(signedIn = signedIn, localOnlyMode = localOnly) != TrackMutationTarget.NONE,
+        onToggleLike = { actions.toggleLikeOf(displayedSong) },
         onToggleShuffle = { controller?.toggleShuffle() },
         onCycleRepeat = { cycleControllerRepeat(controller) },
         onToggleAutoplay = { controller?.toggleAutoplay() },

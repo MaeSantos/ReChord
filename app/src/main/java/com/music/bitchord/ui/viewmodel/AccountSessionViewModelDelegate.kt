@@ -83,7 +83,7 @@ internal class AccountSessionViewModelDelegate(
     private val _activeAccountId = MutableStateFlow(authStore.activeSession?.accountId)
     val activeAccountId: StateFlow<String?> = _activeAccountId.asStateFlow()
 
-    private val _activeProfileId = MutableStateFlow(authStore.activeProfileId)
+    private val _activeProfileId = MutableStateFlow(authStore.resolvedActiveProfileId)
     val activeProfileId: StateFlow<String?> = _activeProfileId.asStateFlow()
 
     private data class ListenerSnapshot(
@@ -424,6 +424,13 @@ internal class AccountSessionViewModelDelegate(
             else -> null
         } ?: profiles.firstOrNull()?.profileId
         authStore.upsertSession(current.copy(profiles = profiles, activeProfileId = selected), activate = false)
+        if (selected != null &&
+            accountId == authStore.activeSession?.accountId &&
+            (authStore.activeProfileId != selected || _activeProfileId.value != selected)
+        ) {
+            authStore.select(accountId, selected)
+            _activeProfileId.value = selected
+        }
         _googleAccounts.value = authStore.sessions
     }
 

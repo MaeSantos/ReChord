@@ -407,10 +407,13 @@ private fun AppUpdateAndSortDialogs(
 
     if (shell.songSortMenuOpen) {
         val browseId = detail?.browseId
+        val detailStack by viewModel.detailStack.collectAsStateWithLifecycle()
         val isImportedOnlinePlaylist = browseId != null &&
             com.music.bitchord.data.spotify.LocalPlaylistStore.isImportedPlaylist(browseId)
         val isCacheRelease = browseId == com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID ||
             LocalGroups.folderOf(browseId) == com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+        val isLocalArtistAlbumsShelf = isLocalArtistDetail &&
+            viewModel.navigator.visibleRoute(detailStack.size) is AppRoute.ArtistShelf
         BackHandler { shell.songSortMenuOpen = false }
         FrostedSortMenu(
             hazeState = shell.hazeState,
@@ -419,8 +422,9 @@ private fun AppUpdateAndSortDialogs(
             isAlbum = detail?.type == BrowseType.ALBUM,
             isLocalArtist = isLocalArtistDetail,
             isLocalAlbumArtist = LocalGroups.isAlbumArtist(browseId),
+            isLocalArtistAlbumsShelf = isLocalArtistAlbumsShelf,
             isCacheRelease = isCacheRelease,
-            offerTrackNumber = !isCacheRelease && (detail?.songs as? UiState.Success)?.data
+            offerTrackNumber = !isCacheRelease && !isLocalArtistAlbumsShelf && (detail?.songs as? UiState.Success)?.data
                 .orEmpty()
                 .any { it.trackNumber != null || it.localDiscNumber != null },
             onSelect = { option, dismiss ->

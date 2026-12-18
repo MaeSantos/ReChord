@@ -72,7 +72,7 @@ object PlaylistSnapshotCache {
     private const val WORK_NAME = "youtube_playlist_snapshot_sync"
     private const val SCHEMA = 1
     private const val CHRONOLOGY_VERSION = 2
-    private const val PENDING_MUTATION_TTL_MS = 90L * 1000
+    private const val PENDING_MUTATION_TTL_MS = 5L * 60L * 1000
 
     data class Snapshot(
         val songs: List<Song>,
@@ -146,6 +146,21 @@ object PlaylistSnapshotCache {
             pruneExpiredPendingLocked(nowMonoMs())
             val current = pendingMutations[key].orEmpty()
             pendingMutations[key] = recordPendingMutation(current, mutation)
+        }
+    }
+
+    /** Records a pending mutation into the in-memory ledger without waiting for disk I/O. */
+    fun recordPendingOnly(listener: String, browseId: String, mutation: PendingPlaylistMutation) {
+        recordPending(Key(listener, browseId), mutation)
+    }
+
+    /** Removes any pending mutations for [videoId] (e.g., when an optimistic like fails and rolls back). */
+    fun clearPendingForVideo(listener: String, browseId: String, videoId: String) {
+        val key = Key(listener, browseId)
+        synchronized(pendingLock) {
+            val current = pendingMutations[key] ?: return
+            val updated = current.filterValues { it.videoId != videoId }
+            if (updated.isEmpty()) pendingMutations.remove(key) else pendingMutations[key] = updated
         }
     }
 
@@ -1056,7 +1071,7 @@ object PlaylistSnapshotCache {
     private fun defaultActiveListener(context: Context): String? {
         val auth = AuthStore(context.applicationContext ?: context)
         val account = auth.activeSession?.accountId ?: return "anonymous"
-        val profile = auth.activeProfileId ?: return null
+        val profile = auth.resolvedActiveProfileId ?: return null
         return "$account:$profile"
     }
 
@@ -1248,7 +1263,7 @@ class PlaylistSnapshotWorker(context: Context, params: WorkerParameters) : Corou
     override suspend fun doWork(): Result {
         val auth = AuthStore(applicationContext)
         val account = auth.activeSession?.accountId ?: return Result.success()
-        val profile = auth.activeProfileId ?: return Result.success()
+        val profile = auth.resolvedActiveProfileId ?: return Result.success()
         val listener = "$account:$profile"
         PlaylistSnapshotCache.recentlyOpened(applicationContext, listener).forEach { browseId ->
             PlaylistSnapshotCache.requestSync(applicationContext, listener, browseId).join()

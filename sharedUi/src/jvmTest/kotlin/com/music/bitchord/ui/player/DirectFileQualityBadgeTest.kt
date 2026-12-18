@@ -3,7 +3,9 @@ package com.music.bitchord.ui.player
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.model.Song
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DirectFileQualityBadgeTest {
@@ -122,5 +124,38 @@ class DirectFileQualityBadgeTest {
                 nerdStats = flacSnapshot,
             ),
         )
+    }
+
+    @Test
+    fun unconfirmedNullMimeNeverReportsHighQualityAndMismatchedMediaIdIsIgnored() {
+        // Simulates resolveLocalBitrate finishing before ExoPlayer reports the FLAC/WAV codec.
+        val unconfirmedLocalFlac = NerdStats.Snapshot(
+            mimeType = null,
+            bitrateKbps = 1411,
+            sampleRateHz = null,
+            channels = null,
+            mediaId = "content://media/external/audio/media/99",
+        )
+        assertFalse(unconfirmedLocalFlac.isLossless)
+        assertFalse(unconfirmedLocalFlac.isHiQuality)
+        assertFalse(unconfirmedLocalFlac.isMediumQuality)
+        assertFalse(unconfirmedLocalFlac.isLowQuality)
+
+        // Confirmed 320 kbps MP3 still reports High Quality.
+        val confirmedMp3 = NerdStats.Snapshot(
+            mimeType = "audio/mpeg",
+            bitrateKbps = 320,
+            sampleRateHz = 44_100,
+            channels = 2,
+            mediaId = "content://media/external/audio/media/10",
+        )
+        assertFalse(confirmedMp3.isLossless)
+        assertTrue(confirmedMp3.isHiQuality)
+
+        // Outgoing track's stats must not leak onto the incoming song during a track switch.
+        assertNull(matchingNerdStatsForSong(confirmedMp3, "content://media/external/audio/media/99"))
+        assertEquals(confirmedMp3, matchingNerdStatsForSong(confirmedMp3, "content://media/external/audio/media/10"))
+        val untagged = NerdStats.Snapshot(mimeType = "audio/flac", bitrateKbps = 950, sampleRateHz = 44_100, channels = 2)
+        assertEquals(untagged, matchingNerdStatsForSong(untagged, "any-song"))
     }
 }

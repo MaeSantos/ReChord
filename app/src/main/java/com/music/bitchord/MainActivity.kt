@@ -273,7 +273,12 @@ private fun BitChordApp(
     val isLocalArtistDetail = detail != null && LocalGroups.isArtist(detail.browseId)
     val isReleaseDetail = detail != null && !isLocalDetail && detail.type != BrowseType.ARTIST && !isLocalArtistDetail
 
-    val searchScopeKey = topDetail?.browseId ?: if (shell.selectedTab == TAB_LOCAL) "local:all" else null
+    val searchScopeKey = when {
+        topDetail != null && detailActiveShelf != null -> "${topDetail.browseId}|shelf:${detailActiveShelf.title}"
+        topDetail != null -> topDetail.browseId
+        shell.selectedTab == TAB_LOCAL -> "local:all"
+        else -> null
+    }
     shell.detailSearchingBacking = rememberSaveable(searchScopeKey) { mutableStateOf(false) }
 
     val signedInState = viewModel.signedIn.collectAsStateWithLifecycle()

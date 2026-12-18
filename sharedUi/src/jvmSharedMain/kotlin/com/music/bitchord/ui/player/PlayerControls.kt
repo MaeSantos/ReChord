@@ -375,11 +375,12 @@ internal fun PlaybackQualityLabel(
     // blank only to possibly say "loading" again a moment later.
     val racingLossless by NerdStats.racingLossless.collectAsStateWithLifecycle()
     val directFile = song.isDirectFilePlayback
+    val matchingStats = matchingNerdStatsForSong(nerdStats, song.videoId)
     val badge: @Composable (Modifier) -> Unit = { placement -> LosslessOrStats(
         isLoading = isLoading,
         stillRacing = !directFile && song.videoId in racingLossless,
         losslessRequested = !directFile && effectiveQuality == AudioQuality.LOSSLESS,
-        nerdStats = nerdStats,
+        nerdStats = matchingStats,
         modifier = placement,
     ) }
     if (reserveSpace) {
@@ -417,6 +418,7 @@ internal fun NerdAndAutomixStats(
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
     if (!showNerdStats) return
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
+    val matchingStats = matchingNerdStatsForSong(nerdStats, song.videoId)
     val smartFadeOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val smartAnalysis by PlayerSettings.smartAnalysis.collectAsStateWithLifecycle()
     val automixDetail by PlayerSettings.automixDetail.collectAsStateWithLifecycle()
@@ -434,7 +436,7 @@ internal fun NerdAndAutomixStats(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier,
     ) {
-        val stats = nerdStats?.describe()
+        val stats = matchingStats?.describe()
         if (stats != null || reserveSpace) {
             Text(
                 text = stats.orEmpty(),
@@ -1960,6 +1962,11 @@ internal fun formatTime(ms: Long): String {
  * the same thing at different resolutions, both read off the stream being
  * decoded rather than off what a source offered to send.
  */
+internal fun matchingNerdStatsForSong(
+    stats: NerdStats.Snapshot?,
+    songVideoId: String,
+): NerdStats.Snapshot? = stats?.takeIf { it.mediaId == null || it.mediaId == songVideoId }
+
 internal fun shouldShowUpgradingQualityBadge(
     isDirectFilePlayback: Boolean,
     isLoading: Boolean,

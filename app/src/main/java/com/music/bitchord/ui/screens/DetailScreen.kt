@@ -750,6 +750,8 @@ fun DetailScreen(
     // is disposed, and a field that asks for focus every time it is composed
     // would throw the keyboard back up each time it scrolled into view.
     var focusSearch by remember(page.browseId) { mutableStateOf(false) }
+    var shelfQuery by rememberSaveable(page.browseId, activeShelf?.title) { mutableStateOf("") }
+    var focusShelfSearch by remember(page.browseId, activeShelf?.title) { mutableStateOf(false) }
     val closeSearch = { onSearchingChange(false) }
     // Back closes the search first — this handler is registered after the one
     // that pops the page, so it is the one that answers while it's enabled.
@@ -940,7 +942,16 @@ fun DetailScreen(
         saver = LazyListState.Saver,
     ) { LazyListState() }
     val activeDetailListState = if (showAllLocalArtistSongs) showAllSongsListState else listState
-    LaunchedEffect(searching, activeDetailListState) {
+    LaunchedEffect(searching, activeDetailListState, activeShelf?.title) {
+        if (activeShelf != null) {
+            if (searching) {
+                focusShelfSearch = true
+            } else {
+                shelfQuery = ""
+                focusShelfSearch = false
+            }
+            return@LaunchedEffect
+        }
         if (searching) {
             focusSearch = true
             // A local page folds its Play and Shuffle away as the search opens:
@@ -1631,9 +1642,21 @@ fun DetailScreen(
     }
             }
 } else {
+    val resolvedShelf = if (localArtistPage && localArtistAlbumsShelf != null && targetShelf.title == localArtistAlbumsShelf.title) {
+        localArtistAlbumsShelf
+    } else {
+        targetShelf
+    }
     ArtistShelfGridPage(
-        shelf = targetShelf,
+        shelf = resolvedShelf,
         palette = palette,
+        type = page.type,
+        searching = searching,
+        query = shelfQuery,
+        onQueryChange = { shelfQuery = it },
+        onCloseSearch = closeSearch,
+        autoFocusSearch = focusShelfSearch,
+        onSearchFocused = { focusShelfSearch = false },
         onItemClick = handleSectionItemClick,
         onItemLongPress = handleSectionItemLongPress,
         contentPadding = contentPadding,

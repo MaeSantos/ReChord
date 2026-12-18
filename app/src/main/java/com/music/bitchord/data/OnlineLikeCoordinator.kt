@@ -273,7 +273,7 @@ object OnlineLikeCoordinator {
     private fun defaultListener(context: Context): String? {
         val auth = AuthStore(context.applicationContext ?: context)
         val account = auth.activeSession?.accountId ?: return null
-        val profile = auth.activeProfileId ?: return null
+        val profile = auth.resolvedActiveProfileId ?: return null
         return "$account:$profile"
     }
 

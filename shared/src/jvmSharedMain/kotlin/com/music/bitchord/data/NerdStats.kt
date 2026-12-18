@@ -140,20 +140,21 @@ object NerdStats {
          * exotic one.
          */
         val isHiQuality: Boolean
-            get() = !isLossless && (bitrateKbps ?: 0) >= HI_QUALITY_KBPS
+            get() = !mimeType.isNullOrBlank() && !isLossless && !isDolbyAtmos && (bitrateKbps ?: 0) >= HI_QUALITY_KBPS
 
         /**
          * Whether this is a medium quality stream (e.g. YouTube Opus ~160kbps, AAC 128-192kbps).
          * Sits strictly between low-quality (<= 80kbps) and high-quality (>= 256kbps).
          */
         val isMediumQuality: Boolean
-            get() = !isLossless && (bitrateKbps ?: 0) in (LOW_QUALITY_MAX_KBPS + 1) until HI_QUALITY_KBPS
+            get() = !mimeType.isNullOrBlank() && !isLossless && !isDolbyAtmos &&
+                (bitrateKbps ?: 0) in (LOW_QUALITY_MAX_KBPS + 1) until HI_QUALITY_KBPS
 
         /**
          * Whether this is a low quality stream (e.g. YouTube Opus 50-70kbps).
          */
         val isLowQuality: Boolean
-            get() = !isLossless && (bitrateKbps ?: 0) in 1..LOW_QUALITY_MAX_KBPS
+            get() = !mimeType.isNullOrBlank() && !isLossless && !isDolbyAtmos && (bitrateKbps ?: 0) in 1..LOW_QUALITY_MAX_KBPS
     }
 
     /**

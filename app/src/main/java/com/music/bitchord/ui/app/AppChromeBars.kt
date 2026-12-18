@@ -457,6 +457,28 @@ private fun AppTopBarActions(
                 }
             }
         }
+        if (detailActiveShelf != null) {
+            if (detailActiveShelf.items.isNotEmpty()) {
+                IconButton(onClick = { shell.detailSearching = !shell.detailSearching }) {
+                    Icon(
+                        if (shell.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
+                        contentDescription = stringResource(
+                            if (shell.detailSearching) R.string.close_search else R.string.search_this_list,
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            if (isLocalArtistDetail) {
+                IconButton(onClick = { shell.songSortMenuOpen = true }) {
+                    Icon(
+                        Icons.Rounded.Sort,
+                        contentDescription = stringResource(R.string.sort_songs),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
         if (detail != null && !isLocalDetail && detail.type == BrowseType.ARTIST &&
             detailActiveShelf == null && detail.browseId.startsWith("UC")
         ) {
@@ -482,7 +504,7 @@ private fun AppTopBarActions(
         if (route != AppRoute.Downloads) {
             TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
         }
-        if (!isReleaseDetail) {
+        if (!isReleaseDetail && !isLocalArtistDetail) {
             TopBarAccountButton(
                 account = account,
                 onClick = {

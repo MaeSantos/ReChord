@@ -154,8 +154,10 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
         val restoredSession = authStore.activeSession
-        if (restoredSession != null && authStore.activeAccountId == null) {
-            authStore.select(restoredSession.accountId, restoredSession.activeProfileId)
+        if (restoredSession != null && (authStore.activeAccountId == null || authStore.activeProfileId == null)) {
+            val profileId = restoredSession.activeProfileId
+                ?: restoredSession.profiles.firstOrNull()?.profileId
+            authStore.select(restoredSession.accountId, profileId)
         }
         authStore.cookie = restoredSession?.cookie
         Innertube.cookie = restoredSession?.cookie

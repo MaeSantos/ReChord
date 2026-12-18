@@ -21,6 +21,7 @@ fun String.isYouTubeVideoId(): Boolean =
     isNotBlank() &&
         !startsWith(SPOTIFY_PENDING_PREFIX) &&
         !startsWith(SPOTIFY_MISSING_PREFIX) &&
+        !startsWith("src:") &&
         !startsWith("content://") &&
         !startsWith("file://") &&
         !startsWith("smb:") &&
