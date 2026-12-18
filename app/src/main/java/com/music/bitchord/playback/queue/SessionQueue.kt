@@ -144,37 +144,6 @@ internal class SessionQueue(
     var autoplayModeStashSeed: String? = null
 
     /**
-     * What AutoPlay had queued when repeat-all was switched on, held so
-     * switching it off again puts back the same tracks rather than a fresh
-     * mix.
-     *
-     * Repeat-all loops the queue as it stands, so AutoPlay's endless supply of
-     * new tracks comes out of it first — see [onRepeatModeChanged]. Fetching a
-     * replacement mix afterwards is the obvious thing to do and the wrong one:
-     * the track that was queued next has usually been analysed for the
-     * transition into it by then (see
-     * [com.music.bitchord.playback.smart.TrackAnalyzer]), and a different track
-     * in its place means that several-second decode is spent again, on a song
-     * that is now much closer than it was. Turning repeat on and back off
-     * should leave the queue where it found it.
-     */
-    var repeatAllStash: List<MediaItem> = emptyList()
-
-    /**
-     * The track that was playing when [repeatAllStash] was taken. The stash
-     * describes what came after *that* track, so it is only put back if the
-     * queue has not moved on in the meantime.
-     */
-    var repeatAllStashSeed: String? = null
-
-    /**
-     * The last repeat mode seen, so [onRepeatModeChanged] can tell which
-     * direction the change went in: the callback reports where the player has
-     * arrived, and leaving repeat-all is the half that has to restore.
-     */
-    var lastRepeatMode = Player.REPEAT_MODE_OFF
-
-    /**
      * Every song AutoPlay has offered or played this service instance, kept
      * only so "don't repeat suggestions" has something to check against once
      * a song scrolls out of the live queue or the queue itself is replaced.

@@ -177,14 +177,31 @@ class BoundedQueuePlannerTest {
     }
 
     @Test
-    fun `autoplay waits for terminal continuation and repeat all off`() {
+    fun `autoplay waits for terminal continuation regardless of repeat all`() {
         val window = QueueWindow(1).startAt(0)
 
         assertFalse(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.AVAILABLE, false))
         assertFalse(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.IN_FLIGHT, false))
         assertTrue(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.EXHAUSTED, false))
         assertTrue(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.BLOCKED, false))
-        assertFalse(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.EXHAUSTED, true))
+        assertTrue(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.EXHAUSTED, true))
+        assertTrue(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.BLOCKED, true))
+    }
+
+    @Test
+    fun `autoplay owns cycle boundary when enabled while repeat all resumes when disabled`() {
+        val window = QueueWindow(3).startAt(2)
+
+        // When AutoPlay is ON under Repeat All, callers pass repeatAll = false to
+        // topUpEntries so nextCycle is not inserted ahead of AutoPlay.
+        assertTrue(BoundedQueuePlanner.topUpEntries(window, emptyList(), repeatAll = false).isEmpty())
+        assertTrue(BoundedQueuePlanner.autoplayEligible(window, ContinuationState.EXHAUSTED, repeatAll = true))
+
+        // When AutoPlay is toggled OFF while Repeat All remains ON, nextCycle
+        // materialises immediately at the boundary so the bounded context loops.
+        val nextCycle = BoundedQueuePlanner.topUpEntries(window, emptyList(), repeatAll = true)
+        assertEquals(listOf(0, 1, 2), nextCycle.map { it.canonicalIndex })
+        assertTrue(nextCycle.all { it.cycleId == 1L })
     }
 
     @Test

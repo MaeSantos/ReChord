@@ -130,6 +130,7 @@ import com.music.bitchord.playback.queue.checkQueueUndoValidity
 import com.music.bitchord.playback.queue.isQueueUndoRestoring
 import com.music.bitchord.playback.queue.toggleShuffleFromSession
 import com.music.bitchord.playback.queue.applyDeferredBoundedQueueEdit
+import com.music.bitchord.playback.queue.refreshBoundedUpcomingIfActive
 import com.music.bitchord.playback.queue.resetAutoplayRadio
 import com.music.bitchord.playback.queue.scheduleBoundedContextTopUp
 import com.music.bitchord.playback.queue.rebuildBoundedContextAfterParty
@@ -137,8 +138,6 @@ import com.music.bitchord.playback.queue.loadAutoplayForCurrentTrack
 import com.music.bitchord.playback.queue.observeAppModeForLocalOnly
 import com.music.bitchord.playback.queue.refreshAutoplayIfQueueEmpty
 import com.music.bitchord.playback.queue.autoplayEnabled
-import com.music.bitchord.playback.queue.stashAutoplayTracks
-import com.music.bitchord.playback.queue.restoreAutoplayTracks
 import com.music.bitchord.playback.cast.RemoteSpeaker
 import com.music.bitchord.playback.library.LibraryCallback
 import com.music.bitchord.playback.library.MEDIA_RECENTS_ID
@@ -1214,8 +1213,6 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             queue.invalidateQueueUndo()
-            val previous = queue.lastRepeatMode
-            queue.lastRepeatMode = repeatMode
             // Repeat can also be changed through the media session (headsets, widgets,
             // other controllers). Persist those changes, not just taps in Now Playing.
             // A listening party can impose its own mode; don't replace the local choice.
@@ -1228,32 +1225,20 @@ class PlaybackService : MediaLibraryService() {
             player?.let { WearBridge.republish(this@PlaybackService, it) }
             // Repeat-one makes the "next" track this one again.
             player?.let { dsp.followQueue(it) }
-            // Repeat-all loops the queue as it stands; AutoPlay's tracks are the
-            // opposite of that — an endless supply of new ones — so they come
-            // back out first, and native REPEAT_MODE_ALL then wraps a plain
-            // queue exactly as it should. [loadAutoplayForCurrentTrack] leaves
-            // it alone for as long as repeat-all stays on.
-            //
-            // Done here rather than in the UI that used to do it because this is
-            // the only place that sees the *previous* mode, and taking the
-            // tracks back is only half the job: they have to go in again when
-            // the loop ends, or a listener who cycles repeat on and straight
-            // back off is left with a queue that simply stops after the playing
-            // track.
-            when {
-                repeatMode == Player.REPEAT_MODE_ALL -> {
-                    queue.stashAutoplayTracks()
-                    // A bounded context may retain physical history before its
-                    // final current item. Materialise the logical next cycle
-                    // before native repeat-all can wrap into that history.
-                    // The scheduler defers this append while crossfade owns
-                    // the players and applies it at settlement.
-                    if (queue.boundedContextWindow != null) queue.scheduleBoundedContextTopUp()
+            // Repeat never hides, stashes, or blocks the AutoPlay queue: only
+            // the AutoPlay toggle controls AutoPlay. When AutoPlay is OFF,
+            // repeat-all materialises the bounded context's next cycle so
+            // native repeat-all loops cleanly without wrapping into history,
+            // and leaving repeat-all drops any materialized next-cycle rows.
+            if (queue.boundedContextWindow != null) {
+                if (repeatMode == Player.REPEAT_MODE_ALL &&
+                    !queue.autoplayEnabled(ListenTogether.state.value)
+                ) {
+                    queue.scheduleBoundedContextTopUp()
+                } else if (repeatMode != Player.REPEAT_MODE_ALL) {
+                    queue.refreshBoundedUpcomingIfActive()
                 }
-                previous == Player.REPEAT_MODE_ALL -> queue.restoreAutoplayTracks()
             }
-            // Turning repeat-all back off can leave the current item at the end
-            // of the queue, which is the same trigger as a normal transition.
             queue.loadAutoplayForCurrentTrack()
         }
 
@@ -1587,7 +1572,6 @@ class PlaybackService : MediaLibraryService() {
         }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
-        queue.lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
         if (restored) readAhead.convertVideosAround(exoPlayer)
         // After the player exists and before the session is built: the

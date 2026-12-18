@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">Ten tekst jest już w języku %1$s</string>
     <string name="lyrics_already_romanized">Ten tekst jest już zapisany alfabetem łacińskim</string>
     <string name="lyrics_by">Tekst przez %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Nadchodzi beat</item>
-        <item>Piosenka się zaczyna</item>
-        <item>Rozgrzewka</item>
-        <item>Tworzenie nastroju</item>
-        <item>Najpierw bas, potem słowa</item>
-        <item>Poczekaj na to</item>
-        <item>Poczuj to narastanie</item>
-        <item>Tylko groove na razie</item>
-        <item>Refren jest w drodze</item>
-        <item>Daj mu oddychać</item>
-        <item>Przygotuj wokale</item>
-        <item>Pierwsze nuty</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Pobieranie tekstów</item>
-        <item>Szukanie słów</item>
-        <item>Pobieranie zwrotek</item>
-        <item>Ładowanie tekstów</item>
-        <item>Sprawdzanie kartki z tekstami</item>
-        <item>Przeszukiwanie śpiewnika</item>
-        <item>Układanie tekstów</item>
-        <item>Słowa są w drodze</item>
-        <item>Sprawdzanie archiwów</item>
-        <item>Szukanie odpowiednich słów</item>
-        <item>Teksty się łączą</item>
-        <item>Prawie znaleziono słowa</item>
-    </string-array>
     <string name="lyrics_not_available">Tekst niedostępny</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

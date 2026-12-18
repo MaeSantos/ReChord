@@ -26,9 +26,14 @@ class AutoplayFallbackTest {
     }
 
     @Test
-    fun `disabled autoplay repeat all and a missing current track do not refresh`() {
+    fun `repeat all does not suppress autoplay refresh`() {
+        assertTrue(autoplayQueueNeedsRefresh(true, true, 0, 1, false))
+    }
+
+    @Test
+    fun `disabled autoplay and a missing current track do not refresh`() {
         assertFalse(autoplayQueueNeedsRefresh(false, false, 0, 1, false))
-        assertFalse(autoplayQueueNeedsRefresh(true, true, 0, 1, false))
+        assertFalse(autoplayQueueNeedsRefresh(false, true, 0, 1, false))
         assertFalse(autoplayQueueNeedsRefresh(true, false, -1, 0, false))
     }
 }

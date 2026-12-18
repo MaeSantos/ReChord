@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">Ces paroles sont déjà en %1$s</string>
     <string name="lyrics_already_romanized">Ces paroles utilisent déjà l\'alphabet latin</string>
     <string name="lyrics_by">Paroles de %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Le beat arrive</item>
-        <item>La chanson démarre</item>
-        <item>Échauffement</item>
-        <item>Ambiance en préparation</item>
-        <item>La basse d\'abord, les mots ensuite</item>
-        <item>Patience…</item>
-        <item>Sentez la montée</item>
-        <item>Pour l\'instant, juste le groove</item>
-        <item>Le refrain arrive</item>
-        <item>Laissez-la respirer</item>
-        <item>Voix en approche</item>
-        <item>Premières notes</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Récupération des paroles</item>
-        <item>Recherche des mots</item>
-        <item>Récupération des couplets</item>
-        <item>Chargement des paroles</item>
-        <item>Consultation de la feuille de paroles</item>
-        <item>Recherche dans le recueil</item>
-        <item>Synchronisation des paroles</item>
-        <item>Les mots arrivent</item>
-        <item>Consultation des archives</item>
-        <item>Recherche des bons mots</item>
-        <item>Les paroles prennent forme</item>
-        <item>Presque trouvé les mots</item>
-    </string-array>
     <string name="lyrics_not_available">Paroles non disponibles</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

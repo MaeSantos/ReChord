@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">Bu sözler zaten %1$s dilinde</string>
     <string name="lyrics_already_romanized">Bu sözler zaten Latin harfleri kullanıyor</string>
     <string name="lyrics_by">Sözler: %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Ritim geliyor</item>
-        <item>Şarkı başlıyor</item>
-        <item>Isınıyor</item>
-        <item>Atmosfer hazırlanıyor</item>
-        <item>Önce bas, sonra sözler</item>
-        <item>Biraz bekle</item>
-        <item>Yükselişi hisset</item>
-        <item>Şimdilik sadece ritim</item>
-        <item>Nakarat yolda</item>
-        <item>Nefes almasına izin ver</item>
-        <item>Vokale hazır ol</item>
-        <item>İlk notalar geldi</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Sözler alınıyor</item>
-        <item>Kelimeler bulunuyor</item>
-        <item>Dizeler getiriliyor</item>
-        <item>Sözler yükleniyor</item>
-        <item>Söz sayfası kontrol ediliyor</item>
-        <item>Şarkı kitabında aranıyor</item>
-        <item>Sözler sıralanıyor</item>
-        <item>Kelimeler yolda</item>
-        <item>Arşivler kontrol ediliyor</item>
-        <item>Doğru kelimeler bulunuyor</item>
-        <item>Sözler bir araya geliyor</item>
-        <item>Kelimeler neredeyse bulundu</item>
-    </string-array>
     <string name="lyrics_not_available">Sözler mevcut değil</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

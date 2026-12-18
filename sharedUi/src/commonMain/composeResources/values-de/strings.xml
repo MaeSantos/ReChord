@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">Dieser Songtext ist bereits auf %1$s</string>
     <string name="lyrics_already_romanized">Dieser Songtext verwendet bereits lateinische Schrift</string>
     <string name="lyrics_by">Songtexte von %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Der Beat setzt ein</item>
-        <item>Der Song startet</item>
-        <item>Aufwärmen</item>
-        <item>Stimmung wird gesetzt</item>
-        <item>Erst der Bass, dann die Worte</item>
-        <item>Warte ab</item>
-        <item>Spür den Aufbau</item>
-        <item>Erstmal nur der Groove</item>
-        <item>Der Hook ist unterwegs</item>
-        <item>Lass es wirken</item>
-        <item>Gesang, dein Einsatz</item>
-        <item>Die ersten Töne sind da</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Songtexte werden geholt</item>
-        <item>Die Worte werden gesucht</item>
-        <item>Strophen werden geladen</item>
-        <item>Songtexte laden</item>
-        <item>Textblatt wird geprüft</item>
-        <item>Songbuch wird durchsucht</item>
-        <item>Songtexte werden sortiert</item>
-        <item>Die Worte sind unterwegs</item>
-        <item>Archive werden durchsucht</item>
-        <item>Die richtigen Worte werden gesucht</item>
-        <item>Songtexte nehmen Form an</item>
-        <item>Fast gefunden</item>
-    </string-array>
     <string name="lyrics_not_available">Songtexte nicht verfügbar</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

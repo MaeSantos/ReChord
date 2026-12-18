@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">Lirik ini sudah dalam %1$s</string>
     <string name="lyrics_already_romanized">Lirik ini sudah memakai huruf Latin</string>
     <string name="lyrics_by">Lirik oleh %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Ketukan mulai terasa</item>
-        <item>Lagu segera dimulai</item>
-        <item>Pemanasan dulu</item>
-        <item>Membangun suasana</item>
-        <item>Bass dulu, kata-kata menyusul</item>
-        <item>Tunggu saja</item>
-        <item>Rasakan build-nya</item>
-        <item>Groove-nya dulu ya</item>
-        <item>Reff-nya segera tiba</item>
-        <item>Biarkan mengalir</item>
-        <item>Vokal segera masuk</item>
-        <item>Nada pertama masuk</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Mengambil lirik</item>
-        <item>Mencari kata-katanya</item>
-        <item>Mengambil baitnya</item>
-        <item>Lirik sedang dimuat</item>
-        <item>Memeriksa lembar lirik</item>
-        <item>Menelusuri buku lagu</item>
-        <item>Menyusun liriknya</item>
-        <item>Kata-katanya segera tiba</item>
-        <item>Memeriksa arsip</item>
-        <item>Mencari kata yang pas</item>
-        <item>Lirik mulai tersusun</item>
-        <item>Hampir menemukan kata-katanya</item>
-    </string-array>
     <string name="lyrics_not_available">Lirik tidak tersedia</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

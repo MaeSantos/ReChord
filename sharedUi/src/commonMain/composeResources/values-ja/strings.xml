@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">この歌詞はすでに%1$sです</string>
     <string name="lyrics_already_romanized">この歌詞はすでにラテン文字です</string>
     <string name="lyrics_by">歌詞提供：%1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>ビートが着地中</item>
-        <item>曲がスタート</item>
-        <item>ウォーミングアップ中</item>
-        <item>ムードを演出中</item>
-        <item>まずベース、言葉は後で</item>
-        <item>お楽しみに</item>
-        <item>盛り上がりを感じて</item>
-        <item>今はグルーヴだけ</item>
-        <item>サビが近づいています</item>
-        <item>少し間を置いて</item>
-        <item>ボーカルの出番</item>
-        <item>最初の音が鳴った</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>歌詞を取得中</item>
-        <item>言葉を探しています</item>
-        <item>歌詞を呼び出し中</item>
-        <item>歌詞を読み込み中</item>
-        <item>歌詞カードを確認中</item>
-        <item>歌詞集を検索中</item>
-        <item>歌詞を並べています</item>
-        <item>言葉がもうすぐ届きます</item>
-        <item>アーカイブを確認中</item>
-        <item>ぴったりの言葉を探しています</item>
-        <item>歌詞がまとまりつつあります</item>
-        <item>もう少しで言葉が見つかりそう</item>
-    </string-array>
     <string name="lyrics_not_available">歌詞は利用できません</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>

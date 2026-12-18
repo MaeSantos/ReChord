@@ -900,11 +900,18 @@ internal fun LandscapeLyricsPane(
         ) {
             if (hasLyrics) {
                 panel(Modifier.fillMaxSize())
+            } else if (placeholder == LYRICS_LOADING_SENTINEL) {
+                AnimatedLyricsDots(
+                    color = Color.White.copy(alpha = 0.85f),
+                    dotSize = 9.dp,
+                    dotGap = 6.dp,
+                    modifier = Modifier.align(Alignment.Center),
+                )
             } else {
                 // Held at a fixed line rather than through
-                // [LyricsUnavailableLine] or [LyricsLoadingLine]: those fade
-                // out after a few seconds, which here would leave the whole
-                // column blank for as long as the track keeps playing.
+                // [LyricsUnavailableLine]: that fades out after a few seconds,
+                // which here would leave the whole column blank for as long as
+                // the track keeps playing.
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.titleMedium,
@@ -936,10 +943,12 @@ internal fun LandscapeLyricsPane(
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                LyricsStatusWithChange(
-                    status = status,
-                    onStatusClick = onStatusClick,
-                )
+                if (hasLyrics || status != LYRICS_LOADING_SENTINEL) {
+                    LyricsStatusWithChange(
+                        status = status,
+                        onStatusClick = onStatusClick,
+                    )
+                }
             }
             Box(Modifier.size(34.dp)) { if (hasLyrics) translationToggle() }
         }

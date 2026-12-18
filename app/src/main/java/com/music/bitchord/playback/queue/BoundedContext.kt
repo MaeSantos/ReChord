@@ -78,6 +78,13 @@ internal fun SessionQueue.applyDeferredBoundedQueueEdit() {
     refreshCustomLayouts()
 }
 
+/** Schedules a bounded upcoming refresh (applied immediately unless crossfade is active). */
+internal fun SessionQueue.refreshBoundedUpcomingIfActive() {
+    if (boundedContextWindow == null) return
+    boundedEditState = BoundedQueueEdits.requestRefresh(boundedEditState)
+    if (crossfade?.isTransitioning() != true) applyDeferredBoundedQueueEdit()
+}
+
 /** Replace only the bounded upcoming tail, retaining current/history and tiers. */
 internal fun SessionQueue.replaceBoundedUpcoming(exoPlayer: ExoPlayer, window: QueueWindow) {
     val snapshot = boundedContextRegistry.snapshot() ?: return
@@ -94,6 +101,7 @@ internal fun SessionQueue.replaceBoundedUpcoming(exoPlayer: ExoPlayer, window: Q
     val physical = BoundedQueuePlanner.physicalUpcoming(
         window = window,
         repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+            !autoplayEnabled(ListenTogether.state.value) &&
             BoundedQueuePlanner.canRepeat(snapshot.continuationState),
     )
     val (activeCycleEntries, nextCycleEntries) = physical.partition { it.cycleId == window.cycleId }
@@ -198,9 +206,8 @@ internal fun SessionQueue.prepareBoundedContext(
     // in [QueueTimeline.buildContextQueue] does not: it was suggested for
     // the music being replaced, and with ten of them already waiting at the
     // end [loadAutoplayForCurrentTrack] never asks for this context's own.
-    repeatAllStash = emptyList()
-    repeatAllStashSeed = null
-    val repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL
+    val repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+        !autoplayEnabled(ListenTogether.state.value)
     val plan = BoundedQueuePlanner.buildInitialPlan(
         contextSnapshot = registered,
         selectedIndex = selectedIndex,
@@ -351,6 +358,7 @@ internal fun SessionQueue.applyBoundedContextTopUp() {
             QueueWindowEntry(canonicalIndex, item.contextCycleId ?: window.cycleId)
         }
     val repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+        !autoplayEnabled(ListenTogether.state.value) &&
         BoundedQueuePlanner.canRepeat(snapshot.continuationState)
     val additions = BoundedQueuePlanner.topUpEntries(
         window = window,

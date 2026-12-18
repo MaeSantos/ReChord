@@ -69,12 +69,11 @@ fun autoplaySupplierId(party: ListenTogether.State): String? {
  */
 fun autoplayQueueNeedsRefresh(
     enabled: Boolean,
-    repeatAll: Boolean,
+    @Suppress("UNUSED_PARAMETER") repeatAll: Boolean,
     currentIndex: Int,
     itemCount: Int,
     loadInProgress: Boolean,
 ): Boolean = enabled &&
-    !repeatAll &&
     !loadInProgress &&
     currentIndex >= 0 &&
     currentIndex == itemCount - 1

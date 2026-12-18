@@ -99,7 +99,6 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.stringArrayResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
@@ -1778,7 +1777,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         queueOpen = opening
         if (opening) closeLyrics()
     }
-    val lyricsLoadingText = "..."
+    val lyricsLoadingText = LYRICS_LOADING_SENTINEL
     val lyricsTranslation = rememberLyricsTranslation(
         trackId = song.videoId,
         lyrics = lyrics,

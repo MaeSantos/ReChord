@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -119,7 +121,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import org.jetbrains.compose.resources.Font
-import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -555,6 +556,8 @@ private data class TranslationParticle(
     val delay: Float,
 )
 
+internal const val LYRICS_LOADING_SENTINEL = "..."
+
 /**
  * Source/status caption, with the provider chooser hung off the caption itself.
  *
@@ -578,29 +581,53 @@ internal fun LyricsStatusWithChange(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = status,
-            style = MaterialTheme.typography.titleMedium,
-            color = LocalPlayerAccent.current.copy(alpha = 0.55f),
-            textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (onStatusClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            onStatusClick()
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
+        if (status == LYRICS_LOADING_SENTINEL) {
+            val statusDotHeight = with(LocalDensity.current) {
+                MaterialTheme.typography.titleMedium.lineHeight.toDp()
+            }
+            AnimatedLyricsDots(
+                color = LocalPlayerAccent.current.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .height(statusDotHeight)
+                    .then(
+                        if (onStatusClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                onStatusClick()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        } else {
+            Text(
+                text = status,
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalPlayerAccent.current.copy(alpha = 0.55f),
+                textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (onStatusClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                onStatusClick()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
     }
 }
 
@@ -767,7 +794,6 @@ internal fun CurrentLyricStrip(
             )
         } else {
             LyricsLoadingLine(
-                text = loadingText,
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.CenterStart),
@@ -3459,19 +3485,76 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
     )
 }
 
+/**
+ * Unified 3-dot animated indicator for lyrics loading states across all player
+ * layouts, matching the geometry of [CurrentLyricLine]'s instrumental break cue.
+ * Reads animation progress inside [drawBehind] to avoid recomposition per frame.
+ */
+@Composable
+internal fun AnimatedLyricsDots(
+    modifier: Modifier = Modifier,
+    color: Color = LocalPlayerAccent.current,
+    dotSize: Dp = STRIP_GAP_DOT_SIZE,
+    dotGap: Dp = STRIP_GAP_DOT_GAP,
+) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val loadingLabel = stringResource(Res.string.lyrics_provider_fetching)
+    val phaseState: State<Float>? = if (reduceAnimation) {
+        null
+    } else {
+        val transition = rememberInfiniteTransition(label = "lyricsLoadingDots")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "lyricsLoadingDotsPhase",
+        )
+    }
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = dotSize)
+            .width(dotSize * GAP_DOTS + dotGap * (GAP_DOTS - 1))
+            .drawBehind {
+                val radius = dotSize.toPx() / 2f
+                val stride = (dotSize + dotGap).toPx()
+                val rtlDraw = layoutDirection == LayoutDirection.Rtl
+                val phase = phaseState?.value
+                repeat(GAP_DOTS) { dot ->
+                    val dotAlpha = if (phase == null) {
+                        0.55f
+                    } else {
+                        val angle = ((phase - dot * 0.22f) * 2.0 * PI) - (PI / 2.0)
+                        val wave = (0.5 + 0.5 * sin(angle)).toFloat().coerceIn(0f, 1f)
+                        val pulse = wave * wave
+                        GAP_DOT_REST + (1f - GAP_DOT_REST) * pulse
+                    }
+                    val cx = if (rtlDraw) size.width - (radius + dot * stride) else radius + dot * stride
+                    drawCircle(
+                        color = color.copy(alpha = color.alpha * dotAlpha),
+                        radius = radius,
+                        center = Offset(cx, size.height / 2f),
+                    )
+                }
+            }
+            .semantics { contentDescription = loadingLabel },
+    )
+}
+
 /** Stands in for [CurrentLyricLine] while a lookup is still in flight. */
 @Composable
-private fun LyricsLoadingLine(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium.copy(
-            shadow = Shadow(Color.Black.copy(alpha = 0.40f), Offset(0f, 1f), 5f),
-        ),
-        color = LocalPlayerAccent.current.copy(alpha = 0.55f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+private fun LyricsLoadingLine(modifier: Modifier = Modifier) {
+    val stripHeight = with(LocalDensity.current) { STRIP_LINE_HEIGHT.toDp() }
+    Box(
         modifier = modifier.padding(vertical = 4.dp),
-    )
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        AnimatedLyricsDots(
+            modifier = Modifier.height(stripHeight),
+        )
+    }
 }
 
 /**

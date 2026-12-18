@@ -25,6 +25,7 @@ import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
 import com.music.bitchord.playback.lyrics.SessionLyrics
 import com.music.bitchord.playback.presence.ScrobblePresence
 import com.music.bitchord.playback.queue.SessionQueue
+import com.music.bitchord.playback.queue.autoplayEnabled
 import com.music.bitchord.playback.queue.isQueueUndoRestoring
 import com.music.bitchord.playback.queue.saveBoundedContextSnapshot
 import com.music.bitchord.playback.queue.savePlaybackState
@@ -158,9 +159,11 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
                 // rotating expired rows would reintroduce them ahead of the
                 // logical cursor and make a cycle look unconsumed.
                 exoPlayer.removeMediaItems(0, expiredHistory)
-            } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL) {
-                // Repeat-all still means the whole queue. Rotate history that
-                // has fallen out of the visible 25-song window to the end
+            } else if (exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+                !queue.autoplayEnabled(ListenTogether.state.value)
+            ) {
+                // Repeat-all without AutoPlay loops the whole queue. Rotate history
+                // that has fallen out of the visible 25-song window to the end
                 // instead of deleting it; it becomes upcoming again in the
                 // same order and the loop can continue indefinitely.
                 exoPlayer.rotateExpiredHistory(expiredHistory)

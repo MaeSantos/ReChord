@@ -98,8 +98,6 @@ internal fun SessionQueue.beginRadioQueue() {
     autoplayLoadJob?.cancel()
     autoplayLoadJob = null
     autoplaySeed = null
-    repeatAllStash = emptyList()
-    repeatAllStashSeed = null
     sessionSongHistory.clear()
     persistedQueueStart = 0
     LastPlayed.clearImmediately()
@@ -176,7 +174,8 @@ internal fun SessionQueue.restoreBoundedQueue(
 ): Boolean {
     val projected = BoundedContextPersistence.restoreProjection(
         persisted,
-        repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL,
+        repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL &&
+            !autoplayEnabled(ListenTogether.state.value),
     ) ?: return false
     val restoredWindow = runCatching { QueueWindow.restore(projected.window) }.getOrNull()
         ?: return false

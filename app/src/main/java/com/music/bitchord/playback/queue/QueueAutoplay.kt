@@ -73,14 +73,15 @@ internal fun SessionQueue.toggleAutoplayFromNotification() {
     autoplayLoadJob = null
     autoplaySeed = null
     if (enabled) {
+        // Drop any materialized next-cycle Repeat-All context rows now that
+        // AutoPlay owns what plays after the current queue finishes.
+        refreshBoundedUpcomingIfActive()
         loadAutoplayForCurrentTrack()
     } else {
         dropAutoplayTracksFromQueue()
-        // Switching AutoPlay off is the listener saying they don't want
-        // those tracks; leaving a stash behind would put them back the next
-        // time repeat-all ended.
-        repeatAllStash = emptyList()
-        repeatAllStashSeed = null
+        if (player?.repeatMode == Player.REPEAT_MODE_ALL && boundedContextWindow != null) {
+            scheduleBoundedContextTopUp()
+        }
     }
     refreshCustomLayouts()
 }
@@ -106,7 +107,6 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
     // even when Autoplay is OFF, and holds Autoplay off while another album is available.
     if (tryContinueNextAlbum(exoPlayer)) return
     if (!autoplayEnabled(party) ||
-        exoPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
         (party.inParty && autoplaySupplierId(party) != party.you?.memberId)
     ) {
         return
@@ -138,7 +138,6 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
             val activePlayer = player ?: return@launch
             val activeParty = ListenTogether.state.value
             if (!autoplayEnabled(activeParty) ||
-                activePlayer.repeatMode == Player.REPEAT_MODE_ALL ||
                 activePlayer.currentMediaItem?.mediaId != current.videoId ||
                 autoplayRadio !== radio || boundedContextToken != contextAtStart || activeParty.code != partyAtStart ||
                 (activeParty.inParty && autoplaySupplierId(activeParty) != activeParty.you?.memberId)
@@ -157,7 +156,6 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
             val latestPlayer = player ?: return@launch
             val latestParty = ListenTogether.state.value
             if (!autoplayEnabled(latestParty) ||
-                latestPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
                 latestPlayer.currentMediaItem?.mediaId != current.videoId ||
                 autoplayRadio !== radio || boundedContextToken != contextAtStart || latestParty.code != partyAtStart ||
                 (latestParty.inParty && autoplaySupplierId(latestParty) != latestParty.you?.memberId)
@@ -301,7 +299,6 @@ internal fun SessionQueue.refreshAutoplayIfQueueEmpty() {
             loadInProgress = autoplayLoadJob?.isActive == true,
         ) && !(tailShrank && aheadNow < MAX_QUEUED_AUTOPLAY &&
             autoplayEnabled(ListenTogether.state.value) &&
-            exoPlayer.repeatMode != Player.REPEAT_MODE_ALL &&
             autoplayLoadJob?.isActive != true)
     ) {
         return
@@ -355,8 +352,6 @@ internal fun SessionQueue.purgeOnlineTracksForLocalOnlyMode() {
     autoplayLoadJob?.cancel()
     autoplayLoadJob = null
     autoplaySeed = null
-    repeatAllStash = emptyList()
-    repeatAllStashSeed = null
 
     val exoPlayer = player ?: return
     val currentId = exoPlayer.currentMediaItem?.mediaId
@@ -413,50 +408,4 @@ internal fun SessionQueue.dropAutoplayTracksFromQueue(): List<MediaItem> {
         exoPlayer.removeMediaItem(index)
     }
     return dropped.reversed()
-}
-
-/** Clears the queue's AutoPlay tail for the duration of repeat-all, keeping it to put back. */
-internal fun SessionQueue.stashAutoplayTracks() {
-    val exoPlayer = player ?: return
-    // Only ever taken once per stretch of repeat-all: cycling
-    // OFF -> ALL -> ONE -> OFF sets the mode three times, and the second
-    // and third of those must not overwrite a full stash with the empty
-    // queue tail the first one left behind.
-    if (repeatAllStash.isNotEmpty()) return
-    val dropped = dropAutoplayTracksFromQueue()
-    if (dropped.isEmpty()) return
-    repeatAllStash = dropped
-    repeatAllStashSeed = exoPlayer.currentMediaItem?.mediaId
-}
-
-/**
- * Puts the stashed AutoPlay tracks back when repeat-all ends.
- *
- * Refused, rather than forced, in the cases where the stash no longer
- * describes the queue: AutoPlay switched off while the loop ran, or the
- * loop played on past the track the stash was taken behind. Both leave
- * [loadAutoplayForCurrentTrack] to fill the queue the ordinary way.
- */
-internal fun SessionQueue.restoreAutoplayTracks() {
-    val exoPlayer = player ?: return
-    val stashed = repeatAllStash
-    val seed = repeatAllStashSeed
-    repeatAllStash = emptyList()
-    repeatAllStashSeed = null
-    // The seed is stale now either way, so the queue can be topped up again
-    // for this track — without this the guard in [loadAutoplayForCurrentTrack]
-    // reads a track it has already loaded for and returns, which is how a
-    // queue whose stash was refused ended up with nothing after it at all.
-    autoplayLoadJob?.cancel()
-    autoplayLoadJob = null
-    autoplaySeed = null
-    if (stashed.isEmpty() || !autoplayEnabled(ListenTogether.state.value)) return
-    if (exoPlayer.currentMediaItem?.mediaId != seed) return
-    // A track the listener queued by hand during the loop is not queued
-    // twice for having been in the mix before it.
-    val present = (0 until exoPlayer.mediaItemCount)
-        .mapTo(mutableSetOf()) { exoPlayer.getMediaItemAt(it).mediaId }
-    val restored = stashed.filter { it.mediaId !in present }
-    if (restored.isEmpty()) return
-    exoPlayer.addMediaItems(restored)
 }

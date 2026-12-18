@@ -105,9 +105,8 @@ object BoundedQueuePlanner {
     fun autoplayEligible(
         window: QueueWindow,
         continuationState: ContinuationState,
-        repeatAll: Boolean,
-    ): Boolean = !repeatAll &&
-        window.upcoming(1, repeatAll = false).isEmpty() &&
+        @Suppress("UNUSED_PARAMETER") repeatAll: Boolean,
+    ): Boolean = window.upcoming(1, repeatAll = false).isEmpty() &&
         continuationState.isTerminal()
 
     /** Repeat-all may cross a cycle boundary only after continuation is terminal. */

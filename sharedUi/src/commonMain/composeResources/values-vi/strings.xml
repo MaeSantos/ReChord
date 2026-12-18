@@ -50,34 +50,6 @@
     <string name="lyrics_already_in_language">These lyrics are already in %1$s</string>
     <string name="lyrics_already_romanized">Lời bài hát này đã dùng ký tự Latinh</string>
     <string name="lyrics_by">Lời bài hát bởi %1$s</string>
-    <string-array name="lyrics_intro_lines">
-        <item>Giai điệu đang vang lên</item>
-        <item>Bài hát đang bắt đầu</item>
-        <item>Khởi động</item>
-        <item>Tạo bầu không khí</item>
-        <item>Âm trầm trước, lời ca theo sau</item>
-        <item>Chờ một chút</item>
-        <item>Cảm nhận cao trào</item>
-        <item>Chỉ có giai điệu lúc này</item>
-        <item>Điệp khúc sắp tới rồi</item>
-        <item>Cứ thư thả</item>
-        <item>Chuẩn bị cất giọng</item>
-        <item>Những nốt nhạc đầu tiên</item>
-    </string-array>
-    <string-array name="lyrics_loading_lines">
-        <item>Đang tải lời bài hát</item>
-        <item>Đang tìm lời ca</item>
-        <item>Đang tìm từng câu hát</item>
-        <item>Lời bài hát đang tải</item>
-        <item>Đang kiểm tra bản lời</item>
-        <item>Đang tìm kiếm tập bài hát</item>
-        <item>Đang sắp xếp lời bài hát</item>
-        <item>Lời ca sắp xuất hiện</item>
-        <item>Đang tra cứu kho lưu trữ</item>
-        <item>Đang tìm đúng câu chữ</item>
-        <item>Lời bài hát đang hoàn thiện</item>
-        <item>Sắp tìm thấy lời bài hát</item>
-    </string-array>
     <string name="lyrics_not_available">Không có lời bài hát</string>
     <string name="lyrics_offset">Lyrics offset</string>
     <string name="lyrics_offset_description">Positive values show lyrics later</string>
