@@ -717,17 +717,62 @@ object LocalTagWriter {
         out.write(v and 0xFF)
     }
 
-    private fun replaceAtomically(tmp: File, target: File): Boolean {
-        if (tmp.renameTo(target)) return true
-        return try {
-            FileInputStream(tmp).use { input ->
-                FileOutputStream(target, false).use { output -> input.copyTo(output, 64 * 1024) }
-            }
-            tmp.delete()
+    /**
+     * Puts [tmp] in [target]'s place without ever leaving [target] half-written.
+     *
+     * A same-directory rename is atomic. Where that fails — SD cards and Android
+     * FUSE file systems can refuse it — the bytes are copied to a second
+     * `.part` file in the same directory and flushed. That complete copy is
+     * renamed over the target; if the storage refuses that rename too, the
+     * complete copy is written through to the target as a last resort. An
+     * interrupted last write leaves the `.part` file in place, so the new
+     * bytes are never the copy that is lost.
+     */
+    internal fun replaceAtomically(
+        tmp: File,
+        target: File,
+        rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+        copy: (File, File) -> Unit = { from, to -> copyAndSync(from, to) },
+    ): Boolean {
+        if (rename(tmp, target)) return true
+        val parent = target.parentFile ?: run {
+            runCatching { tmp.delete() }
+            return false
+        }
+        val staged = File(parent, ".${target.name}.rechord.part")
+        val stagedOk = try {
+            copy(tmp, staged)
             true
         } catch (_: Exception) {
+            runCatching { staged.delete() }
             runCatching { tmp.delete() }
             false
+        }
+        if (!stagedOk) return false
+
+        if (rename(staged, target)) {
+            runCatching { tmp.delete() }
+            return true
+        }
+
+        return try {
+            copy(staged, target)
+            runCatching { staged.delete() }
+            runCatching { tmp.delete() }
+            true
+        } catch (_: Exception) {
+            // Keep the complete staged copy: the target write may have been cut off.
+            runCatching { tmp.delete() }
+            false
+        }
+    }
+
+    private fun copyAndSync(source: File, target: File) {
+        FileInputStream(source).use { input ->
+            FileOutputStream(target, false).use { output ->
+                input.copyTo(output, 64 * 1024)
+                output.fd.sync()
+            }
         }
     }
 

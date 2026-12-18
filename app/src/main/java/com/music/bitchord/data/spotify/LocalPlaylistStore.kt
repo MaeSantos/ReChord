@@ -2,6 +2,7 @@ package com.music.bitchord.data.spotify
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ data class LocalPlaylist(
 object LocalPlaylistStore {
     private const val PREF_NAME = "bitchord_local_playlists"
     private const val KEY_PLAYLISTS = "playlists_json"
+    private const val KEY_PLAYLISTS_CORRUPT_PREFIX = "playlists_json_corrupt_"
 
     private var prefs: SharedPreferences? = null
     private val lock = Any()
@@ -37,6 +39,10 @@ object LocalPlaylistStore {
     private var synchronousPersistForTests = false
     private val pendingMutations = ArrayList<(List<LocalPlaylist>) -> List<LocalPlaylist>>()
     private const val MAX_PENDING_PRELOAD_MUTATIONS = 256
+
+    /** Set when the stored blob could not be rescued, so writes must not overwrite it. */
+    @Volatile
+    private var loadFailed = false
 
     private val _playlists = MutableStateFlow<List<LocalPlaylist>>(emptyList())
     val playlists = _playlists.asStateFlow()
@@ -54,13 +60,14 @@ object LocalPlaylistStore {
         }
         io.launch {
             val store = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            val diskList = parsePlaylists(store.getString(KEY_PLAYLISTS, null))
+            val parsed = parsePlaylists(store, store.getString(KEY_PLAYLISTS, null))
             val baseline: List<LocalPlaylist>
             val hadPending: Boolean
             synchronized(lock) {
                 if (loadGeneration != gen) return@launch
                 prefs = store
-                var merged = diskList
+                loadFailed = parsed.lockWrites
+                var merged = parsed.playlists
                 hadPending = pendingMutations.isNotEmpty()
                 for (op in pendingMutations) merged = op(merged)
                 pendingMutations.clear()
@@ -99,22 +106,26 @@ object LocalPlaylistStore {
                 synchronousPersistForTests = true
                 prefs = testPrefs
                 loadedFromDisk = true
-                _playlists.value = diskLoader?.invoke() ?: parsePlaylists(testPrefs.getString(KEY_PLAYLISTS, null))
+                val parsed = parseForTesting(testPrefs, diskLoader)
+                loadFailed = parsed.lockWrites
+                _playlists.value = parsed.playlists
                 return null
             }
             synchronousPersistForTests = false
             prefs = null
             loadedFromDisk = false
+            loadFailed = false
             _playlists.value = emptyList()
         }
         return io.launch {
-            val diskList = diskLoader?.invoke() ?: parsePlaylists(testPrefs.getString(KEY_PLAYLISTS, null))
+            val parsed = parseForTesting(testPrefs, diskLoader)
             val baseline: List<LocalPlaylist>
             val hadPending: Boolean
             synchronized(lock) {
                 if (loadGeneration != gen) return@launch
                 prefs = testPrefs
-                var merged = diskList
+                loadFailed = parsed.lockWrites
+                var merged = parsed.playlists
                 hadPending = pendingMutations.isNotEmpty()
                 for (op in pendingMutations) merged = op(merged)
                 pendingMutations.clear()
@@ -129,36 +140,50 @@ object LocalPlaylistStore {
     fun isImportedPlaylist(browseId: String): Boolean =
         browseId.startsWith(LOCAL_IMPORTED_PREFIX) || getPlaylist(browseId) != null
 
-    private fun parsePlaylists(raw: String?): List<LocalPlaylist> {
-        if (raw == null) return emptyList()
-        return runCatching {
-            val list = mutableListOf<LocalPlaylist>()
-            val jsonArray = JSONArray(raw)
-            for (i in 0 until jsonArray.length()) {
+    private data class ParsedPlaylists(
+        val playlists: List<LocalPlaylist>,
+        val lockWrites: Boolean,
+    )
+
+    private fun parseForTesting(
+        store: SharedPreferences,
+        diskLoader: (() -> List<LocalPlaylist>)?,
+    ): ParsedPlaylists = if (diskLoader != null) {
+        ParsedPlaylists(diskLoader(), lockWrites = false)
+    } else {
+        parsePlaylists(store, store.getString(KEY_PLAYLISTS, null))
+    }
+
+    private fun parsePlaylists(store: SharedPreferences, raw: String?): ParsedPlaylists {
+        if (raw == null) return ParsedPlaylists(emptyList(), lockWrites = false)
+        val jsonArray = try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            // Keep the raw blob so later saves cannot erase the only copy. Only
+            // lock writes when that rescue copy could not be stored.
+            return ParsedPlaylists(emptyList(), lockWrites = !quarantineRaw(store, raw))
+        }
+        val list = mutableListOf<LocalPlaylist>()
+        var skippedMalformedRow = false
+        for (i in 0 until jsonArray.length()) {
+            try {
                 val obj = jsonArray.getJSONObject(i)
                 val id = obj.getString("id")
                 val title = obj.getString("title")
                 val songsArray = obj.getJSONArray("songs")
                 val songs = mutableListOf<Song>()
                 for (j in 0 until songsArray.length()) {
-                    val sObj = songsArray.getJSONObject(j)
-                    val song = Song(
-                        videoId = sObj.optString("videoId", ""),
-                        title = sObj.optString("title", ""),
-                        artist = sObj.optString("artist", ""),
-                        thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        isVideo = sObj.optBoolean("isVideo", false),
-                    )
-                    songs.add(song)
+                    songs.add(parseSong(songsArray.getJSONObject(j)))
                 }
                 list.add(LocalPlaylist(id, title, songs))
+            } catch (_: Exception) {
+                skippedMalformedRow = true
             }
-            list
-        }.getOrDefault(emptyList())
+        }
+        return ParsedPlaylists(
+            playlists = list,
+            lockWrites = skippedMalformedRow && !quarantineRaw(store, raw),
+        )
     }
 
     private fun mutate(change: (List<LocalPlaylist>) -> List<LocalPlaylist>): List<LocalPlaylist> {
@@ -274,6 +299,7 @@ object LocalPlaylistStore {
     }
 
     private fun writeToPrefs(store: SharedPreferences, list: List<LocalPlaylist>) {
+        if (loadFailed) return
         runCatching {
             val jsonArray = JSONArray()
             for (playlist in list) {
@@ -292,6 +318,25 @@ object LocalPlaylistStore {
                     sObj.put("albumId", song.albumId)
                     sObj.put("albumName", song.albumName)
                     sObj.put("isVideo", song.isVideo)
+                    sObj.put("isVideoOrigin", song.isVideoOrigin)
+                    song.setVideoId?.let { sObj.put("setVideoId", it) }
+                    song.localUri?.let { sObj.put("localUri", it) }
+                    song.localPath?.let { sObj.put("localPath", it) }
+                    song.trackNumber?.let { sObj.put("trackNumber", it) }
+                    song.sourceQuality?.let { sObj.put("sourceQuality", it) }
+                    sObj.put("sourceHiRes", song.sourceHiRes)
+                    if (song.artists.isNotEmpty()) {
+                        val artistsArray = JSONArray()
+                        for (artist in song.artists) {
+                            val aObj = JSONObject()
+                            aObj.put("name", artist.name)
+                            artist.browseId?.let { aObj.put("browseId", it) }
+                            artistsArray.put(aObj)
+                        }
+                        sObj.put("artists", artistsArray)
+                    }
+                    song.clipStartMs?.let { sObj.put("clipStartMs", it) }
+                    song.clipEndMs?.let { sObj.put("clipEndMs", it) }
                     songsArray.put(sObj)
                 }
                 pObj.put("songs", songsArray)
@@ -300,4 +345,69 @@ object LocalPlaylistStore {
             store.edit().putString(KEY_PLAYLISTS, jsonArray.toString()).apply()
         }
     }
+
+    private fun parseSong(sObj: JSONObject): Song {
+        val isVideo = sObj.optBoolean("isVideo", false)
+        return Song(
+            videoId = sObj.optString("videoId", ""),
+            title = sObj.optString("title", ""),
+            artist = sObj.optString("artist", ""),
+            thumbnailUrl = sObj.optNullableString("thumbnailUrl"),
+            durationText = sObj.optNullableString("durationText"),
+            artistId = sObj.optNullableString("artistId"),
+            artists = sObj.optArtists("artists"),
+            albumId = sObj.optNullableString("albumId"),
+            albumName = sObj.optNullableString("albumName"),
+            isVideo = isVideo,
+            isVideoOrigin = if (sObj.has("isVideoOrigin") && !sObj.isNull("isVideoOrigin")) {
+                sObj.getBoolean("isVideoOrigin")
+            } else {
+                isVideo
+            },
+            setVideoId = sObj.optNullableString("setVideoId"),
+            localUri = sObj.optNullableString("localUri"),
+            localPath = sObj.optNullableString("localPath"),
+            trackNumber = sObj.optNullableInt("trackNumber"),
+            sourceQuality = sObj.optNullableString("sourceQuality"),
+            sourceHiRes = sObj.optBoolean("sourceHiRes", false),
+            clipStartMs = sObj.optNullableLong("clipStartMs"),
+            clipEndMs = sObj.optNullableLong("clipEndMs"),
+        )
+    }
+
+    private fun quarantineRaw(store: SharedPreferences, raw: String): Boolean {
+        val hash = (raw.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
+        val baseKey = KEY_PLAYLISTS_CORRUPT_PREFIX + hash
+        var key = baseKey
+        var suffix = 1
+        while (true) {
+            val existing = store.getString(key, null)
+            if (existing == raw) return true
+            if (existing == null) break
+            key = baseKey + "_" + suffix++
+        }
+        return runCatching {
+            store.edit().putString(key, raw).commit()
+        }.getOrDefault(false)
+    }
+}
+
+private fun JSONObject.optNullableString(key: String): String? =
+    optString(key, null).takeIf { !it.isNullOrBlank() && it != "null" }
+
+private fun JSONObject.optNullableInt(key: String): Int? =
+    if (has(key) && !isNull(key)) getInt(key) else null
+
+private fun JSONObject.optNullableLong(key: String): Long? =
+    if (has(key) && !isNull(key)) getLong(key) else null
+
+private fun JSONObject.optArtists(key: String): List<ArtistRef> {
+    val array = optJSONArray(key) ?: return emptyList()
+    val artists = mutableListOf<ArtistRef>()
+    for (i in 0 until array.length()) {
+        val obj = array.optJSONObject(i) ?: continue
+        val name = obj.optNullableString("name") ?: continue
+        artists.add(ArtistRef(name = name, browseId = obj.optNullableString("browseId")))
+    }
+    return artists
 }

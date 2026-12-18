@@ -445,39 +445,77 @@ internal object LocalTagStorage {
         return roots.any { root -> canonical == root || canonical.startsWith("$root${File.separator}") }
     }
 
-    private fun replaceDirectFile(
+    /**
+     * Puts [tmp] in [target]'s place without truncating [target] before a complete copy of
+     * the new bytes exists.
+     *
+     * A same-directory rename is atomic. Where the storage refuses it — SD cards and Android
+     * FUSE file systems can refuse rename — the bytes are staged to a hidden `.part` file in
+     * the same directory and flushed, then that complete copy is renamed into place. If the
+     * storage refuses that rename too, the complete copy is written through as a last resort;
+     * an interrupted last write keeps the staged `.part` copy and restores [target] from its
+     * backup so neither version is lost.
+     */
+    internal fun replaceDirectFile(
         tmp: File,
         target: File,
         ensureBackup: () -> File?,
+        rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+        copy: (File, File) -> Unit = { from, to -> copyFileAndSync(from, to) },
     ): Boolean {
         val expectedBytes = tmp.length()
         if (expectedBytes <= 0L) return false
-        if (tmp.parentFile == target.parentFile && tmp.renameTo(target)) {
+        if (tmp.parentFile == target.parentFile && rename(tmp, target)) {
             return target.length() == expectedBytes
         }
-        // Cross-filesystem or Android FUSE fallback: stage backup before truncating, then verify & fsync.
+        val parent = target.parentFile ?: return false
+        val staged = File(parent, ".${target.name}.rechord.part")
+        val stagedOk = try {
+            copy(tmp, staged)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "staging direct write failed for ${target.path}: ${e.message}")
+            runCatching { staged.delete() }
+            false
+        }
+        if (!stagedOk) return false
+
+        if (rename(staged, target)) {
+            runCatching { tmp.delete() }
+            return target.length() == expectedBytes
+        }
+
+        // The storage refused even the staged rename: write the complete copy through, keeping
+        // the staged copy if this last write is cut off, and restore the backup on failure.
         val backup = ensureBackup()
         return try {
-            FileOutputStream(target, false).use { fos ->
-                val written = copyFileToStream(tmp, fos)
-                fos.flush()
-                runCatching { fos.fd.sync() }
-                if (written != expectedBytes) throw IllegalStateException("Short direct write ($written != $expectedBytes)")
+            copy(staged, target)
+            if (target.length() != expectedBytes) {
+                throw IllegalStateException("Short direct write (${target.length()} != $expectedBytes)")
             }
+            runCatching { staged.delete() }
             runCatching { tmp.delete() }
-            target.length() == expectedBytes
+            true
         } catch (e: Exception) {
             Log.w(TAG, "in-place file copy failed for ${target.path}: ${e.message}")
             if (backup != null && backup.exists() && backup.length() > 0L) {
-                runCatching {
-                    FileOutputStream(target, false).use { fos ->
-                        copyFileToStream(backup, fos)
-                        fos.flush()
-                        runCatching { fos.fd.sync() }
-                    }
-                }.onFailure { Log.w(TAG, "direct rollback failed for ${target.path}: ${it.message}") }
+                runCatching { copyFileAndSync(backup, target) }
+                    .onFailure { Log.w(TAG, "direct rollback failed for ${target.path}: ${it.message}") }
             }
+            runCatching { tmp.delete() }
             false
+        }
+    }
+
+    private fun copyFileAndSync(source: File, target: File) {
+        val expectedBytes = source.length()
+        FileOutputStream(target, false).use { fos ->
+            val written = copyFileToStream(source, fos)
+            fos.flush()
+            runCatching { fos.fd.sync() }
+            if (written != expectedBytes) {
+                throw IllegalStateException("Short direct write ($written != $expectedBytes)")
+            }
         }
     }
 

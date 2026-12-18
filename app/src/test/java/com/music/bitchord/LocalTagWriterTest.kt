@@ -7,7 +7,12 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalTagOverride
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -170,5 +175,126 @@ class LocalTagWriterTest {
         assertEquals(null, updated.localGenre)
         assertEquals(null, updated.localYear)
         assertEquals(1, updated.trackNumber)
+    }
+
+    @Test
+    fun failedFallbackCopyNeverTruncatesTheOriginalTrack() {
+        val dir = Files.createTempDirectory("rechord-atomic-failed-copy").toFile()
+        try {
+            val target = File(dir, "song.flac")
+            val tmp = File(dir, ".song.flac.rechord.tmp")
+            val original = byteArrayOf(1, 2, 3, 4)
+            target.writeBytes(original)
+            tmp.writeBytes(byteArrayOf(9, 9, 9))
+
+            val ok = LocalTagWriter.replaceAtomically(
+                tmp = tmp,
+                target = target,
+                rename = { _, _ -> false },
+                copy = { _, _ -> throw IOException("No space left on device") },
+            )
+
+            assertFalse("A failed fallback must report failure", ok)
+            assertArrayEquals("The original file must keep its old bytes", original, target.readBytes())
+            assertFalse("A failed fallback must not leave a full-size temp copy", tmp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fallbackCopiesToPartFileBeforeReplacingTheTarget() {
+        val dir = Files.createTempDirectory("rechord-atomic-part").toFile()
+        try {
+            val target = File(dir, "song.flac")
+            val tmp = File(dir, ".song.flac.rechord.tmp")
+            val original = byteArrayOf(1, 2, 3, 4)
+            target.writeBytes(original)
+            tmp.writeBytes(byteArrayOf(9, 9, 9))
+            var renames = 0
+
+            val ok = LocalTagWriter.replaceAtomically(
+                tmp = tmp,
+                target = target,
+                rename = { from, to ->
+                    if (++renames == 1) {
+                        false
+                    } else {
+                        to.delete()
+                        from.renameTo(to)
+                    }
+                },
+                copy = { from, to ->
+                    // The live file has not been touched while the staged copy is written.
+                    assertArrayEquals(original, target.readBytes())
+                    to.writeBytes(from.readBytes())
+                },
+            )
+
+            assertTrue(ok)
+            assertArrayEquals(byteArrayOf(9, 9, 9), target.readBytes())
+            assertFalse(tmp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fallbackWritesTheCompleteStagedCopyWhenRenameIsRefused() {
+        val dir = Files.createTempDirectory("rechord-atomic-rename").toFile()
+        try {
+            val target = File(dir, "song.flac")
+            val tmp = File(dir, ".song.flac.rechord.tmp")
+            val original = byteArrayOf(1, 2, 3, 4)
+            target.writeBytes(original)
+            tmp.writeBytes(byteArrayOf(9, 9, 9))
+
+            val ok = LocalTagWriter.replaceAtomically(
+                tmp = tmp,
+                target = target,
+                rename = { _, _ -> false },
+                copy = { from, to -> to.writeBytes(from.readBytes()) },
+            )
+
+            assertTrue(ok)
+            assertArrayEquals(byteArrayOf(9, 9, 9), target.readBytes())
+            assertFalse(tmp.exists())
+            assertFalse(File(dir, ".song.flac.rechord.part").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun interruptedLastResortWriteKeepsTheCompleteStagedCopy() {
+        val dir = Files.createTempDirectory("rechord-atomic-interrupted").toFile()
+        try {
+            val target = File(dir, "song.flac")
+            val tmp = File(dir, ".song.flac.rechord.tmp")
+            target.writeBytes(byteArrayOf(1, 2, 3, 4))
+            tmp.writeBytes(byteArrayOf(9, 9, 9))
+            var copies = 0
+
+            val ok = LocalTagWriter.replaceAtomically(
+                tmp = tmp,
+                target = target,
+                rename = { _, _ -> false },
+                copy = { from, to ->
+                    if (++copies == 1) {
+                        to.writeBytes(from.readBytes())
+                    } else {
+                        throw IOException("write interrupted")
+                    }
+                },
+            )
+
+            assertFalse(ok)
+            val staged = File(dir, ".song.flac.rechord.part")
+            assertTrue("The complete staged copy must survive", staged.exists())
+            assertArrayEquals(byteArrayOf(9, 9, 9), staged.readBytes())
+            assertFalse("The redundant temp copy is cleaned up", tmp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

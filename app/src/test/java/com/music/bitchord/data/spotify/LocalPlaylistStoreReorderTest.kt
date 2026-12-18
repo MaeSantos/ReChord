@@ -1,10 +1,13 @@
 package com.music.bitchord.data.spotify
 
 import android.content.SharedPreferences
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.buildReorderEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,10 +99,184 @@ class LocalPlaylistStoreReorderTest {
         assertEquals(listOf(a1, b, a2), entries.map { it.song })
     }
 
+    @Test
+    fun corruptTopLevelBlobIsBackedUpBeforeNewSavesPersist() {
+        val corrupt = "{\"playlists\": [not valid json"
+        prefs.edit().putString("playlists_json", corrupt).commit()
+        LocalPlaylistStore.initForTesting(prefs)
+
+        assertTrue(LocalPlaylistStore.playlists.value.isEmpty())
+        assertEquals(listOf(corrupt), corruptBackups().values.toList())
+
+        val saved = LocalPlaylistStore.savePlaylist("New", listOf(song("n")))
+        assertEquals("The rescue copy must survive new saves", listOf(corrupt), corruptBackups().values.toList())
+
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(listOf(saved.id), LocalPlaylistStore.playlists.value.map { it.id })
+        assertEquals(listOf(corrupt), corruptBackups().values.toList())
+    }
+
+    @Test
+    fun distinctCorruptBlobsKeepSeparateBackups() {
+        val first = "first corrupt {"
+        val second = "[{"
+        prefs.edit().putString("playlists_json", first).commit()
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(listOf(first), corruptBackups().values.toList())
+
+        val saved = LocalPlaylistStore.savePlaylist("Valid", listOf(song("v")))
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(saved.id, LocalPlaylistStore.playlists.value.single().id)
+
+        prefs.edit().putString("playlists_json", second).commit()
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(setOf(first, second), corruptBackups().values.toSet())
+    }
+
+    @Test
+    fun failedBackupLocksWritesUntilAReachableCopyExists() {
+        val corrupt = "not valid json {"
+        prefs.edit().putString("playlists_json", corrupt).commit()
+        prefs.failCommits = true
+        LocalPlaylistStore.initForTesting(prefs)
+
+        assertTrue(corruptBackups().isEmpty())
+        val writesAfterLoad = prefs.applyCount
+
+        val saved = LocalPlaylistStore.savePlaylist("New", listOf(song("n")))
+        LocalPlaylistStore.renamePlaylist(saved.browseId, "Renamed")
+        LocalPlaylistStore.deletePlaylist(saved.browseId)
+
+        assertEquals("Writes must be refused while the rescue copy is unsaved", corrupt, prefs.getString("playlists_json", null))
+        assertEquals(writesAfterLoad, prefs.applyCount)
+
+        prefs.failCommits = false
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(listOf(corrupt), corruptBackups().values.toList())
+
+        val recovered = LocalPlaylistStore.savePlaylist("Recovered", listOf(song("r")))
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(listOf(recovered.id), LocalPlaylistStore.playlists.value.map { it.id })
+    }
+
+    @Test
+    fun malformedPlaylistRowKeepsValidRowsAndQuarantinesRaw() {
+        val raw = """
+            [
+              {"id":"keep","title":"Keep","songs":[{"videoId":"v1","title":"One","artist":"A"}]},
+              {"id":"bad","title":"Bad","songs":"not-an-array"}
+            ]
+        """.trimIndent()
+        prefs.edit().putString("playlists_json", raw).commit()
+        LocalPlaylistStore.initForTesting(prefs)
+
+        assertEquals(listOf("keep"), LocalPlaylistStore.playlists.value.map { it.id })
+        assertEquals(listOf("v1"), LocalPlaylistStore.getPlaylist("keep")?.songs?.map { it.videoId })
+        assertEquals(listOf(raw), corruptBackups().values.toList())
+
+        // The raw rescue copy makes later writes safe even though one row was lost.
+        val added = LocalPlaylistStore.savePlaylist("Added", listOf(song("n")))
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(setOf("keep", added.id), LocalPlaylistStore.playlists.value.map { it.id }.toSet())
+        assertEquals(listOf(raw), corruptBackups().values.toList())
+    }
+
+    @Test
+    fun backToBackSavesGetUniqueIds() {
+        val ids = (1..50).map { index ->
+            LocalPlaylistStore.savePlaylist("Playlist $index", listOf(song("s$index"))).id
+        }
+
+        assertEquals(50, ids.toSet().size)
+        assertTrue(ids.all { it.startsWith("sp_local_") })
+        LocalPlaylistStore.initForTesting(prefs)
+        assertEquals(ids.toSet(), LocalPlaylistStore.playlists.value.map { it.id }.toSet())
+    }
+
+    @Test
+    fun localPlaybackFieldsSurviveSaveAndReload() {
+        val original = Song(
+            videoId = "local-video",
+            title = "Local Track",
+            artist = "Local Artist",
+            thumbnailUrl = "https://example.invalid/art.jpg",
+            durationText = "4:01",
+            artistId = "UC_lead",
+            artists = listOf(
+                ArtistRef("Local Artist", "UC_lead"),
+                ArtistRef("Featured Artist", null),
+            ),
+            albumId = "MPREb_album",
+            albumName = "Local Album",
+            isVideo = true,
+            isVideoOrigin = true,
+            setVideoId = "set-video-1",
+            localUri = "file:///storage/music/track.flac",
+            localPath = "/storage/music/track.flac",
+            trackNumber = 7,
+            sourceQuality = "LOSSLESS",
+            sourceHiRes = true,
+            clipStartMs = 12_345L,
+            clipEndMs = 98_765L,
+        )
+
+        val created = LocalPlaylistStore.savePlaylist("Local", listOf(original))
+        LocalPlaylistStore.initForTesting(prefs)
+
+        assertEquals(listOf(original), LocalPlaylistStore.getPlaylist(created.browseId)?.songs)
+    }
+
+    @Test
+    fun legacyStoredSongsLoadWithSafeDefaults() {
+        val raw = """
+            [
+              {
+                "id":"legacy",
+                "title":"Legacy",
+                "songs":[
+                  {"videoId":"v1","title":"Legacy Video","artist":"Legacy Artist","thumbnailUrl":"https://example.invalid/a.jpg","durationText":"3:00","artistId":"artist","albumId":"album","albumName":"Album","isVideo":true},
+                  {"videoId":"v2","title":"Legacy Audio","artist":"Legacy Artist","thumbnailUrl":null}
+                ]
+              }
+            ]
+        """.trimIndent()
+        prefs.edit().putString("playlists_json", raw).commit()
+        LocalPlaylistStore.initForTesting(prefs)
+
+        val songs = LocalPlaylistStore.getPlaylist("legacy")?.songs
+        assertNotNull(songs)
+        assertEquals(listOf("v1", "v2"), songs?.map { it.videoId })
+
+        val loaded = songs!!
+        val video = loaded.first()
+        assertTrue(video.isVideo)
+        assertTrue("Legacy video rows default to video origin", video.isVideoOrigin)
+        assertTrue(video.artists.isEmpty())
+        assertFalse(video.sourceHiRes)
+        assertNull(video.setVideoId)
+        assertNull(video.localUri)
+        assertNull(video.localPath)
+        assertNull(video.trackNumber)
+        assertNull(video.sourceQuality)
+        assertNull(video.clipStartMs)
+        assertNull(video.clipEndMs)
+
+        val audio = loaded.last()
+        assertFalse(audio.isVideo)
+        assertFalse(audio.isVideoOrigin)
+        assertNull(audio.thumbnailUrl)
+    }
+
+    private fun corruptBackups(): Map<String, String> =
+        prefs.getAll().entries.mapNotNull { (key, value) ->
+            if (key.startsWith("playlists_json_corrupt_") && value is String) key to value else null
+        }.toMap()
+
     private class FakeSharedPreferences : SharedPreferences {
         private val data = mutableMapOf<String, Any?>()
         var applyCount: Int = 0
             private set
+        var failCommits: Boolean = false
 
         override fun getAll(): MutableMap<String, *> = data.toMutableMap()
         override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
@@ -161,6 +338,7 @@ class LocalPlaylistStoreReorderTest {
             }
 
             override fun commit(): Boolean {
+                if (prefs.failCommits) return false
                 apply()
                 return true
             }
