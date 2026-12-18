@@ -592,10 +592,10 @@ private fun isMetricOrCountSegment(segment: String): Boolean {
 fun shelfItemReleaseYear(subtitle: String): Int? {
     if (subtitle.isBlank()) return null
     val segments = subtitle.split(SHELF_BULLET_SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
-    for (segment in segments) {
-        if (isMetricOrCountSegment(segment)) continue
-        val year = SHELF_YEAR_REGEX.find(segment)?.value?.toIntOrNull()
-        if (year != null) return year
+    for (segment in segments.asReversed()) {
+        if (SHELF_YEAR_REGEX.matches(segment)) {
+            return segment.toIntOrNull()
+        }
     }
     return null
 }

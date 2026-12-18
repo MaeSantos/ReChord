@@ -642,10 +642,8 @@ internal fun List<HomeShelf>.topRelease(): ShelfItem? =
                 .thenByDescending { it.index },
         )?.value
 
-private val RELEASE_YEAR = Regex("""\b(19|20)\d{2}\b""")
-
 internal fun ShelfItem.releaseYear(): Int? =
-    RELEASE_YEAR.find(subtitle)?.value?.toIntOrNull()
+    shelfItemReleaseYear(subtitle)
 
 /** "Recent Single" and "Recent EP" where the card says so, otherwise "Recent Album". */
 @androidx.annotation.StringRes

@@ -299,11 +299,17 @@ internal fun FolderMenuOverlay(
         isCacheFolder -> cacheFolderSortOptions(tab)
         else -> tab.sortOptions
     }
-    val activeSorts = filterApplicableLocalSorts(tab = tab, sorts = rawSorts, songs = folderSongs)
+    val currentSort = folderState?.sortFor(tab, folderSort) ?: folderSort
+    val filteredSorts = filterApplicableLocalSorts(tab = tab, sorts = rawSorts, songs = folderSongs)
+    val activeSorts = if (filteredSorts.isNotEmpty() && currentSort !in filteredSorts) {
+        filteredSorts + currentSort
+    } else {
+        filteredSorts
+    }
     val useNameLabel = tab in NAME_LABELED_LOCAL_TABS
     FrostedFolderMenu(
         hazeState = hazeState,
-        sort = folderState?.sortFor(tab, folderSort) ?: folderSort,
+        sort = currentSort,
         sorts = activeSorts,
         useNameLabel = useNameLabel,
         hiResOnly = folderState?.hiResOnly == true,

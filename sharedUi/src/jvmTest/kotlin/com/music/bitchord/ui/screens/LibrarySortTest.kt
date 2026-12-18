@@ -35,6 +35,12 @@ class LibrarySortTest {
         // Large track counts like "2000 songs" must never be misparsed as release year 2000
         assertEquals(2000, shelfItemTrackCount("2000 songs"))
         assertNull(shelfItemReleaseYear("2000 songs"))
+
+        // Band names containing a 4-digit year ("The 1975") must never override or fabricate a release year
+        assertEquals("The 1975", shelfItemArtist("Album • The 1975 • 2022"))
+        assertEquals(2022, shelfItemReleaseYear("Album • The 1975 • 2022"))
+        assertEquals("The 1975", shelfItemArtist("Single • The 1975"))
+        assertNull(shelfItemReleaseYear("Single • The 1975"))
     }
 
     @Test
