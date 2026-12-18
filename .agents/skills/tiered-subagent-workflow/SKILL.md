@@ -23,16 +23,16 @@ Pre-authorized 3-tier routing—apply automatically without asking the user to c
 
 | Tier | Role | Responsibilities | Guardrails |
 | :--- | :--- | :--- | :--- |
-| **`flash_lite`** | `gradle-ci-scout` / runner | Runs `./gradlew`, CI (`gh run watch`), retries/fallbacks (`--offline`/mirror), `git status`, clean merges (`< 200` tok). | Never fix compile errors/conflicts. Never poll `manage_task`; set `NotificationTimeoutSeconds` (`300`). Use `curl.exe -sSL -H "Authorization: Bearer $token"` for `archive: false` APKs; set `JAVA_HOME` before `apksigner.bat`. |
+| **`flash_lite`** | `gradle-ci-scout` / runner | Runs `./gradlew`, CI (`gh run watch`), retries/fallbacks (`--offline`/mirror), `git status`, clean merges (`< 200` tok). | Never fix compile errors/conflicts. Never poll `manage_task`; set `NotificationTimeoutSeconds` (`300`). Confirm rebuilt APK `LastWriteTime` after builds, match the exact pushed commit SHA in `gh run watch`, and never report CI early while `queued`/`in_progress`. Use `curl.exe -sSL -H "Authorization: Bearer $token"` for `archive: false` APKs; set `JAVA_HOME` before `apksigner.bat`. |
 | **`flash`** | `search-scout` | Traces callers/state owners; returns exact `file:line` evidence (`< 250` tok). | Read-only; no raw file dumps. |
 | **`pro`** | `ui-layout-reviewer` | Audits UI across Portrait, Landscape (90°/270°), DAP (`560–720×360dp`), Car (`640×360dp`–`1280×720dp`), Tablet, insets, Settings parity (`< 250` tok). | UI/layout tasks only; read-only. |
 | **`pro`/`inherit`** | Lead Agent | Plans via `flash` + `agy-fast`, codes surgical edits, runs `android preview render`, diagnoses failures. | Never read giant files in full; no code before approval. |
-| **`neon-review`** | Other model (`--effort medium`) | Pre-commit read-only `git diff` audit (`/neon-review`). | Plan mode only; no `--dangerously-skip-permissions`; verify findings in code. |
+| **`neon-review`** | 1st pass: other model (`--effort medium`, Claude when Gemini leads); 2nd pass: Neon (approval-gated) | Scope-aware pre-commit read-only `git diff` audit (`/neon-review`), looped until 1st-pass reviewer is satisfied. | Plan mode only; no `--dangerously-skip-permissions`; brief full task scope; verify findings in code and re-review full updated diff until clean. |
 
 ## Execution Flow & Fallbacks
 1. **Investigate (`graphify-local` + `flash` + `agy-fast`):** Ensure `graphify-out/` matches `HEAD` (`graphify update .` if stale), trace reverse callers via `affected`/`import_cycles`, and gather `file:line` evidence/outlines (fallback: batched `rg` + ranged reads).
 2. **Plan (`pro`/`inherit`):** Run 5/5 Gap Audit, write `implementation_plan.md`, run `pro` UI reviewer on UI tasks, present plain-English summary + effort recommendation.
 3. **Implement & Verify:** Apply edits after approval; verify via `flash_lite` (`--console=plain --quiet`) + `android preview render` (fallback: `:app:compileDevDebugKotlin`).
-4. **Pre-Commit (`/neon-review`):** Run cross-model audit (self-audit if CLI fails), fix confirmed bugs, re-test, emit approval-gated 2nd-pass recommendation.
+4. **Pre-Commit (`/neon-review`):** Brief 1st-pass reviewer (Claude Sonnet 5.5 when Gemini leads) with full scope + diff (self-audit if CLI fails), fix confirmed bugs, re-test, and **re-run full-diff review on the same 1st-pass reviewer until satisfied** before committing and emitting the approval-gated 2nd-pass Neon recommendation.
 
 > Part of the ReChord docs: see the [Documentation Map](../../../AGENTS.md#documentation-map).
