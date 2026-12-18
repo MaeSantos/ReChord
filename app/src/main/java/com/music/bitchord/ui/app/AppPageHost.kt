@@ -132,6 +132,7 @@ import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.rememberLocalFolderConfig
+import com.music.bitchord.ui.screens.detailSortKey
 import com.music.bitchord.ui.screens.songSortForBrowseId
 import com.music.bitchord.ui.components.DownloadManagerPage
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -365,6 +366,15 @@ private fun AppRoutePage(
         pageRoute is AppRoute.LibraryShowAll -> {
             val shelf = pageRoute.shelf
             val libraryShelfSorts by AppSettings.libraryShelfSorts.collectAsStateWithLifecycle()
+            val shelfQuery = androidx.compose.runtime.saveable.rememberSaveable(shelf.title) {
+                androidx.compose.runtime.mutableStateOf("")
+            }
+            androidx.compose.runtime.LaunchedEffect(shell.detailSearching) {
+                if (!shell.detailSearching && shelfQuery.value.isNotEmpty()) shelfQuery.value = ""
+            }
+            if (shell.detailSearching) {
+                androidx.activity.compose.BackHandler { shell.detailSearching = false }
+            }
             LibraryGridPage(
                 shelf = shelf,
                 gridState = shell.libraryShowAllGridState,
@@ -376,6 +386,10 @@ private fun AppRoutePage(
                     null
                 },
                 sortOverride = libraryShelfSorts[shelf.title.trim()],
+                searching = shell.detailSearching,
+                query = shelfQuery.value,
+                onQueryChange = { shelfQuery.value = it },
+                onCloseSearch = { shell.detailSearching = false },
                 contentPadding = listPadding,
             )
         }
@@ -650,7 +664,14 @@ private fun AppReleaseDetailPage(
         releaseLibrary = releaseLibrary,
         onLoadReleaseLibrary = viewModel::loadReleaseLibrary,
         onToggleReleaseLibrary = if (signedIn) viewModel::toggleReleaseLibrary else null,
-        songSort = songSortForBrowseId(page.browseId, detailSongSorts),
+        songSort = songSortForBrowseId(
+            detailSortKey(
+                browseId = page.browseId,
+                activeShelf = detailActiveShelf,
+                isLocalArtist = LocalGroups.isArtist(page.browseId),
+            ),
+            detailSongSorts,
+        ),
         folder = folder,
         contentPadding = listPadding,
         floatingBarsHeightPx = { railBarsPx(windowWidth, windowHeight, shell.floatingBarsHeight.intValue) },

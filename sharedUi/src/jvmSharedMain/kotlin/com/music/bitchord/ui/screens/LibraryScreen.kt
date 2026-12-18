@@ -14,17 +14,25 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.music.bitchord.ui.components.SearchField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.ShelfRow
@@ -438,6 +446,10 @@ fun LibraryGridPage(
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
     sortOverride: LibrarySort? = null,
+    searching: Boolean = false,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -452,20 +464,44 @@ fun LibraryGridPage(
     val sortedShelf = remember(shelf, pinnedPlaylists, librarySort) {
         shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     }
-    val keys = remember(sortedShelf.items) {
-        uniqueKeys(sortedShelf.items) { it.browseId ?: it.videoId ?: it.title }
+    val displayedItems = remember(sortedShelf.items, searching, query) {
+        if (searching && query.isNotBlank()) filterShelfItems(sortedShelf.items, query) else sortedShelf.items
     }
+    val keys = remember(displayedItems) {
+        uniqueKeys(displayedItems) { it.browseId ?: it.videoId ?: it.title }
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searching) {
+        if (searching) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(query, librarySort) {
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            gridState.scrollToItem(0)
+        }
+    }
+    val layoutDir = LocalLayoutDirection.current
+    val topInset = contentPadding.calculateTopPadding()
+    val effectivePadding = PaddingValues(
+        start = contentPadding.calculateStartPadding(layoutDir),
+        top = topInset + if (searching) 58.dp else 0.dp,
+        end = contentPadding.calculateEndPadding(layoutDir),
+        bottom = contentPadding.calculateBottomPadding(),
+    )
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
             columns = GridCells.Fixed(grid.columns),
             state = gridState,
-            contentPadding = contentPadding,
+            contentPadding = effectivePadding,
             horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.padding(horizontal = PAGE_GUTTER),
         ) {
-            if (onNewPlaylist != null) {
+            if (onNewPlaylist != null && (!searching || query.isBlank())) {
                 item(key = "leading") {
                     NewShelfCard(
                         icon = BitChordIcons.Plus,
@@ -476,14 +512,31 @@ fun LibraryGridPage(
                     )
                 }
             }
-            items(sortedShelf.items.size, key = { keys[it] }, contentType = { "card" }) { index ->
-                val item = sortedShelf.items[index]
+            items(displayedItems.size, key = { keys[it] }, contentType = { "card" }) { index ->
+                val item = displayedItems[index]
                 ShelfCard(
                     item = item,
                     onClick = { onItemClick(item) },
                     onLongPress = { onItemLongPress(item) },
                     modifier = Modifier.fillMaxWidth(),
                     isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                )
+            }
+        }
+        if (searching) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(top = topInset, start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 8.dp),
+            ) {
+                SearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onSubmit = { keyboard?.hide() },
+                    focusRequester = focusRequester,
+                    placeholder = stringResource(Res.string.search_library_hint),
                 )
             }
         }
@@ -507,15 +560,138 @@ private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
     return copy(items = pinnedItems + items.filter { it !in pinnedSet })
 }
 
-/**
- * A card's title is all a Library shelf carries, so [LibrarySort.DEFAULT] is
- * the only option that isn't alphabetical — everything else sorts on it.
- */
-private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
+private val SHELF_YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
+private val SHELF_BULLET_SPLIT = Regex("""\s*[•·]\s*""")
+private val SHELF_LEADING_COUNT_REGEX = Regex("""^(\d[\d,]*)\s*(\S.*)$""")
+private val SHELF_ABBREV_METRIC_REGEX = Regex("""^\d+(?:[.,]\d+)?\s*[kmbKMB]\b.*""")
+private val SHELF_NON_ARTIST_TOKENS = setOf(
+    "album", "ep", "single", "playlist", "podcast", "podcasts", "song", "songs",
+    "video", "videos", "live", "audio", "explicit", "compilation", "audiobook",
+    "episode", "episodes", "artist", "artists", "show", "series",
+)
+private val SHELF_METRIC_TAIL_WORDS = setOf(
+    "subscriber", "subscribers", "view", "views", "play", "plays",
+    "listener", "listeners", "monthly", "follower", "followers",
+)
+private val SHELF_TRACK_COUNT_WORDS = setOf(
+    "song", "songs", "track", "tracks", "episode", "episodes", "video", "videos",
+    "chanson", "chansons", "titre", "titres", "canción", "canciones", "pista", "pistas",
+    "titel", "lieder", "lied", "brano", "brani", "música", "músicas", "faixa", "faixas",
+    "песня", "песни", "песен", "трек", "трека", "треков", "曲", "곡", "首", "首歌曲",
+    "lagu", "เพลง", "şarkı", "utwór", "utwory", "utworów", "bài", "שיר", "שירים", "गाने",
+)
+
+private fun isMetricOrCountSegment(segment: String): Boolean {
+    if (SHELF_ABBREV_METRIC_REGEX.matches(segment)) return true
+    val match = SHELF_LEADING_COUNT_REGEX.matchEntire(segment) ?: return false
+    val tail = match.groupValues[2].trim().lowercase()
+    val firstWord = tail.substringBefore(' ')
+    return firstWord in SHELF_TRACK_COUNT_WORDS || firstWord in SHELF_METRIC_TAIL_WORDS
+}
+
+fun shelfItemReleaseYear(subtitle: String): Int? {
+    if (subtitle.isBlank()) return null
+    val segments = subtitle.split(SHELF_BULLET_SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
+    for (segment in segments) {
+        if (isMetricOrCountSegment(segment)) continue
+        val year = SHELF_YEAR_REGEX.find(segment)?.value?.toIntOrNull()
+        if (year != null) return year
+    }
+    return null
+}
+
+fun shelfItemArtist(subtitle: String): String? {
+    if (subtitle.isBlank()) return null
+    val segments = subtitle.split(SHELF_BULLET_SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
+    for (segment in segments) {
+        val lower = segment.lowercase()
+        if (lower in SHELF_NON_ARTIST_TOKENS) continue
+        if (SHELF_YEAR_REGEX.matches(segment)) continue
+        if (isMetricOrCountSegment(segment)) continue
+        if (segment.all { it.isDigit() || it == ',' || it == '.' }) continue
+        return segment
+    }
+    return null
+}
+
+fun shelfItemTrackCount(subtitle: String): Int? {
+    if (subtitle.isBlank()) return null
+    val segments = subtitle.split(SHELF_BULLET_SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
+    for (segment in segments) {
+        if (SHELF_ABBREV_METRIC_REGEX.matches(segment)) continue
+        val match = SHELF_LEADING_COUNT_REGEX.matchEntire(segment) ?: continue
+        val firstWord = match.groupValues[2].trim().lowercase().substringBefore(' ')
+        if (firstWord !in SHELF_TRACK_COUNT_WORDS) continue
+        val count = match.groupValues[1].replace(",", "").toIntOrNull() ?: continue
+        if (count > 0) return count
+    }
+    return null
+}
+
+fun isArtistShelfCards(shelf: HomeShelf): Boolean {
+    val t = shelf.title.trim().lowercase()
+    if (t == "artists" || t == "subscriptions") return true
+    val browsable = shelf.items.mapNotNull { it.browseId }
+    return browsable.isNotEmpty() && browsable.all { it.startsWith("UC") || it.startsWith("MPLA") }
+}
+
+fun filterShelfItems(items: List<ShelfItem>, query: String): List<ShelfItem> {
+    val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return items
+    return items.filter { item ->
+        val haystackTitle = item.title.lowercase()
+        val haystackSubtitle = item.subtitle.lowercase()
+        tokens.all { token -> token in haystackTitle || token in haystackSubtitle }
+    }
+}
+
+fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
     LibrarySort.DEFAULT -> this
     LibrarySort.TITLE_ASC -> copy(items = items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }))
     LibrarySort.TITLE_DESC -> copy(
         items = items.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title }),
+    )
+    LibrarySort.ARTIST_ASC -> copy(
+        items = items.sortedWith(
+            compareBy<ShelfItem> { shelfItemArtist(it.subtitle) == null }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { shelfItemArtist(it.subtitle).orEmpty() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        ),
+    )
+    LibrarySort.ARTIST_DESC -> copy(
+        items = items.sortedWith(
+            compareBy<ShelfItem> { shelfItemArtist(it.subtitle) == null }
+                .thenByDescending(String.CASE_INSENSITIVE_ORDER) { shelfItemArtist(it.subtitle).orEmpty() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        ),
+    )
+    LibrarySort.YEAR_DESC -> copy(
+        items = items.withIndex().sortedWith(
+            compareBy<IndexedValue<ShelfItem>> { shelfItemReleaseYear(it.value.subtitle) == null }
+                .thenByDescending { shelfItemReleaseYear(it.value.subtitle) ?: Int.MIN_VALUE }
+                .thenBy { it.index },
+        ).map { it.value },
+    )
+    LibrarySort.YEAR_ASC -> copy(
+        items = items.withIndex().sortedWith(
+            compareBy<IndexedValue<ShelfItem>> { shelfItemReleaseYear(it.value.subtitle) == null }
+                .thenBy { shelfItemReleaseYear(it.value.subtitle) ?: Int.MAX_VALUE }
+                .thenBy { it.index },
+        ).map { it.value },
+    )
+    LibrarySort.TRACK_COUNT_DESC -> copy(
+        items = items.sortedWith(
+            compareBy<ShelfItem> { shelfItemTrackCount(it.subtitle) == null }
+                .thenByDescending { shelfItemTrackCount(it.subtitle) ?: Int.MIN_VALUE }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        ),
+    )
+    LibrarySort.TRACK_COUNT_ASC -> copy(
+        items = items.sortedWith(
+            compareBy<ShelfItem> { shelfItemTrackCount(it.subtitle) == null }
+                .thenBy { shelfItemTrackCount(it.subtitle) ?: Int.MAX_VALUE }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        ),
     )
 }
 

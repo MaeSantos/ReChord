@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.LocalGroups
+import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.playlist.isNewestFirstPlaylist
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.LibraryViewType
@@ -67,70 +70,147 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.screens.LocalFolderState
 import com.music.bitchord.ui.screens.LocalFolderTab
 import com.music.bitchord.ui.screens.LocalMusicDialogRequests
+import com.music.bitchord.ui.screens.isArtistShelfCards
+import com.music.bitchord.ui.screens.releaseYear
+import com.music.bitchord.ui.screens.shelfItemArtist
+import com.music.bitchord.ui.screens.shelfItemReleaseYear
+import com.music.bitchord.ui.screens.shelfItemTrackCount
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 
+internal data class CompactLibrarySortSpec(
+    val labelRes: Int,
+    val asc: LibrarySort,
+    val desc: LibrarySort,
+    val defaultOption: LibrarySort,
+)
+
+internal fun applicableLibrarySortSpecs(shelf: HomeShelf?): List<CompactLibrarySortSpec> {
+    val isArtistShelf = shelf != null && isArtistShelfCards(shelf)
+    val isSubscriptions = shelf?.title?.trim().equals("Subscriptions", ignoreCase = true)
+    val items = shelf?.items.orEmpty()
+    val specs = mutableListOf(
+        CompactLibrarySortSpec(
+            labelRes = if (isArtistShelf) R.string.name else R.string.sort_title,
+            asc = LibrarySort.TITLE_ASC,
+            desc = LibrarySort.TITLE_DESC,
+            defaultOption = LibrarySort.TITLE_ASC,
+        ),
+    )
+    if (!isArtistShelf && items.any { shelfItemArtist(it.subtitle) != null }) {
+        specs += CompactLibrarySortSpec(
+            labelRes = R.string.sort_artist,
+            asc = LibrarySort.ARTIST_ASC,
+            desc = LibrarySort.ARTIST_DESC,
+            defaultOption = LibrarySort.ARTIST_ASC,
+        )
+    }
+    if (!isArtistShelf && items.any { shelfItemReleaseYear(it.subtitle) != null }) {
+        specs += CompactLibrarySortSpec(
+            labelRes = R.string.sort_year,
+            asc = LibrarySort.YEAR_ASC,
+            desc = LibrarySort.YEAR_DESC,
+            defaultOption = LibrarySort.YEAR_DESC,
+        )
+    }
+    if (!isSubscriptions && items.any { shelfItemTrackCount(it.subtitle) != null }) {
+        specs += CompactLibrarySortSpec(
+            labelRes = R.string.sort_track_count,
+            asc = LibrarySort.TRACK_COUNT_ASC,
+            desc = LibrarySort.TRACK_COUNT_DESC,
+            defaultOption = LibrarySort.TRACK_COUNT_DESC,
+        )
+    }
+    return specs
+}
+
 @Composable
 internal fun FrostedLibrarySortMenu(
     hazeState: HazeState,
+    shelf: HomeShelf?,
     selected: LibrarySort,
     onSelect: (LibrarySort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val baseSpecs = applicableLibrarySortSpecs(shelf)
+    val extraSpec = ALL_LIBRARY_SORT_SPECS.firstOrNull { spec ->
+        (selected == spec.asc || selected == spec.desc) && baseSpecs.none { it.asc == spec.asc }
+    }
+    val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
         FrostedMenuRow(
             label = stringResource(R.string.sort_default),
             checked = selected == LibrarySort.DEFAULT,
             onClick = { onSelect(LibrarySort.DEFAULT, true) },
         )
-        val titleActive = selected == LibrarySort.TITLE_ASC || selected == LibrarySort.TITLE_DESC
-        FrostedSortRow(
-            label = stringResource(R.string.sort_title),
-            active = titleActive,
-            ascending = selected != LibrarySort.TITLE_DESC,
-            onClick = {
-                val next = if (selected == LibrarySort.TITLE_ASC) LibrarySort.TITLE_DESC else LibrarySort.TITLE_ASC
-                onSelect(next, false)
-            },
-        )
+        specs.forEach { row ->
+            val isActive = selected == row.asc || selected == row.desc
+            val isAsc = if (isActive) selected == row.asc else row.defaultOption == row.asc
+            FrostedSortRow(
+                label = stringResource(row.labelRes),
+                active = isActive,
+                ascending = isAsc,
+                onClick = {
+                    val next = if (!isActive) {
+                        row.defaultOption
+                    } else if (isAsc) {
+                        row.desc
+                    } else {
+                        row.asc
+                    }
+                    onSelect(next, false)
+                },
+            )
+        }
     }
 }
 
 /**
- * The track-list sort menu, styled after the account switcher: a full-screen
- * scrim to catch the dismissal tap, and the options on a frosted panel that
- * blurs the page behind it. Composed here in the main hierarchy rather than
- * as a popup window — which is exactly what lets the haze see the content it
- * is blurring.
+ * The track-list or artist-shelf sort menu, styled after the account switcher:
+ * a full-screen scrim to catch the dismissal tap, and the options on a frosted
+ * panel that blurs the page behind it. Options are filtered dynamically to the
+ * metadata that actually exists and varies on the active page.
  */
 @Composable
 internal fun FrostedSortMenu(
     hazeState: HazeState,
     selected: SongSort,
-    isLocalRelease: Boolean,
-    isAlbum: Boolean,
+    songs: List<Song> = emptyList(),
+    browseId: String? = null,
+    activeArtistShelf: HomeShelf? = null,
+    isAlbum: Boolean = false,
     isLocalArtist: Boolean = false,
     isLocalAlbumArtist: Boolean = false,
-    isLocalArtistAlbumsShelf: Boolean = false,
-    isCacheRelease: Boolean = false,
-    offerTrackNumber: Boolean,
+    isLocalGenre: Boolean = false,
+    isLocalYear: Boolean = false,
+    isLocalFolder: Boolean = false,
+    isDownloadRelease: Boolean = false,
+    offerTrackNumber: Boolean = false,
     onSelect: (SongSort, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val baseSpecs = when {
-        isLocalArtistAlbumsShelf -> LOCAL_ARTIST_ALBUMS_SORT_SPECS
-        isCacheRelease -> CACHE_DETAIL_SORT_SPECS
-        isLocalAlbumArtist -> LOCAL_ALBUM_ARTIST_SORT_SPECS
-        isLocalArtist -> LOCAL_ARTIST_SORT_SPECS
-        isLocalRelease && isAlbum -> LOCAL_ALBUM_SORT_SPECS
-        isLocalRelease -> LOCAL_PLAYLIST_SORT_SPECS
-        isAlbum -> ONLINE_ALBUM_SORT_SPECS
-        else -> ONLINE_PLAYLIST_SORT_SPECS
+    val baseSpecs = if (activeArtistShelf != null) {
+        applicableArtistShelfSortSpecs(
+            shelf = activeArtistShelf,
+            isLocalArtist = isLocalArtist,
+            localSongs = songs,
+        )
+    } else {
+        applicableSongSortSpecs(
+            songs = songs,
+            browseId = browseId,
+            isAlbum = isAlbum,
+            isLocalArtist = isLocalArtist,
+            isLocalAlbumArtist = isLocalAlbumArtist,
+            isLocalGenre = isLocalGenre,
+            isLocalYear = isLocalYear,
+            isLocalFolder = isLocalFolder,
+            isDownloadRelease = isDownloadRelease,
+        )
     }
-    // Preserve visibility of any previously saved sort option that is outside this page's default set.
-    val extraSpec = if (isLocalArtistAlbumsShelf) null else ALL_SONG_SORT_SPECS.firstOrNull { spec ->
-        (selected == spec.asc || selected == spec.desc) && spec !in baseSpecs
+    val extraSpec = ALL_SONG_SORT_SPECS.firstOrNull { spec ->
+        (selected == spec.asc || selected == spec.desc) && baseSpecs.none { it.asc == spec.asc }
     }
     val specs = if (extraSpec != null) baseSpecs + extraSpec else baseSpecs
     FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
@@ -191,6 +271,7 @@ internal fun FolderMenuOverlay(
     viewType: LibraryViewType,
     folderSort: LocalMusicSort,
     folderState: LocalFolderState?,
+    folderSongs: List<Song> = emptyList(),
     localMusicScanMode: LocalMusicScanMode,
     viewModel: MainViewModel,
     onOpenFolderPicker: () -> Unit,
@@ -213,15 +294,18 @@ internal fun FolderMenuOverlay(
         tab != LocalFolderTab.HI_RES && tab != LocalFolderTab.PLAYLISTS &&
         (isLocalRoot || catTab != null || LocalGroups.folderOf(menuFolder) == "local:all")
     val isCacheFolder = menuFolder == com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
-    val activeSorts = when {
+    val rawSorts = when {
         isHub -> emptyList()
         isCacheFolder -> cacheFolderSortOptions(tab)
         else -> tab.sortOptions
     }
+    val activeSorts = filterApplicableLocalSorts(tab = tab, sorts = rawSorts, songs = folderSongs)
+    val useNameLabel = tab in NAME_LABELED_LOCAL_TABS
     FrostedFolderMenu(
         hazeState = hazeState,
         sort = folderState?.sortFor(tab, folderSort) ?: folderSort,
         sorts = activeSorts,
+        useNameLabel = useNameLabel,
         hiResOnly = folderState?.hiResOnly == true,
         onToggleHiResOnly = if (canFilterHiRes) ({
             val next = !folderState.hiResOnly
@@ -293,6 +377,7 @@ private fun FrostedFolderMenu(
     sort: LocalMusicSort,
     viewType: LibraryViewType,
     sorts: List<LocalMusicSort>,
+    useNameLabel: Boolean = false,
     hiResOnly: Boolean = false,
     onToggleHiResOnly: (() -> Unit)? = null,
     onCustomizeCategories: (() -> Unit)? = null,
@@ -344,7 +429,7 @@ private fun FrostedFolderMenu(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
         }
-        compactLocalSortRows(sorts).forEach { row ->
+        compactLocalSortRows(sorts, useNameLabel = useNameLabel).forEach { row ->
             val isActive = sort == row.asc || sort == row.desc
             val isAsc = if (isActive) sort == row.asc else row.defaultOption == row.asc
             FrostedSortRow(
@@ -482,7 +567,7 @@ private data class CompactLocalSortSpec(
     val defaultOption: LocalMusicSort,
 )
 
-private data class CompactSongSortSpec(
+internal data class CompactSongSortSpec(
     val labelRes: Int,
     val asc: SongSort,
     val desc: SongSort,
@@ -490,6 +575,7 @@ private data class CompactSongSortSpec(
 )
 
 private val SONG_SORT_TITLE = CompactSongSortSpec(R.string.sort_title, SongSort.TITLE_ASC, SongSort.TITLE_DESC, SongSort.TITLE_ASC)
+private val SONG_SORT_NAME = CompactSongSortSpec(R.string.name, SongSort.TITLE_ASC, SongSort.TITLE_DESC, SongSort.TITLE_ASC)
 private val SONG_SORT_ARTIST = CompactSongSortSpec(R.string.sort_artist, SongSort.ARTIST_ASC, SongSort.ARTIST_DESC, SongSort.ARTIST_ASC)
 private val SONG_SORT_ALBUM = CompactSongSortSpec(R.string.sort_album, SongSort.ALBUM_ASC, SongSort.ALBUM_DESC, SongSort.ALBUM_ASC)
 private val SONG_SORT_GENRE = CompactSongSortSpec(R.string.sort_genre, SongSort.GENRE_ASC, SongSort.GENRE_DESC, SongSort.GENRE_ASC)
@@ -501,6 +587,14 @@ private val SONG_SORT_FILENAME = CompactSongSortSpec(R.string.sort_filename, Son
 private val SONG_SORT_FOLDER_PATH = CompactSongSortSpec(R.string.sort_folder_path, SongSort.FOLDER_PATH_ASC, SongSort.FOLDER_PATH_DESC, SongSort.FOLDER_PATH_ASC)
 private val SONG_SORT_FILE_SIZE = CompactSongSortSpec(R.string.sort_file_size, SongSort.FILE_SIZE_ASC, SongSort.FILE_SIZE_DESC, SongSort.FILE_SIZE_DESC)
 private val SONG_SORT_SAMPLE_RATE = CompactSongSortSpec(R.string.sort_sample_rate_label, SongSort.SAMPLE_RATE_ASC, SongSort.SAMPLE_RATE_DESC, SongSort.SAMPLE_RATE_DESC)
+private val SONG_SORT_TRACK_COUNT = CompactSongSortSpec(R.string.sort_track_count, SongSort.TRACK_COUNT_ASC, SongSort.TRACK_COUNT_DESC, SongSort.TRACK_COUNT_DESC)
+
+private val ALL_LIBRARY_SORT_SPECS = listOf(
+    CompactLibrarySortSpec(R.string.sort_title, LibrarySort.TITLE_ASC, LibrarySort.TITLE_DESC, LibrarySort.TITLE_ASC),
+    CompactLibrarySortSpec(R.string.sort_artist, LibrarySort.ARTIST_ASC, LibrarySort.ARTIST_DESC, LibrarySort.ARTIST_ASC),
+    CompactLibrarySortSpec(R.string.sort_year, LibrarySort.YEAR_ASC, LibrarySort.YEAR_DESC, LibrarySort.YEAR_DESC),
+    CompactLibrarySortSpec(R.string.sort_track_count, LibrarySort.TRACK_COUNT_ASC, LibrarySort.TRACK_COUNT_DESC, LibrarySort.TRACK_COUNT_DESC),
+)
 
 private val ALL_SONG_SORT_SPECS = listOf(
     SONG_SORT_TITLE,
@@ -515,60 +609,109 @@ private val ALL_SONG_SORT_SPECS = listOf(
     SONG_SORT_FOLDER_PATH,
     SONG_SORT_FILE_SIZE,
     SONG_SORT_SAMPLE_RATE,
+    SONG_SORT_TRACK_COUNT,
 )
-private val LOCAL_ARTIST_ALBUMS_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_YEAR,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DATE_MODIFIED,
-)
-private val LOCAL_ARTIST_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ALBUM,
-    SONG_SORT_GENRE,
-    SONG_SORT_YEAR,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DATE_MODIFIED,
-    SONG_SORT_DURATION,
-    SONG_SORT_FILENAME,
-    SONG_SORT_FOLDER_PATH,
-    SONG_SORT_FILE_SIZE,
-    SONG_SORT_SAMPLE_RATE,
-)
-private val LOCAL_ALBUM_ARTIST_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ARTIST,
-    SONG_SORT_ALBUM,
-    SONG_SORT_GENRE,
-    SONG_SORT_YEAR,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DATE_MODIFIED,
-    SONG_SORT_DURATION,
-    SONG_SORT_FILENAME,
-    SONG_SORT_FOLDER_PATH,
-    SONG_SORT_FILE_SIZE,
-    SONG_SORT_SAMPLE_RATE,
-)
-private val LOCAL_ALBUM_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ARTIST,
-    SONG_SORT_GENRE,
-    SONG_SORT_YEAR,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DATE_MODIFIED,
-    SONG_SORT_DURATION,
-    SONG_SORT_FILENAME,
-    SONG_SORT_FILE_SIZE,
-    SONG_SORT_SAMPLE_RATE,
-)
-private val CACHE_DETAIL_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ARTIST,
-    SONG_SORT_ALBUM,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DURATION,
-    SONG_SORT_SAMPLE_RATE,
-)
+
+/**
+ * Pure data-driven sort options for any track-list detail page (Online, Spotify,
+ * Downloads, Cache, or Local). Only offers metadata fields that actually exist
+ * and vary on the page's tracks.
+ */
+internal fun applicableSongSortSpecs(
+    songs: List<Song>,
+    browseId: String?,
+    isAlbum: Boolean = false,
+    isLocalArtist: Boolean = false,
+    isLocalAlbumArtist: Boolean = false,
+    isLocalGenre: Boolean = false,
+    isLocalYear: Boolean = false,
+    isLocalFolder: Boolean = false,
+    isDownloadRelease: Boolean = false,
+): List<CompactSongSortSpec> {
+    if (songs.isEmpty()) {
+        return buildList {
+            add(SONG_SORT_TITLE)
+            if (!isLocalArtist || isLocalAlbumArtist) add(SONG_SORT_ARTIST)
+            if (!isAlbum) add(SONG_SORT_ALBUM)
+            add(SONG_SORT_DURATION)
+        }
+    }
+    val hasArtist = when {
+        isLocalArtist && !isLocalAlbumArtist -> false
+        isAlbum -> songs.map { it.artist.trim().lowercase() }.filter { it.isNotEmpty() }.distinct().size > 1
+        else -> songs.any { it.artist.isNotBlank() }
+    }
+    val hasAlbum = !isAlbum && songs.any { !it.albumName.isNullOrBlank() }
+    val hasGenre = !isLocalGenre && songs.any { !it.localGenre.isNullOrBlank() }
+    val hasYear = !isLocalYear && songs.any { (it.localYear ?: 0) > 0 }
+    val hasDateAdded = songs.any { (it.localDateAddedSeconds ?: 0L) > 0L || it.playlistAddedOrdinal != null } ||
+        (browseId != null && isNewestFirstPlaylist(browseId))
+    val hasDateModified = songs.any { (it.localDateModifiedSeconds ?: 0L) > 0L }
+    val hasDuration = songs.any { !it.durationText.isNullOrBlank() }
+    val hasFilename = songs.any { !it.localPath.isNullOrBlank() }
+    val hasFolderPath = !isAlbum && !isLocalFolder && !isDownloadRelease &&
+        songs.mapNotNull { it.localPath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf(String::isNotBlank) }
+            .distinct().size > 1
+    val hasFileSize = songs.any { (it.localFileSizeBytes ?: 0L) > 0L }
+    val hasSampleRate = songs.any { (it.localSampleRateHz ?: 0) > 0 }
+
+    return buildList {
+        add(SONG_SORT_TITLE)
+        if (hasArtist) add(SONG_SORT_ARTIST)
+        if (hasAlbum) add(SONG_SORT_ALBUM)
+        if (hasGenre) add(SONG_SORT_GENRE)
+        if (hasYear) add(SONG_SORT_YEAR)
+        if (hasDateAdded) add(SONG_SORT_DATE_ADDED)
+        if (hasDateModified) add(SONG_SORT_DATE_MODIFIED)
+        if (hasDuration) add(SONG_SORT_DURATION)
+        if (hasFilename) add(SONG_SORT_FILENAME)
+        if (hasFolderPath) add(SONG_SORT_FOLDER_PATH)
+        if (hasFileSize) add(SONG_SORT_FILE_SIZE)
+        if (hasSampleRate) add(SONG_SORT_SAMPLE_RATE)
+    }
+}
+
+/**
+ * Pure data-driven sort options for any Artist "Show all" card grid (Online or Local).
+ * Labels artist cards as "Name" instead of "Title", and shows only fields backed by
+ * real metadata on the shelf's items or underlying local album songs.
+ */
+internal fun applicableArtistShelfSortSpecs(
+    shelf: HomeShelf,
+    isLocalArtist: Boolean,
+    localSongs: List<Song> = emptyList(),
+): List<CompactSongSortSpec> {
+    if (isLocalArtist) {
+        return buildList {
+            add(SONG_SORT_TITLE)
+            if (localSongs.any { (it.localYear ?: 0) > 0 } || shelf.items.any { it.releaseYear() != null }) {
+                add(SONG_SORT_YEAR)
+            }
+            if (localSongs.any { (it.localDateAddedSeconds ?: 0L) > 0L }) {
+                add(SONG_SORT_DATE_ADDED)
+            }
+            if (localSongs.any { (it.localDateModifiedSeconds ?: 0L) > 0L }) {
+                add(SONG_SORT_DATE_MODIFIED)
+            }
+            if (localSongs.any { !it.durationText.isNullOrBlank() }) {
+                add(SONG_SORT_DURATION)
+            }
+            if (localSongs.any { (it.localFileSizeBytes ?: 0L) > 0L }) {
+                add(SONG_SORT_FILE_SIZE)
+            }
+            if (localSongs.isNotEmpty()) {
+                add(SONG_SORT_TRACK_COUNT)
+            }
+        }
+    }
+    val artistCards = isArtistShelfCards(shelf)
+    return buildList {
+        add(if (artistCards) SONG_SORT_NAME else SONG_SORT_TITLE)
+        if (!artistCards && shelf.items.any { it.releaseYear() != null }) {
+            add(SONG_SORT_YEAR)
+        }
+    }
+}
 
 internal fun cacheFolderSortOptions(tab: LocalFolderTab): List<LocalMusicSort> = when (tab) {
     LocalFolderTab.SONGS -> listOf(
@@ -582,6 +725,8 @@ internal fun cacheFolderSortOptions(tab: LocalFolderTab): List<LocalMusicSort> =
         LocalMusicSort.DATE_ADDED_OLDEST,
         LocalMusicSort.DURATION_DESC,
         LocalMusicSort.DURATION_ASC,
+        LocalMusicSort.FILE_SIZE_DESC,
+        LocalMusicSort.FILE_SIZE_ASC,
         LocalMusicSort.SAMPLE_RATE_DESC,
         LocalMusicSort.SAMPLE_RATE_ASC,
     )
@@ -592,6 +737,12 @@ internal fun cacheFolderSortOptions(tab: LocalFolderTab): List<LocalMusicSort> =
         LocalMusicSort.ARTIST_DESC,
         LocalMusicSort.DATE_ADDED,
         LocalMusicSort.DATE_ADDED_OLDEST,
+        LocalMusicSort.DURATION_DESC,
+        LocalMusicSort.DURATION_ASC,
+        LocalMusicSort.FILE_SIZE_DESC,
+        LocalMusicSort.FILE_SIZE_ASC,
+        LocalMusicSort.SAMPLE_RATE_DESC,
+        LocalMusicSort.SAMPLE_RATE_ASC,
         LocalMusicSort.TRACK_COUNT_DESC,
         LocalMusicSort.TRACK_COUNT_ASC,
     )
@@ -600,34 +751,58 @@ internal fun cacheFolderSortOptions(tab: LocalFolderTab): List<LocalMusicSort> =
         LocalMusicSort.TITLE_DESC,
         LocalMusicSort.DATE_ADDED,
         LocalMusicSort.DATE_ADDED_OLDEST,
+        LocalMusicSort.DURATION_DESC,
+        LocalMusicSort.DURATION_ASC,
+        LocalMusicSort.FILE_SIZE_DESC,
+        LocalMusicSort.FILE_SIZE_ASC,
+        LocalMusicSort.SAMPLE_RATE_DESC,
+        LocalMusicSort.SAMPLE_RATE_ASC,
         LocalMusicSort.TRACK_COUNT_DESC,
         LocalMusicSort.TRACK_COUNT_ASC,
     )
 }
-private val LOCAL_PLAYLIST_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ARTIST,
-    SONG_SORT_ALBUM,
-    SONG_SORT_GENRE,
-    SONG_SORT_YEAR,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DATE_MODIFIED,
-    SONG_SORT_DURATION,
-    SONG_SORT_FILENAME,
-    SONG_SORT_FOLDER_PATH,
-    SONG_SORT_FILE_SIZE,
-    SONG_SORT_SAMPLE_RATE,
-)
-private val ONLINE_ALBUM_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_DURATION,
-)
-private val ONLINE_PLAYLIST_SORT_SPECS = listOf(
-    SONG_SORT_TITLE,
-    SONG_SORT_ARTIST,
-    SONG_SORT_ALBUM,
-    SONG_SORT_DATE_ADDED,
-    SONG_SORT_DURATION,
+
+internal fun filterApplicableLocalSorts(
+    tab: LocalFolderTab,
+    sorts: List<LocalMusicSort>,
+    songs: List<Song>,
+): List<LocalMusicSort> {
+    if (sorts.isEmpty() || songs.isEmpty()) return sorts
+    val hasGenre = songs.any { !it.localGenre.isNullOrBlank() }
+    val hasYear = songs.any { (it.localYear ?: 0) > 0 }
+    val hasDateAdded = songs.any { (it.localDateAddedSeconds ?: 0L) > 0L }
+    val hasDateModified = songs.any { (it.localDateModifiedSeconds ?: 0L) > 0L }
+    val hasDuration = songs.any { !it.durationText.isNullOrBlank() }
+    val hasFilename = songs.any { !it.localPath.isNullOrBlank() }
+    val hasFolderPath = songs.mapNotNull {
+        it.localPath?.replace('\\', '/')?.substringBeforeLast('/', "")?.takeIf(String::isNotBlank)
+    }.distinct().size > 1
+    val hasFileSize = songs.any { (it.localFileSizeBytes ?: 0L) > 0L }
+    val hasSampleRate = songs.any { (it.localSampleRateHz ?: 0) > 0 }
+    val hasTrackNumber = songs.any { it.trackNumber != null || it.localDiscNumber != null }
+
+    return sorts.filter { opt ->
+        when (opt) {
+            LocalMusicSort.GENRE_ASC, LocalMusicSort.GENRE_DESC -> hasGenre
+            LocalMusicSort.YEAR_ASC, LocalMusicSort.YEAR_DESC -> tab == LocalFolderTab.YEARS || hasYear
+            LocalMusicSort.DATE_ADDED, LocalMusicSort.DATE_ADDED_OLDEST -> hasDateAdded
+            LocalMusicSort.DATE_MODIFIED, LocalMusicSort.DATE_MODIFIED_OLDEST -> hasDateModified
+            LocalMusicSort.DURATION_ASC, LocalMusicSort.DURATION_DESC -> hasDuration
+            LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC -> hasFilename
+            LocalMusicSort.FOLDER_PATH_ASC, LocalMusicSort.FOLDER_PATH_DESC -> hasFolderPath
+            LocalMusicSort.FILE_SIZE_ASC, LocalMusicSort.FILE_SIZE_DESC -> hasFileSize
+            LocalMusicSort.SAMPLE_RATE_ASC, LocalMusicSort.SAMPLE_RATE_DESC -> hasSampleRate
+            LocalMusicSort.TRACK_NUMBER_ASC, LocalMusicSort.TRACK_NUMBER_DESC -> hasTrackNumber
+            else -> true
+        }
+    }
+}
+
+private val NAME_LABELED_LOCAL_TABS = setOf(
+    LocalFolderTab.ARTISTS,
+    LocalFolderTab.ALBUM_ARTISTS,
+    LocalFolderTab.GENRES,
+    LocalFolderTab.FOLDERS,
 )
 
 private val LOCAL_SORT_SPECS = listOf(
@@ -648,12 +823,21 @@ private val LOCAL_SORT_SPECS = listOf(
 )
 
 /** Collapses ascending/descending [LocalMusicSort] pairs into one compact row per field. */
-private fun compactLocalSortRows(sorts: List<LocalMusicSort>): List<CompactLocalSortSpec> {
+private fun compactLocalSortRows(
+    sorts: List<LocalMusicSort>,
+    useNameLabel: Boolean = false,
+): List<CompactLocalSortSpec> {
     if (sorts.isEmpty()) return emptyList()
     val seen = LinkedHashSet<CompactLocalSortSpec>()
     for (option in sorts) {
         val spec = LOCAL_SORT_SPECS.firstOrNull { option == it.asc || option == it.desc }
-        if (spec != null) seen += spec
+        if (spec != null) {
+            seen += if (useNameLabel && spec.asc == LocalMusicSort.TITLE_ASC) {
+                spec.copy(labelRes = R.string.name)
+            } else {
+                spec
+            }
+        }
     }
     return seen.toList()
 }

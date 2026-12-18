@@ -644,7 +644,7 @@ internal fun List<HomeShelf>.topRelease(): ShelfItem? =
 
 private val RELEASE_YEAR = Regex("""\b(19|20)\d{2}\b""")
 
-private fun ShelfItem.releaseYear(): Int? =
+internal fun ShelfItem.releaseYear(): Int? =
     RELEASE_YEAR.find(subtitle)?.value?.toIntOrNull()
 
 /** "Recent Single" and "Recent EP" where the card says so, otherwise "Recent Album". */
@@ -854,6 +854,52 @@ internal fun SectionCard(
     }
 }
 
+/**
+ * Persistence key for a detail page or Artist "Show all" shelf sort.
+ * Online Artist shelves persist independently per shelf title so sorting
+ * Albums by Year does not overwrite Singles or Videos; Local Artist and its
+ * single Albums shelf share [browseId] so both views stay in sync.
+ */
+internal fun detailSortKey(
+    browseId: String,
+    activeShelf: HomeShelf?,
+    isLocalArtist: Boolean,
+): String = if (activeShelf != null && !isLocalArtist) {
+    "$browseId|shelf:${activeShelf.title}"
+} else {
+    browseId
+}
+
+internal fun sortArtistShelfItems(
+    items: List<ShelfItem>,
+    sort: SongSort,
+    alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
+): List<ShelfItem> = when (sort) {
+    SongSort.TITLE_ASC -> items.withIndex().sortedWith(
+        Comparator<IndexedValue<ShelfItem>> { a, b ->
+            val cmp = alphabet.compare(a.value.title, b.value.title)
+            if (cmp != 0) cmp else a.index.compareTo(b.index)
+        },
+    ).map { it.value }
+    SongSort.TITLE_DESC -> items.withIndex().sortedWith(
+        Comparator<IndexedValue<ShelfItem>> { a, b ->
+            val cmp = alphabet.compare(b.value.title, a.value.title)
+            if (cmp != 0) cmp else a.index.compareTo(b.index)
+        },
+    ).map { it.value }
+    SongSort.YEAR_DESC -> items.withIndex().sortedWith(
+        compareBy<IndexedValue<ShelfItem>> { it.value.releaseYear() == null }
+            .thenByDescending { it.value.releaseYear() ?: Int.MIN_VALUE }
+            .thenBy { it.index },
+    ).map { it.value }
+    SongSort.YEAR_ASC -> items.withIndex().sortedWith(
+        compareBy<IndexedValue<ShelfItem>> { it.value.releaseYear() == null }
+            .thenBy { it.value.releaseYear() ?: Int.MAX_VALUE }
+            .thenBy { it.index },
+    ).map { it.value }
+    else -> items
+}
+
 internal fun filterArtistShelfItems(items: List<ShelfItem>, query: String): List<ShelfItem> {
     val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (tokens.isEmpty()) return items
@@ -878,14 +924,18 @@ internal fun ArtistShelfGridPage(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    sort: SongSort = SongSort.DEFAULT,
+    applyShelfSort: Boolean = false,
+    alphabet: LocalAlphabet = LocalAlphabet(Locale.getDefault(), ignoreThe = false),
     fallbackSongsFor: (ShelfItem) -> List<Song> = { emptyList() },
 ) {
     val gridState = rememberLazyGridState()
-    val filteredItems = remember(shelf.items, query) {
-        filterArtistShelfItems(shelf.items, query)
+    val filteredItems = remember(shelf.items, sort, applyShelfSort, alphabet, query) {
+        val ordered = if (applyShelfSort) sortArtistShelfItems(shelf.items, sort, alphabet) else shelf.items
+        filterArtistShelfItems(ordered, query)
     }
     val cardKeys = remember(filteredItems) { uniqueKeys(filteredItems) { it.browseId ?: it.videoId ?: it.title } }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, sort) {
         if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
             gridState.scrollToItem(0)
         }

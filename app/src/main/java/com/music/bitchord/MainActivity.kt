@@ -275,6 +275,7 @@ private fun BitChordApp(
 
     val searchScopeKey = when {
         topDetail != null && detailActiveShelf != null -> "${topDetail.browseId}|shelf:${detailActiveShelf.title}"
+        route is AppRoute.LibraryShowAll -> "library|shelf:${route.shelf.title}"
         topDetail != null -> topDetail.browseId
         shell.selectedTab == TAB_LOCAL -> "local:all"
         else -> null
@@ -355,6 +356,7 @@ private fun BitChordApp(
         route = route,
         detail = detail,
         topDetail = topDetail,
+        detailActiveShelf = detailActiveShelf,
         selectedMoodGenre = selectedMoodGenre,
         isLocalDetail = isLocalDetail,
         isLocalArtistDetail = isLocalArtistDetail,

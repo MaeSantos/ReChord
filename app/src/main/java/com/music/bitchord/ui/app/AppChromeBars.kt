@@ -324,6 +324,68 @@ private fun TopBarSearchAccessory(
     )
 }
 
+/**
+ * Single source of truth for top-bar button visibility. Profile stays visible
+ * whenever fewer than 3 other action buttons occupy the pill.
+ */
+internal data class DetailTopBarFlags(
+    val showSearch: Boolean = false,
+    val showSort: Boolean = false,
+    val showMore: Boolean = false,
+    val showShare: Boolean = false,
+    val showHistory: Boolean = false,
+    val showUpdate: Boolean = false,
+) {
+    val nonProfileActionCount: Int
+        get() = (if (showSearch) 1 else 0) +
+            (if (showSort) 1 else 0) +
+            (if (showMore) 1 else 0) +
+            (if (showShare) 1 else 0) +
+            (if (showHistory) 1 else 0) +
+            (if (showUpdate) 1 else 0)
+
+    val showProfile: Boolean
+        get() = nonProfileActionCount < 3
+}
+
+internal fun resolveDetailTopBarFlags(
+    isLibraryShowAll: Boolean,
+    libraryShowAllHasItems: Boolean,
+    hasActiveArtistShelf: Boolean,
+    activeArtistShelfHasItems: Boolean,
+    isReleaseDetail: Boolean,
+    isLocalDetail: Boolean,
+    isLocalArtistDetail: Boolean,
+    hasActiveLocalPage: Boolean,
+    releaseHasSongs: Boolean,
+    isOnlineArtistChannel: Boolean,
+    showLibraryHistory: Boolean,
+    showHomeUpdate: Boolean,
+): DetailTopBarFlags {
+    if (isLibraryShowAll) {
+        return DetailTopBarFlags(
+            showSearch = libraryShowAllHasItems,
+            showSort = true,
+        )
+    }
+    if (hasActiveArtistShelf) {
+        return DetailTopBarFlags(
+            showSearch = activeArtistShelfHasItems,
+            showSort = activeArtistShelfHasItems || isLocalArtistDetail,
+        )
+    }
+    val showDetailActions = (isReleaseDetail || isLocalDetail || isLocalArtistDetail) && hasActiveLocalPage
+    val threeSlotReleaseBar = (isReleaseDetail || isLocalArtistDetail) && hasActiveLocalPage
+    return DetailTopBarFlags(
+        showSearch = showDetailActions && releaseHasSongs,
+        showSort = showDetailActions,
+        showMore = threeSlotReleaseBar && releaseHasSongs,
+        showShare = isOnlineArtistChannel,
+        showHistory = showLibraryHistory,
+        showUpdate = showHomeUpdate,
+    )
+}
+
 @Composable
 private fun AppTopBarActions(
     shell: AppShellState,
@@ -347,7 +409,25 @@ private fun AppTopBarActions(
     if (route == AppRoute.ListenTogether) {
         ListenTogetherPingIndicator()
     }
-    if (route == null && detail == null && shell.selectedTab == TAB_HOME) {
+    val inSettings = route != null && AppRoute.Settings in navigator
+    val libraryShelfRoute = route as? AppRoute.LibraryShowAll
+    val releaseSongs = (activeLocalPage?.songs as? UiState.Success)?.data.orEmpty()
+    val flags = resolveDetailTopBarFlags(
+        isLibraryShowAll = libraryShelfRoute != null,
+        libraryShowAllHasItems = libraryShelfRoute?.shelf?.items?.isNotEmpty() == true,
+        hasActiveArtistShelf = detailActiveShelf != null,
+        activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true,
+        isReleaseDetail = isReleaseDetail,
+        isLocalDetail = isLocalDetail,
+        isLocalArtistDetail = isLocalArtistDetail,
+        hasActiveLocalPage = activeLocalPage != null,
+        releaseHasSongs = releaseSongs.isNotEmpty(),
+        isOnlineArtistChannel = detail != null && !isLocalDetail && detail.type == BrowseType.ARTIST &&
+            detailActiveShelf == null && detail.browseId.startsWith("UC"),
+        showLibraryHistory = !localOnly && route == null && detail == null && shell.selectedTab == TAB_LIBRARY,
+        showHomeUpdate = route == null && detail == null && shell.selectedTab == TAB_HOME && updateNotice != null,
+    )
+    if (flags.showUpdate) {
         updateNotice?.let { update ->
             IconButton(onClick = { shell.showUpdateDialog = true }) {
                 Icon(
@@ -358,8 +438,8 @@ private fun AppTopBarActions(
             }
         }
     }
-    if (!(route != null && AppRoute.Settings in navigator)) {
-        if (!localOnly && route == null && detail == null && shell.selectedTab == TAB_LIBRARY) {
+    if (!inSettings) {
+        if (flags.showHistory) {
             IconButton(
                 onClick = {
                     navigator.push(AppRoute.History)
@@ -373,115 +453,103 @@ private fun AppTopBarActions(
                 )
             }
         }
-        if (route is AppRoute.LibraryShowAll) {
-            IconButton(onClick = { shell.chromeModals.librarySortMenuOpen = true }) {
+        if (flags.showSearch) {
+            IconButton(onClick = { shell.detailSearching = !shell.detailSearching }) {
                 Icon(
-                    Icons.Rounded.Sort,
-                    contentDescription = stringResource(R.string.sort_library),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        if ((isReleaseDetail || isLocalDetail || isLocalArtistDetail) && activeLocalPage != null && detailActiveShelf == null) {
-            val releaseSongs = (activeLocalPage.songs as? UiState.Success)?.data.orEmpty()
-            val locale = LocalConfiguration.current.locales[0]
-            val localHasSorts = if (isLocalDetail) {
-                val localMusicLayout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
-                val id = activeLocalPage.browseId
-                val isHub = id == "local:all" && localMusicLayout == com.music.bitchord.data.settings.LocalMusicLayout.HUB
-                val activeTab = com.music.bitchord.ui.screens.LocalFolderTab.fromCategoryBrowseId(id)
-                    ?: shell.localFolderStates[id]?.tab
-                    ?: com.music.bitchord.ui.screens.LocalFolderTab.SONGS
-                !isHub && activeTab.sortOptions.isNotEmpty()
-            } else {
-                true
-            }
-            if (releaseSongs.isNotEmpty()) {
-                IconButton(onClick = { shell.detailSearching = !shell.detailSearching }) {
-                    Icon(
-                        if (shell.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
-                        contentDescription = stringResource(
-                            if (shell.detailSearching) R.string.close_search else R.string.search_this_list,
-                        ),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            IconButton(
-                onClick = { if (isLocalDetail) shell.folderMenuOpen = true else shell.songSortMenuOpen = true },
-            ) {
-                Icon(
-                    if (localHasSorts) Icons.Rounded.Sort else Icons.Rounded.MoreVert,
+                    if (shell.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
                     contentDescription = stringResource(
-                        if (!localHasSorts) R.string.more
-                        else if (isLocalDetail) R.string.sort_music
-                        else R.string.sort_songs,
+                        if (shell.detailSearching) R.string.close_search else R.string.search_this_list,
                     ),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if ((isReleaseDetail || isLocalArtistDetail) && detail != null && releaseSongs.isNotEmpty()) {
-                IconButton(
-                    modifier = Modifier.menuAnchor(),
-                    onClick = {
-                        val newestFirst = com.music.bitchord.data.playlist.isNewestFirstPlaylist(detail.browseId)
-                        shell.openBrowseMenu(
-                            BrowseTarget(
-                                browseId = detail.browseId,
-                                title = detail.title,
-                                subtitle = detail.subtitle,
-                                thumbnailUrl = detail.thumbnailUrl,
-                                type = detail.type,
-                                songs = releaseSongs.sortedForDetail(
-                                    sort = songSort,
-                                    alphabet = LocalAlphabet(locale, ignoreThe = false),
-                                    defaultDateOrderNewestFirst = newestFirst,
-                                ).map { song ->
-                                    if (detail.type == BrowseType.ALBUM) {
-                                        song.copy(albumName = song.albumName ?: detail.title)
-                                    } else {
-                                        song
-                                    }
-                                },
-                                fromCard = false,
-                                downloadId = actions.downloadIdFor(detail.browseId),
-                            ),
+        }
+        if (flags.showSort) {
+            when {
+                libraryShelfRoute != null -> {
+                    IconButton(onClick = { shell.chromeModals.librarySortMenuOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Sort,
+                            contentDescription = stringResource(R.string.sort_library),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
-                    },
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreHoriz,
-                        contentDescription = stringResource(R.string.more),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                    }
+                }
+                detailActiveShelf != null -> {
+                    IconButton(onClick = { shell.songSortMenuOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Sort,
+                            contentDescription = stringResource(R.string.sort_library),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                else -> {
+                    val localHasSorts = if (isLocalDetail && activeLocalPage != null) {
+                        val localMusicLayout by AppSettings.localMusicLayout.collectAsStateWithLifecycle()
+                        val id = activeLocalPage.browseId
+                        val isHub = id == "local:all" && localMusicLayout == com.music.bitchord.data.settings.LocalMusicLayout.HUB
+                        val activeTab = com.music.bitchord.ui.screens.LocalFolderTab.fromCategoryBrowseId(id)
+                            ?: shell.localFolderStates[id]?.tab
+                            ?: com.music.bitchord.ui.screens.LocalFolderTab.SONGS
+                        !isHub && activeTab.sortOptions.isNotEmpty()
+                    } else {
+                        true
+                    }
+                    IconButton(
+                        onClick = { if (isLocalDetail) shell.folderMenuOpen = true else shell.songSortMenuOpen = true },
+                    ) {
+                        Icon(
+                            if (localHasSorts) Icons.Rounded.Sort else Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(
+                                if (!localHasSorts) R.string.more
+                                else if (isLocalDetail) R.string.sort_music
+                                else R.string.sort_songs,
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
-        if (detailActiveShelf != null) {
-            if (detailActiveShelf.items.isNotEmpty()) {
-                IconButton(onClick = { shell.detailSearching = !shell.detailSearching }) {
-                    Icon(
-                        if (shell.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
-                        contentDescription = stringResource(
-                            if (shell.detailSearching) R.string.close_search else R.string.search_this_list,
+        if (flags.showMore && detail != null) {
+            val locale = LocalConfiguration.current.locales[0]
+            IconButton(
+                modifier = Modifier.menuAnchor(),
+                onClick = {
+                    val newestFirst = com.music.bitchord.data.playlist.isNewestFirstPlaylist(detail.browseId)
+                    shell.openBrowseMenu(
+                        BrowseTarget(
+                            browseId = detail.browseId,
+                            title = detail.title,
+                            subtitle = detail.subtitle,
+                            thumbnailUrl = detail.thumbnailUrl,
+                            type = detail.type,
+                            songs = releaseSongs.sortedForDetail(
+                                sort = songSort,
+                                alphabet = LocalAlphabet(locale, ignoreThe = false),
+                                defaultDateOrderNewestFirst = newestFirst,
+                            ).map { song ->
+                                if (detail.type == BrowseType.ALBUM) {
+                                    song.copy(albumName = song.albumName ?: detail.title)
+                                } else {
+                                    song
+                                }
+                            },
+                            fromCard = false,
+                            downloadId = actions.downloadIdFor(detail.browseId),
                         ),
-                        tint = MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-            if (isLocalArtistDetail) {
-                IconButton(onClick = { shell.songSortMenuOpen = true }) {
-                    Icon(
-                        Icons.Rounded.Sort,
-                        contentDescription = stringResource(R.string.sort_songs),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                },
+            ) {
+                Icon(
+                    Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(R.string.more),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
-        if (detail != null && !isLocalDetail && detail.type == BrowseType.ARTIST &&
-            detailActiveShelf == null && detail.browseId.startsWith("UC")
-        ) {
+        if (flags.showShare && detail != null) {
             IconButton(
                 onClick = {
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -504,7 +572,7 @@ private fun AppTopBarActions(
         if (route != AppRoute.Downloads) {
             TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
         }
-        if (!isReleaseDetail && !isLocalArtistDetail) {
+        if (flags.showProfile) {
             TopBarAccountButton(
                 account = account,
                 onClick = {

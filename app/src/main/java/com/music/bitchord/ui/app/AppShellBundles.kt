@@ -41,6 +41,7 @@ import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeSections
+import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
@@ -69,6 +70,7 @@ import com.music.bitchord.ui.replay.rememberReplayState
 import com.music.bitchord.ui.replay.year.ReplayYear
 import com.music.bitchord.ui.replay.year.rememberReplayYear
 import com.music.bitchord.ui.screens.ReplayYearBadge
+import com.music.bitchord.ui.screens.detailSortKey
 import com.music.bitchord.ui.screens.songSortForBrowseId
 import com.music.bitchord.ui.theme.SystemBarIcons
 import com.music.bitchord.ui.theme.rememberArtworkPalette
@@ -169,12 +171,15 @@ internal fun rememberAppChromeScrollBundle(
     route: AppRoute?,
     detail: DetailPage?,
     topDetail: DetailPage?,
+    detailActiveShelf: HomeShelf?,
     selectedMoodGenre: MoodGenre?,
     isLocalDetail: Boolean,
     isLocalArtistDetail: Boolean,
 ): AppChromeScrollBundle {
     val detailSongSorts by AppSettings.detailSongSorts.collectAsStateWithLifecycle()
-    val songSort = topDetail?.browseId?.let { songSortForBrowseId(it, detailSongSorts) } ?: SongSort.DEFAULT
+    val songSort = topDetail?.browseId?.let {
+        songSortForBrowseId(detailSortKey(it, detailActiveShelf, isLocalArtistDetail), detailSongSorts)
+    } ?: SongSort.DEFAULT
     val downloadedMusicSort by AppSettings.downloadedMusicSort.collectAsStateWithLifecycle()
     val localMusicSort by AppSettings.localMusicSort.collectAsStateWithLifecycle()
     val downloadedMusicViewType by AppSettings.downloadedMusicViewType.collectAsStateWithLifecycle()

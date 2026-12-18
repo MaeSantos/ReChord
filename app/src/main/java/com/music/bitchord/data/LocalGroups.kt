@@ -194,6 +194,10 @@ object LocalGroups {
 
     fun isDirectory(browseId: String?): Boolean = parse(browseId)?.kind == FOLDER
 
+    fun isGenre(browseId: String?): Boolean = parse(browseId)?.kind == GENRE
+
+    fun isYear(browseId: String?): Boolean = parse(browseId)?.kind == YEAR
+
     /** The rows of [folderSongs] the grouping [browseId] names, in the order its page lists them. */
     fun songsOf(browseId: String, folderSongs: List<Song>, useCachedGroup: Boolean = true): List<Song> {
         if (useCachedGroup && folderSongs.isNotEmpty()) {

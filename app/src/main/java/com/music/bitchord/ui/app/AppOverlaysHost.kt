@@ -390,11 +390,13 @@ private fun AppUpdateAndSortDialogs(
     }
 
     if (modals.librarySortMenuOpen) {
-        val activeShelfTitle = (viewModel.navigator.entries.lastOrNull()?.route as? AppRoute.LibraryShowAll)?.shelf?.title?.trim()
+        val activeShelf = (viewModel.navigator.entries.lastOrNull()?.route as? AppRoute.LibraryShowAll)?.shelf
+        val activeShelfTitle = activeShelf?.title?.trim()
         val effectiveLibrarySort = activeShelfTitle?.takeIf { it.isNotEmpty() }?.let { libraryShelfSorts[it] } ?: librarySort
         BackHandler { modals.librarySortMenuOpen = false }
         FrostedLibrarySortMenu(
             hazeState = shell.hazeState,
+            shelf = activeShelf,
             selected = effectiveLibrarySort,
             onSelect = { option, dismiss ->
                 AppSettings.setLibrarySortForShelf(activeShelfTitle, option)
@@ -408,27 +410,33 @@ private fun AppUpdateAndSortDialogs(
     if (shell.songSortMenuOpen) {
         val browseId = detail?.browseId
         val detailStack by viewModel.detailStack.collectAsStateWithLifecycle()
-        val isImportedOnlinePlaylist = browseId != null &&
-            com.music.bitchord.data.spotify.LocalPlaylistStore.isImportedPlaylist(browseId)
+        val activeArtistShelf = (viewModel.navigator.visibleRoute(detailStack.size) as? AppRoute.ArtistShelf)?.shelf
+        val detailSongs = (detail?.songs as? UiState.Success)?.data.orEmpty()
         val isCacheRelease = browseId == com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID ||
             LocalGroups.folderOf(browseId) == com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
-        val isLocalArtistAlbumsShelf = isLocalArtistDetail &&
-            viewModel.navigator.visibleRoute(detailStack.size) is AppRoute.ArtistShelf
+        val isDownloadRelease = browseId != null &&
+            com.music.bitchord.download.Downloads.recordIdOf(browseId) != null
+        val sortKey = browseId?.let {
+            com.music.bitchord.ui.screens.detailSortKey(it, activeArtistShelf, isLocalArtistDetail)
+        }
         BackHandler { shell.songSortMenuOpen = false }
         FrostedSortMenu(
             hazeState = shell.hazeState,
             selected = songSort,
-            isLocalRelease = browseId?.startsWith("local:") == true && !isImportedOnlinePlaylist,
+            songs = detailSongs,
+            browseId = browseId,
+            activeArtistShelf = activeArtistShelf,
             isAlbum = detail?.type == BrowseType.ALBUM,
             isLocalArtist = isLocalArtistDetail,
             isLocalAlbumArtist = LocalGroups.isAlbumArtist(browseId),
-            isLocalArtistAlbumsShelf = isLocalArtistAlbumsShelf,
-            isCacheRelease = isCacheRelease,
-            offerTrackNumber = !isCacheRelease && !isLocalArtistAlbumsShelf && (detail?.songs as? UiState.Success)?.data
-                .orEmpty()
-                .any { it.trackNumber != null || it.localDiscNumber != null },
+            isLocalGenre = LocalGroups.isGenre(browseId),
+            isLocalYear = LocalGroups.isYear(browseId),
+            isLocalFolder = LocalGroups.isDirectory(browseId),
+            isDownloadRelease = isDownloadRelease,
+            offerTrackNumber = !isCacheRelease && activeArtistShelf == null &&
+                detailSongs.any { it.trackNumber != null || it.localDiscNumber != null },
             onSelect = { option, dismiss ->
-                browseId?.let { AppSettings.setDetailSongSort(it, option) }
+                sortKey?.let { AppSettings.setDetailSongSort(it, option) }
                 detailListState.requestScrollToItem(0)
                 if (dismiss) shell.songSortMenuOpen = false
             },
@@ -438,12 +446,14 @@ private fun AppUpdateAndSortDialogs(
 
     val menuFolder = activeLocalPage?.browseId?.takeIf { it.isDeviceFolder() }
     if (shell.folderMenuOpen && menuFolder != null) {
+        val folderSongs = (activeLocalPage?.songs as? UiState.Success)?.data.orEmpty()
         FolderMenuOverlay(
             menuFolder = menuFolder,
             hazeState = shell.hazeState,
             viewType = folderViewTypeOf(menuFolder),
             folderSort = folderSortOf(menuFolder),
             folderState = shell.localFolderStates[menuFolder],
+            folderSongs = folderSongs,
             localMusicScanMode = localMusicScanMode,
             viewModel = viewModel,
             onOpenFolderPicker = { shell.showLocalFolderPicker = true },

@@ -594,5 +594,6 @@ internal fun List<Song>.sortedForDetailPage(
         SongSort.FILE_SIZE_ASC -> sortedWith(fileSizeComparator(descending = false, byTitle))
         SongSort.SAMPLE_RATE_DESC -> sortedWith(sampleRateComparator(descending = true, byTitle))
         SongSort.SAMPLE_RATE_ASC -> sortedWith(sampleRateComparator(descending = false, byTitle))
+        SongSort.TRACK_COUNT_DESC, SongSort.TRACK_COUNT_ASC -> this
     }
 }

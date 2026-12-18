@@ -340,6 +340,8 @@ enum class SongSort {
     FILE_SIZE_ASC,
     SAMPLE_RATE_DESC,
     SAMPLE_RATE_ASC,
+    TRACK_COUNT_DESC,
+    TRACK_COUNT_ASC,
 }
 
 /**

@@ -440,6 +440,12 @@ fun DetailScreen(
                 SongSort.DATE_ADDED_ASC -> LocalMusicSort.DATE_ADDED_OLDEST
                 SongSort.DATE_MODIFIED_DESC -> LocalMusicSort.DATE_MODIFIED
                 SongSort.DATE_MODIFIED_ASC -> LocalMusicSort.DATE_MODIFIED_OLDEST
+                SongSort.DURATION_DESC -> LocalMusicSort.DURATION_DESC
+                SongSort.DURATION_ASC -> LocalMusicSort.DURATION_ASC
+                SongSort.FILE_SIZE_DESC -> LocalMusicSort.FILE_SIZE_DESC
+                SongSort.FILE_SIZE_ASC -> LocalMusicSort.FILE_SIZE_ASC
+                SongSort.TRACK_COUNT_DESC -> LocalMusicSort.TRACK_COUNT_DESC
+                SongSort.TRACK_COUNT_ASC -> LocalMusicSort.TRACK_COUNT_ASC
                 else -> null
             }
             if (albumSort != null) base.sortedLocalGroups(albumSort, artistAlbumAlphabet) else base
@@ -1660,6 +1666,9 @@ fun DetailScreen(
         onItemClick = handleSectionItemClick,
         onItemLongPress = handleSectionItemLongPress,
         contentPadding = contentPadding,
+        sort = songSort,
+        applyShelfSort = !localArtistPage,
+        alphabet = artistAlbumAlphabet,
         fallbackSongsFor = { item -> item.browseId?.let { localArtistAlbumById[it]?.songs }.orEmpty() },
     )
 }

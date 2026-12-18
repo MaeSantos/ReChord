@@ -926,6 +926,7 @@ object AudioCache {
                     localSampleRateHz = sr,
                     localBitsPerSample = bps,
                     localFormat = fmt,
+                    localFileSizeBytes = bytes.takeIf { it > 0L },
                     sourceHiRes = hiRes,
                 ),
                 origin = origin,

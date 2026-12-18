@@ -1595,6 +1595,8 @@ object Downloads {
             localBitsPerSample = bps,
             localChannels = indexed?.localChannels ?: fast?.channels,
             localFormat = formatToken,
+            localFileSizeBytes = indexed?.localFileSizeBytes
+                ?: filePath?.let { java.io.File(it).length().takeIf { len -> len > 0L } },
             localReplayGainTrackDb = indexed?.localReplayGainTrackDb ?: fast?.replayGainTrackDb,
             localReplayGainAlbumDb = indexed?.localReplayGainAlbumDb ?: fast?.replayGainAlbumDb,
             localReplayGainTrackPeak = indexed?.localReplayGainTrackPeak ?: fast?.replayGainTrackPeak,
