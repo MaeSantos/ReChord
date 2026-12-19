@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.WindowInfo
 import com.music.bitchord.ui.components.MiniPlayerPull
 import kotlinx.coroutines.CoroutineScope
@@ -195,6 +196,9 @@ class PlayerSheetMotion(
             withTimeoutOrNull(LAYOUT_WAIT_MS) {
                 snapshotFlow { laidOut && (!dock.hasMiniArt() || dock.attached) }.first { it }
             }
+            // Let the heavy initial Dialog mount/measure/upload frame finish before
+            // the spring samples its t=0 timestamp, preventing an initial frame jump.
+            withFrameNanos {}
             slide(from = travel, to = 0f)
             held = Float.NaN
         }
