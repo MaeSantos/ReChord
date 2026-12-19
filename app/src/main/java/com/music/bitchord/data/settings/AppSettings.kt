@@ -3500,6 +3500,7 @@ object AppSettings {
         "unlock_checked_at",
         "unlock_device_id",
         "telemetry_last_ping_ms",
+        "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
