@@ -1934,4 +1934,8 @@
     <string name="tape_deck_whole_reels_subtitle">In orizzontale, mostra entrambe le bobine intere invece che tagliate dai bordi dello schermo</string>
     <string name="tape_deck_reels_level">Allinea le bobine</string>
     <string name="tape_deck_reels_level_subtitle">Posiziona le bobine intere alla stessa altezza invece che sfalsate</string>
+    <string name="duplicate_in_playlist_title">Già nella playlist</string>
+    <string name="duplicate_song_in_playlist_message">Questo brano è già in %1$s. Vuoi aggiungerlo di nuovo come duplicato?</string>
+    <string name="duplicate_songs_in_playlist_message">Uno o più brani selezionati sono già in %1$s. Vuoi aggiungerli di nuovo come duplicati?</string>
+    <string name="add_anyway">Aggiungi comunque</string>
 </resources>

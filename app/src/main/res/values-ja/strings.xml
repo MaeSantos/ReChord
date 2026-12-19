@@ -1963,4 +1963,8 @@
     <string name="tape_deck_whole_reels_subtitle">横向きのとき、画面の端で切らずに2つのリール全体を表示します</string>
     <string name="tape_deck_reels_level">リールを横一列に並べる</string>
     <string name="tape_deck_reels_level_subtitle">リール全体をずらさずに同じ高さで並べます</string>
+    <string name="duplicate_in_playlist_title">すでにプレイリストにあります</string>
+    <string name="duplicate_song_in_playlist_message">この曲はすでに「%1$s」に含まれています。重複して追加しますか？</string>
+    <string name="duplicate_songs_in_playlist_message">選択した曲の1曲以上がすでに「%1$s」に含まれています。重複して追加しますか？</string>
+    <string name="add_anyway">そのまま追加</string>
 </resources>

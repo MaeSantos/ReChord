@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Color de la cinta</string>
     <string name="tape_deck_tape_brown">Marrón clásico</string>
     <string name="tape_deck_tape_black">Negro azabache</string>
+    <string name="already_in_playlist">Ya está en la lista</string>
 </resources>

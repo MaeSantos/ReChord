@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,7 +117,7 @@ import kotlinx.coroutines.launch
 fun PlaylistPickerSheet(
     playlists: List<UserPlaylist>,
     loading: Boolean,
-    onAdd: (List<UserPlaylist>, onFinished: () -> Unit) -> Unit,
+    onAdd: (List<UserPlaylist>, allowDuplicates: Boolean, onFinished: () -> Unit) -> Unit,
     onCreate: (String, PlaylistPrivacy) -> Unit,
     onDismiss: () -> Unit,
     song: Song? = null,
@@ -122,6 +125,8 @@ fun PlaylistPickerSheet(
     offline: Boolean = false,
     headerTitle: String? = null,
     songs: List<Song> = emptyList(),
+    alreadyContainsIds: Set<String> = emptySet(),
+    confirmDuplicateIds: Set<String> = alreadyContainsIds,
 ) {
     var creating by remember { mutableStateOf(startCreating) }
     // By id rather than by value: the list is re-fetched under an open sheet,
@@ -142,6 +147,7 @@ fun PlaylistPickerSheet(
     // request has finished, and prevent duplicate submissions while it runs.
     var closing by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
+    var pendingDuplicateConfirm by remember { mutableStateOf<Pair<List<UserPlaylist>, List<UserPlaylist>>?>(null) }
     val closeAfter: (() -> Unit) -> Unit = { action ->
         if (!closing) {
             closing = true
@@ -198,14 +204,20 @@ fun PlaylistPickerSheet(
                     confirming = submitting,
                     onConfirm = {
                         if (!submitting) {
-                            submitting = true
-                            onAdd(playlists.filter { it.playlistId in selected }) {
-                                closeAfter {}
+                            val picked = playlists.filter { it.playlistId in selected }
+                            val duplicateTargets = picked.filter { it.playlistId in confirmDuplicateIds }
+                            if (duplicateTargets.isNotEmpty()) {
+                                pendingDuplicateConfirm = picked to duplicateTargets
+                            } else {
+                                submitting = true
+                                onAdd(picked, false) {
+                                    closeAfter {}
+                                }
                             }
                         }
                     },
                 )
-                if (songs.isNotEmpty()) {
+                if (songs.isNotEmpty() && headerTitle == null) {
                     Text(
                         text = stringResource(R.string.queue_selected_count, songs.size),
                         style = MaterialTheme.typography.titleMedium,
@@ -272,6 +284,7 @@ fun PlaylistPickerSheet(
                                 PlaylistRow(
                                     playlist = playlist,
                                     selected = ticked,
+                                    alreadyInPlaylist = playlist.playlistId in alreadyContainsIds,
                                     onClick = {
                                         selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
                                     },
@@ -282,6 +295,59 @@ fun PlaylistPickerSheet(
                 }
             }
         }
+    }
+
+    pendingDuplicateConfirm?.let { (picked, duplicateTargets) ->
+        val names = duplicateTargets.joinToString(", ") { it.title }
+        val isMultiTrack = songs.size > 1
+        AlertDialog(
+            onDismissRequest = { pendingDuplicateConfirm = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            title = {
+                Text(
+                    text = stringResource(R.string.duplicate_in_playlist_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        if (isMultiTrack) R.string.duplicate_songs_in_playlist_message
+                        else R.string.duplicate_song_in_playlist_message,
+                        names,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDuplicateConfirm = null
+                        if (!submitting) {
+                            submitting = true
+                            onAdd(picked, true) {
+                                closeAfter {}
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.add_anyway),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDuplicateConfirm = null }) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -377,7 +443,12 @@ private fun SheetTopBar(
 }
 
 @Composable
-private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -> Unit) {
+private fun PlaylistRow(
+    playlist: UserPlaylist,
+    selected: Boolean,
+    alreadyInPlaylist: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -403,14 +474,34 @@ private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (playlist.subtitle.isNotBlank()) {
-                Text(
-                    text = playlist.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (playlist.subtitle.isNotBlank() || alreadyInPlaylist) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (alreadyInPlaylist) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAddCheck,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    val subtitleText = when {
+                        alreadyInPlaylist && playlist.subtitle.isNotBlank() ->
+                            "${stringResource(R.string.song_already_in_playlist)} · ${playlist.subtitle}"
+                        alreadyInPlaylist -> stringResource(R.string.song_already_in_playlist)
+                        else -> playlist.subtitle
+                    }
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (alreadyInPlaylist) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Spacer(Modifier.width(12.dp))

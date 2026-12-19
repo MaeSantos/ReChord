@@ -28,6 +28,14 @@ interface AppUiHost {
     fun downloadedIds(): Set<String>
 
     /**
+     * Membership keys of tracks already in at least one user playlist (`videoId` for
+     * online playlists, or offline `localUri` / `localUri#start:end` for device playlists,
+     * excluding Liked Songs), for the proactive indicator on song rows.
+     */
+    @Composable
+    fun inPlaylistKeys(): Set<String> = emptySet()
+
+    /**
      * A release's motion cover, for Home's Top Picks — the same lookup the
      * album page makes. Null is the normal answer, and the only one where the
      * user has animated artwork off or the platform has no lookup.

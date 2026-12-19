@@ -79,6 +79,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
+        com.music.bitchord.data.PlaylistMembershipIndex.startOfflineObserver()
         PlayerPlatform.install(AndroidPlayerHost(this))
         com.music.bitchord.ui.AppUi.install(com.music.bitchord.ui.AndroidAppUiHost)
         DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
@@ -318,6 +319,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.discord.DiscordArtworkLookup.trimMemory()
         com.my.kizzy.rpc.KizzyRPC.trimArtworkCache()
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
+        com.music.bitchord.data.PlaylistMembershipIndex.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
         com.music.bitchord.data.YtMusicRepository.trimMemory()
     }

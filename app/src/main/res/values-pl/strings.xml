@@ -2053,4 +2053,8 @@
     <string name="tape_deck_whole_reels_subtitle">W poziomie pokazuje obie szpule w całości zamiast przyciętych przez krawędzie ekranu</string>
     <string name="tape_deck_reels_level">Ustaw szpule obok siebie</string>
     <string name="tape_deck_reels_level_subtitle">Ustawia całe szpule na tej samej wysokości zamiast przesuniętych</string>
+    <string name="duplicate_in_playlist_title">Już na playliście</string>
+    <string name="duplicate_song_in_playlist_message">Ten utwór jest już na playliście %1$s. Czy chcesz dodać go ponownie jako duplikat?</string>
+    <string name="duplicate_songs_in_playlist_message">Jeden lub więcej wybranych utworów jest już na playliście %1$s. Czy chcesz dodać je ponownie jako duplikaty?</string>
+    <string name="add_anyway">Dodaj mimo to</string>
 </resources>

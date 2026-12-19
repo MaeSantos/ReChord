@@ -354,4 +354,5 @@
     <string name="tape_deck_tape_color">Tape color</string>
     <string name="tape_deck_tape_brown">Classic brown</string>
     <string name="tape_deck_tape_black">Jet black</string>
+    <string name="already_in_playlist">Already in playlist</string>
 </resources>

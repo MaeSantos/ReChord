@@ -1873,4 +1873,8 @@
     <string name="tape_deck_whole_reels_subtitle">In landscape, show both reels whole instead of cropped by the screen edges</string>
     <string name="tape_deck_reels_level">Line up reels side by side</string>
     <string name="tape_deck_reels_level_subtitle">Place the whole reels level with each other instead of staggered</string>
+    <string name="duplicate_in_playlist_title">Already in playlist</string>
+    <string name="duplicate_song_in_playlist_message">This song is already in %1$s. Do you want to add it again as a duplicate?</string>
+    <string name="duplicate_songs_in_playlist_message">One or more selected songs are already in %1$s. Do you want to add them again as duplicates?</string>
+    <string name="add_anyway">Add anyway</string>
 </resources>

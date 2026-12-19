@@ -1962,4 +1962,8 @@
     <string name="tape_deck_whole_reels_subtitle">横向时显示两个完整卷盘，而不是被屏幕边缘裁切</string>
     <string name="tape_deck_reels_level">卷盘并排对齐</string>
     <string name="tape_deck_reels_level_subtitle">让完整卷盘水平并排，而不是错开摆放</string>
+    <string name="duplicate_in_playlist_title">已在播放列表中</string>
+    <string name="duplicate_song_in_playlist_message">这首歌曲已在“%1$s”中。要重复添加吗？</string>
+    <string name="duplicate_songs_in_playlist_message">一首或多首选中的歌曲已在“%1$s”中。要重复添加吗？</string>
+    <string name="add_anyway">仍然添加</string>
 </resources>
