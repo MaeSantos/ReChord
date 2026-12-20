@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,5 +48,15 @@ class PlayerDockOpenFractionTest {
         dock.sheetOffset = { 2f }
         assertTrue(dock.openFraction() < 1f)
         assertEquals(0.998f, dock.openFraction(), 0.0001f)
+    }
+
+    @Test
+    fun openSettledIsImmediateWithoutDockAndLatchesOnceFullyOpen() {
+        assertTrue(isPlayerOpenSettled(hasDock = false, openFraction = 0f, alreadySettled = false))
+        assertFalse(isPlayerOpenSettled(hasDock = true, openFraction = 0f, alreadySettled = false))
+        assertFalse(isPlayerOpenSettled(hasDock = true, openFraction = 0.99f, alreadySettled = false))
+        assertTrue(isPlayerOpenSettled(hasDock = true, openFraction = 1f, alreadySettled = false))
+        // Once latched, starting to close must not flip back to false.
+        assertTrue(isPlayerOpenSettled(hasDock = true, openFraction = 0.4f, alreadySettled = true))
     }
 }
