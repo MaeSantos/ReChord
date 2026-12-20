@@ -226,6 +226,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            com.music.bitchord.data.EmbeddedArtDiskCache.trimToBudgetAsync(
+                java.io.File(this@BitChordApplication.cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
+            )
+            com.music.bitchord.data.LocalTagWriter.reclaimOrphanedCustomArt(this@BitChordApplication)
+            com.music.bitchord.playback.smart.AutomixModelStore.init(this@BitChordApplication)
         }
         ScrobbleRetry.flushAsync()
     }

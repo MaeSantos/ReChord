@@ -797,4 +797,39 @@ object LocalTagWriter {
         }
         return off
     }
+    private const val ORPHAN_CUSTOM_ART_MIN_AGE_MS = 24L * 60L * 60L * 1000L
+
+    /**
+     * Deletes superseded `art_<sha256>_<ts>.jpg` custom cover files older than
+     * 24 hours that are no longer referenced by any song's tag override. Never
+     * touches `playlist_*.jpg` files owned by [OfflinePlaylists].
+     */
+    fun reclaimOrphanedCustomArt(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val referenced = AppSettings.localMusicTagOverrides.value.values
+            .mapNotNullTo(HashSet()) { it.customArtworkPath }
+        reclaimOrphanedCustomArtInDir(
+            dir = File(context.filesDir, "custom_art"),
+            referencedPaths = referenced,
+            nowMs = nowMs,
+        )
+    }
+
+    internal fun reclaimOrphanedCustomArtInDir(
+        dir: File,
+        referencedPaths: Set<String>,
+        nowMs: Long = System.currentTimeMillis(),
+        minAgeMs: Long = ORPHAN_CUSTOM_ART_MIN_AGE_MS,
+    ) {
+        val files = dir.listFiles() ?: return
+        for (file in files) {
+            if (!file.isFile) continue
+            if (!file.name.startsWith("art_") || !file.name.endsWith(".jpg")) continue
+            if (nowMs - file.lastModified() <= minAgeMs) continue
+            if (file.absolutePath in referencedPaths) continue
+            file.delete()
+        }
+    }
 }
