@@ -1967,4 +1967,8 @@
     <string name="tape_deck_whole_reels_subtitle">En horizontal, muestra las dos bobinas completas en lugar de recortadas por los bordes de la pantalla</string>
     <string name="tape_deck_reels_level">Alinear las bobinas</string>
     <string name="tape_deck_reels_level_subtitle">Coloca las bobinas completas a la misma altura en lugar de escalonadas</string>
+    <string name="duplicate_in_playlist_title">Ya está en la lista</string>
+    <string name="duplicate_song_in_playlist_message">Esta canción ya está en %1$s. ¿Quieres agregarla de nuevo como duplicado?</string>
+    <string name="duplicate_songs_in_playlist_message">Una o más canciones seleccionadas ya están en %1$s. ¿Quieres agregarlas de nuevo como duplicados?</string>
+    <string name="add_anyway">Agregar de todos modos</string>
 </resources>

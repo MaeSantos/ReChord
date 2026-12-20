@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Couleur de la bande</string>
     <string name="tape_deck_tape_brown">Brun classique</string>
     <string name="tape_deck_tape_black">Noir de jais</string>
+    <string name="already_in_playlist">Déjà dans la playlist</string>
 </resources>

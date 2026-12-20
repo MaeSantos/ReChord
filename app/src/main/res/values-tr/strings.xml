@@ -1952,4 +1952,8 @@
     <string name="tape_deck_whole_reels_subtitle">Yatay modda iki makarayı ekran kenarlarında kesilmeden tam gösterir</string>
     <string name="tape_deck_reels_level">Makaraları yan yana hizala</string>
     <string name="tape_deck_reels_level_subtitle">Tam makaraları kademeli yerine aynı hizada yerleştirir</string>
+    <string name="duplicate_in_playlist_title">Zaten çalma listesinde</string>
+    <string name="duplicate_song_in_playlist_message">Bu şarkı zaten %1$s içinde var. Yinelenen olarak tekrar eklemek ister misiniz?</string>
+    <string name="duplicate_songs_in_playlist_message">Seçilen bir veya daha fazla şarkı zaten %1$s içinde var. Yinelenen olarak tekrar eklemek ister misiniz?</string>
+    <string name="add_anyway">Yine de ekle</string>
 </resources>

@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Colore del nastro</string>
     <string name="tape_deck_tape_brown">Marrone classico</string>
     <string name="tape_deck_tape_black">Nero corvino</string>
+    <string name="already_in_playlist">Già nella playlist</string>
 </resources>

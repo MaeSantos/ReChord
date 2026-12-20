@@ -2,6 +2,7 @@ package com.music.bitchord.ui.viewmodel
 
 import android.app.Application
 import com.music.bitchord.data.LikedOrderStore
+import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.PlaylistMutationCoordinator
 import com.music.bitchord.data.PlaylistSnapshotCache
 import com.music.bitchord.data.YtMusicRepository
@@ -13,6 +14,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.playlist.dedupeSongsByVideoId
 import com.music.bitchord.data.playlist.playlistEntryKey
+import com.music.bitchord.data.model.hasYouTubeIdentity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -253,6 +255,7 @@ internal class PlaylistManagementViewModelDelegate(
                         playlistCacheListener()?.let { listener ->
                             PlaylistSnapshotCache.remove(app, listener, playlist.browseId)
                         }
+                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(playlist.browseId)
                         playlistOwnedState.update { it - playlist.browseId }
                         playlistsState.value = playlistsState.value
                             .filterNot { it.playlistId == playlist.playlistId }
@@ -299,6 +302,89 @@ internal class PlaylistManagementViewModelDelegate(
 
     fun setPlaylistOwned(browseId: String, owned: Boolean) {
         playlistOwnedState.value = playlistOwnedState.value + (browseId to owned)
+    }
+
+    /**
+     * Returns the subset of [playlists] (by [UserPlaylist.playlistId]) known to already
+     * contain at least one track in [songs], checking both [PlaylistMembershipIndex] and
+     * any currently open playlist pages in [detailStack].
+     */
+    fun onlineDuplicatePlaylistIds(
+        playlists: List<UserPlaylist>,
+        songs: Collection<Song>,
+    ): Set<String> {
+        if (playlists.isEmpty() || songs.isEmpty()) return emptySet()
+        val targetVideoIds = songs.mapNotNullTo(HashSet()) {
+            it.videoId.takeIf { id -> id.isNotBlank() && it.hasYouTubeIdentity() }
+        }
+        if (targetVideoIds.isEmpty()) return emptySet()
+        val byBrowseId = playlists.associateBy { it.browseId }
+        val hits = HashSet<String>()
+        PlaylistMembershipIndex.onlinePlaylistsContainingAny(byBrowseId.keys, targetVideoIds)
+            .forEach { browseId -> byBrowseId[browseId]?.let { hits.add(it.playlistId) } }
+        for (page in detailStack.value) {
+            val playlist = byBrowseId[page.browseId] ?: continue
+            if (playlist.playlistId in hits) continue
+            val openSongs = (page.songs as? UiState.Success)?.data ?: continue
+            if (openSongs.any { it.videoId in targetVideoIds }) {
+                hits.add(playlist.playlistId)
+            }
+        }
+        return hits
+    }
+
+    fun mergeOpenPlaylistAdds(
+        songs: List<Song>,
+        entries: List<Song>,
+        newestFirst: Boolean,
+        fallbackThumbnail: String?,
+        allowDuplicates: Boolean,
+    ): List<Song> {
+        var newestRank = songs.mapIndexed { i, entry ->
+            entry.playlistAddedOrdinal ?: if (newestFirst) (songs.size - i).toLong() else (i + 1).toLong()
+        }.maxOrNull() ?: 0L
+        val next = songs.toMutableList()
+        for (entry in entries) {
+            if (allowDuplicates) {
+                val sameSetEntry = !entry.setVideoId.isNullOrBlank() &&
+                    next.any { it.setVideoId == entry.setVideoId }
+                if (!sameSetEntry) {
+                    newestRank += 1L
+                    next.add(entry.copy(playlistAddedOrdinal = newestRank, thumbnailUrl = entry.thumbnailUrl ?: fallbackThumbnail))
+                }
+            } else {
+                val existingIdx = next.indexOfFirst { it.videoId == entry.videoId }
+                if (existingIdx >= 0) {
+                    if (next[existingIdx].setVideoId.isNullOrBlank() && !entry.setVideoId.isNullOrBlank()) {
+                        next[existingIdx] = next[existingIdx].copy(setVideoId = entry.setVideoId)
+                    }
+                } else {
+                    newestRank += 1L
+                    next.add(entry.copy(playlistAddedOrdinal = newestRank, thumbnailUrl = entry.thumbnailUrl ?: fallbackThumbnail))
+                }
+            }
+        }
+        return next
+    }
+
+    fun mergeCachedPlaylistAdds(
+        rows: List<Song>,
+        entries: List<Song>,
+        allowDuplicates: Boolean,
+    ): List<Song> {
+        val next = rows.toMutableList()
+        for (entry in entries) {
+            val already = if (allowDuplicates) {
+                !entry.setVideoId.isNullOrBlank() && next.any { it.setVideoId == entry.setVideoId }
+            } else {
+                next.any {
+                    playlistEntryKey(it) == playlistEntryKey(entry) ||
+                        (it.setVideoId.isNullOrBlank() && it.videoId == entry.videoId)
+                }
+            }
+            if (!already) next.add(entry)
+        }
+        return next
     }
 
     private fun List<Song>.withArtwork(fallback: String?): List<Song> {

@@ -1902,4 +1902,8 @@
     <string name="tape_deck_whole_reels_subtitle">Khi xoay ngang, hiện cả hai cuộn băng đầy đủ thay vì bị cắt ở mép màn hình</string>
     <string name="tape_deck_reels_level">Xếp cuộn băng ngang hàng</string>
     <string name="tape_deck_reels_level_subtitle">Đặt các cuộn băng đầy đủ ngang hàng nhau thay vì so le</string>
+    <string name="duplicate_in_playlist_title">Đã có trong danh sách phát</string>
+    <string name="duplicate_song_in_playlist_message">Bài hát này đã có trong %1$s. Bạn có muốn thêm lại dưới dạng bản sao không?</string>
+    <string name="duplicate_songs_in_playlist_message">Một hoặc nhiều bài hát đã chọn đã có trong %1$s. Bạn có muốn thêm lại dưới dạng bản sao không?</string>
+    <string name="add_anyway">Vẫn thêm</string>
 </resources>

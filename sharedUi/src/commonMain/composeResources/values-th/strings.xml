@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">สีเนื้อเทป</string>
     <string name="tape_deck_tape_brown">น้ำตาลคลาสสิก</string>
     <string name="tape_deck_tape_black">ดำสนิท</string>
+    <string name="already_in_playlist">อยู่ในเพลย์ลิสต์แล้ว</string>
 </resources>

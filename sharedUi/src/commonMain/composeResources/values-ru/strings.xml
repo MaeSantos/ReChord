@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Цвет ленты</string>
     <string name="tape_deck_tape_brown">Классический коричневый</string>
     <string name="tape_deck_tape_black">Угольно-чёрный</string>
+    <string name="already_in_playlist">Уже в плейлисте</string>
 </resources>

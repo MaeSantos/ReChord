@@ -1995,4 +1995,8 @@
     <string name="tape_deck_whole_reels_subtitle">Im Querformat beide Spulen ganz zeigen, statt sie am Bildschirmrand abzuschneiden</string>
     <string name="tape_deck_reels_level">Spulen nebeneinander ausrichten</string>
     <string name="tape_deck_reels_level_subtitle">Die ganzen Spulen auf gleicher Höhe statt versetzt anordnen</string>
+    <string name="duplicate_in_playlist_title">Bereits in der Playlist</string>
+    <string name="duplicate_song_in_playlist_message">Dieser Titel ist bereits in %1$s. Möchtest du ihn erneut als Duplikat hinzufügen?</string>
+    <string name="duplicate_songs_in_playlist_message">Ein oder mehrere ausgewählte Titel sind bereits in %1$s. Möchtest du sie erneut als Duplikate hinzufügen?</string>
+    <string name="add_anyway">Trotzdem hinzufügen</string>
 </resources>

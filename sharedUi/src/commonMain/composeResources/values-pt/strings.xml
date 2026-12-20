@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Cor da fita</string>
     <string name="tape_deck_tape_brown">Marrom clássico</string>
     <string name="tape_deck_tape_black">Preto azeviche</string>
+    <string name="already_in_playlist">Já está na playlist</string>
 </resources>

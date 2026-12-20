@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">टेप का रंग</string>
     <string name="tape_deck_tape_brown">क्लासिक भूरा</string>
     <string name="tape_deck_tape_black">गहरा काला</string>
+    <string name="already_in_playlist">प्लेलिस्ट में पहले से मौजूद है</string>
 </resources>

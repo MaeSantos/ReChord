@@ -2000,4 +2000,8 @@
     <string name="tape_deck_whole_reels_subtitle">במצב לרוחב, הצגת שני הסלילים במלואם במקום חיתוך בקצוות המסך</string>
     <string name="tape_deck_reels_level">יישור הסלילים זה לצד זה</string>
     <string name="tape_deck_reels_level_subtitle">הצבת הסלילים השלמים באותו גובה במקום בדירוג</string>
+    <string name="duplicate_in_playlist_title">כבר בפלייליסט</string>
+    <string name="duplicate_song_in_playlist_message">השיר הזה כבר נמצא ב-%1$s. להוסיף אותו שוב ככפילות?</string>
+    <string name="duplicate_songs_in_playlist_message">שיר אחד או יותר שנבחרו כבר נמצאים ב-%1$s. להוסיף אותם שוב ככפילויות?</string>
+    <string name="add_anyway">הוסף בכל זאת</string>
 </resources>

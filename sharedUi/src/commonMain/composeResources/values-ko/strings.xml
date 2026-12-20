@@ -345,4 +345,5 @@
     <string name="tape_deck_tape_color">테이프 색상</string>
     <string name="tape_deck_tape_brown">클래식 브라운</string>
     <string name="tape_deck_tape_black">제트 블랙</string>
+    <string name="already_in_playlist">이미 재생목록에 있음</string>
 </resources>

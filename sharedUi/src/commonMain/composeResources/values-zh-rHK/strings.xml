@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">磁帶顏色</string>
     <string name="tape_deck_tape_brown">經典棕</string>
     <string name="tape_deck_tape_black">烏黑</string>
+    <string name="already_in_playlist">已在播放清單中</string>
 </resources>

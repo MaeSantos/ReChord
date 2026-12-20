@@ -1996,4 +1996,8 @@
     <string name="tape_deck_whole_reels_subtitle">En paysage, affiche les deux bobines entières, sans les rogner aux bords de l’écran</string>
     <string name="tape_deck_reels_level">Aligner les bobines</string>
     <string name="tape_deck_reels_level_subtitle">Place les bobines entières côte à côte à la même hauteur plutôt que décalées</string>
+    <string name="duplicate_in_playlist_title">Déjà dans la playlist</string>
+    <string name="duplicate_song_in_playlist_message">Ce titre figure déjà dans %1$s. Voulez-vous l\'ajouter à nouveau en doublon ?</string>
+    <string name="duplicate_songs_in_playlist_message">Un ou plusieurs titres sélectionnés figurent déjà dans %1$s. Voulez-vous les ajouter à nouveau en doublon ?</string>
+    <string name="add_anyway">Ajouter quand même</string>
 </resources>

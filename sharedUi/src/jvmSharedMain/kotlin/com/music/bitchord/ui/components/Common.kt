@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -345,6 +346,7 @@ fun SongRow(
     trailing: (@Composable () -> Unit)? = null,
     showDuration: Boolean = true,
     showHiRes: Boolean = true,
+    showInPlaylistBadge: Boolean = true,
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
@@ -369,6 +371,7 @@ fun SongRow(
             trailing = trailing,
             showDuration = showDuration,
             showHiRes = showHiRes,
+            showInPlaylistBadge = showInPlaylistBadge,
         )
     }
 }
@@ -510,6 +513,7 @@ private fun SongRowContent(
     trailing: (@Composable () -> Unit)? = null,
     showDuration: Boolean = true,
     showHiRes: Boolean = true,
+    showInPlaylistBadge: Boolean = true,
 ) {
     // Plain color reads instead of per-row animateColorAsState keep fast list flings allocation-free on low-spec DAPs.
     val resolvedTitleColor = if (isCurrent && !searchPlayingStyle) activeTint else titleColor
@@ -624,6 +628,9 @@ private fun SongRowContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (showInPlaylistBadge) {
+            InPlaylistBadge(song = song, tint = subtitleColor)
         }
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
@@ -833,6 +840,33 @@ fun DownloadedBadge(videoId: String, tint: Color, modifier: Modifier = Modifier)
     Icon(
         Icons.Rounded.DownloadDone,
         contentDescription = stringResource(Res.string.downloaded),
+        tint = tint,
+        modifier = modifier.size(16.dp),
+    )
+}
+
+/**
+ * Subtle proactive mark on a song row when the track is already included in at least
+ * one of the user's playlists (online or offline, excluding Liked Songs).
+ */
+@Composable
+fun InPlaylistBadge(song: Song, tint: Color, modifier: Modifier = Modifier) {
+    val keys = AppUi.host.inPlaylistKeys()
+    if (keys.isEmpty()) return
+    val inOnline = song.videoId.isNotBlank() && song.videoId in keys
+    val offlineKey = song.localUri?.takeIf(String::isNotBlank)?.let { uri ->
+        if (song.clipStartMs != null || song.clipEndMs != null) {
+            "$uri#${song.clipStartMs ?: 0L}:${song.clipEndMs ?: -1L}"
+        } else {
+            uri
+        }
+    }
+    val inOffline = offlineKey != null && offlineKey in keys
+    if (!inOnline && !inOffline) return
+    Spacer(Modifier.width(8.dp))
+    Icon(
+        Icons.Rounded.PlaylistAddCheck,
+        contentDescription = stringResource(Res.string.already_in_playlist),
         tint = tint,
         modifier = modifier.size(16.dp),
     )

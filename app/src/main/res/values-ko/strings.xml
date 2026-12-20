@@ -1842,4 +1842,8 @@
     <string name="tape_deck_whole_reels_subtitle">가로 모드에서 화면 가장자리에서 잘리지 않게 두 릴 전체를 표시합니다</string>
     <string name="tape_deck_reels_level">릴 나란히 정렬</string>
     <string name="tape_deck_reels_level_subtitle">릴 전체를 엇갈리지 않게 같은 높이로 나란히 놓습니다</string>
+    <string name="duplicate_in_playlist_title">이미 재생목록에 있음</string>
+    <string name="duplicate_song_in_playlist_message">이 곡은 이미 %1$s에 있습니다. 중복으로 다시 추가할까요?</string>
+    <string name="duplicate_songs_in_playlist_message">선택한 곡 중 하나 이상이 이미 %1$s에 있습니다. 중복으로 다시 추가할까요?</string>
+    <string name="add_anyway">그래도 추가</string>
 </resources>

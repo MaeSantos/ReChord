@@ -1995,4 +1995,8 @@
     <string name="tape_deck_whole_reels_subtitle">लैंडस्केप में स्क्रीन के किनारों से कटी रीलों के बजाय दोनों पूरी रीलें दिखाएँ</string>
     <string name="tape_deck_reels_level">रीलें एक सीध में रखें</string>
     <string name="tape_deck_reels_level_subtitle">पूरी रीलों को ऊपर-नीचे के बजाय एक ही ऊँचाई पर साथ-साथ रखें</string>
+    <string name="duplicate_in_playlist_title">प्लेलिस्ट में पहले से मौजूद है</string>
+    <string name="duplicate_song_in_playlist_message">यह गाना %1$s में पहले से है। क्या आप इसे डुप्लीकेट के रूप में फिर से जोड़ना चाहते हैं?</string>
+    <string name="duplicate_songs_in_playlist_message">चुने गए एक या अधिक गाने %1$s में पहले से हैं। क्या आप उन्हें डुप्लीकेट के रूप में फिर से जोड़ना चाहते हैं?</string>
+    <string name="add_anyway">फिर भी जोड़ें</string>
 </resources>

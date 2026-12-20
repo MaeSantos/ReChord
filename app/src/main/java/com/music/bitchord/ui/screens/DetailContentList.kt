@@ -630,6 +630,10 @@ internal fun LazyListScope.detailSongsContent(
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
+                            showInPlaylistBadge = !(page.type == BrowseType.PLAYLIST && (
+                                page.browseId.startsWith("VL") ||
+                                    com.music.bitchord.data.OfflinePlaylists.isOfflinePlaylist(page.browseId)
+                            )),
                         )
                         if (position < displayedMatches.lastIndex) {
                             HorizontalDivider(

@@ -29,6 +29,7 @@ import com.music.bitchord.data.LocalLibraryIndex
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.OfflinePlaylist
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -541,6 +542,7 @@ internal fun AppPlaylistPickersHost(
     val context = LocalContext.current
     val playlists by viewModel.editablePickerPlaylists.collectAsStateWithLifecycle()
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
+    val membershipKeys by PlaylistMembershipIndex.memberKeys.collectAsStateWithLifecycle()
 
     shell.queuePlaylistSongs?.let { targets ->
         val completion = shell.queuePlaylistCompletion
@@ -565,15 +567,20 @@ internal fun AppPlaylistPickersHost(
             shell.playlistTarget = null
             shell.creatingPlaylist = false
         }
+        val alreadyContainsIds = remember(playlists, target, membershipKeys) {
+            if (target == null) emptySet()
+            else viewModel.onlineDuplicatePlaylistIds(playlists, listOf(target))
+        }
         PlaylistPickerSheet(
             playlists = playlists,
             loading = playlistsLoading,
             song = target,
             startCreating = target == null,
+            alreadyContainsIds = alreadyContainsIds,
             onDismiss = dismiss,
-            onAdd = { picked, finish ->
+            onAdd = { picked, allowDuplicates, finish ->
                 target?.let { song ->
-                    viewModel.addToPlaylists(picked, song) { added, alreadyThere, failed ->
+                    viewModel.addToPlaylists(picked, song, allowDuplicates = allowDuplicates) { added, alreadyThere, failed ->
                         shell.showQueueNotice(
                             when {
                                 added > 1 -> context.resources.getQuantityString(
@@ -594,14 +601,19 @@ internal fun AppPlaylistPickersHost(
     }
 
     shell.albumPlaylistTarget?.let { target ->
+        val alreadyContainsIds = remember(playlists, target.songs, membershipKeys) {
+            viewModel.onlineDuplicatePlaylistIds(playlists, target.songs)
+        }
         PlaylistPickerSheet(
             playlists = playlists,
             loading = playlistsLoading,
             song = target.songs.firstOrNull(),
+            songs = target.songs,
             headerTitle = target.title,
+            alreadyContainsIds = alreadyContainsIds,
             onDismiss = { shell.albumPlaylistTarget = null },
-            onAdd = { picked, finish ->
-                viewModel.addSongsToPlaylists(picked, target.songs) { added, alreadyThere, failed ->
+            onAdd = { picked, allowDuplicates, finish ->
+                viewModel.addSongsToPlaylists(picked, target.songs, allowDuplicates = allowDuplicates) { added, alreadyThere, failed ->
                     shell.showQueueNotice(
                         when {
                             added > 0 -> context.getString(R.string.song_added_to_playlist)
@@ -644,16 +656,33 @@ internal fun AppPlaylistPickersHost(
                 )
             }
         }
+        val alreadyContainsIds = remember(offlinePlaylists, targets) {
+            PlaylistMembershipIndex.offlinePlaylistsContainingAny(
+                playlists = offlinePlaylists,
+                songs = targets,
+                includeLiked = true,
+            )
+        }
+        val confirmDuplicateIds = remember(alreadyContainsIds) {
+            alreadyContainsIds - OfflinePlaylists.LIKED_ID
+        }
         PlaylistPickerSheet(
             playlists = choices,
             loading = false,
             song = targets.firstOrNull(),
+            songs = if (targets.size > 1) targets else emptyList(),
             startCreating = targets.isEmpty(),
             offline = true,
+            alreadyContainsIds = alreadyContainsIds,
+            confirmDuplicateIds = confirmDuplicateIds,
             onDismiss = dismiss,
-            onAdd = { picked, finish ->
+            onAdd = { picked, allowDuplicates, finish ->
                 if (targets.isNotEmpty()) {
-                    val result = OfflinePlaylists.add(picked.mapTo(HashSet()) { it.playlistId }, targets)
+                    val result = OfflinePlaylists.add(
+                        ids = picked.mapTo(HashSet()) { it.playlistId },
+                        songs = targets,
+                        allowDuplicates = allowDuplicates,
+                    )
                     shell.showQueueNotice(
                         when {
                             result.added > 1 -> context.resources.getQuantityString(

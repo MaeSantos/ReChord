@@ -265,4 +265,5 @@
     <string name="tape_deck_tape_color">Bant rengi</string>
     <string name="tape_deck_tape_brown">Klasik kahverengi</string>
     <string name="tape_deck_tape_black">Simsiyah</string>
+    <string name="already_in_playlist">Zaten çalma listesinde</string>
 </resources>
