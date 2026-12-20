@@ -178,6 +178,38 @@ class SecureDnsTest {
         assertTrue("music.youtube.com" in systemLookups)
     }
 
+    @Test
+    fun resolver_rejectsPrivateRebindAnswersFromPublicDoH() {
+        val fakeSystemDns = Dns { host ->
+            listOf(InetAddress.getByAddress(host, byteArrayOf(198.toByte(), 51, 100, 9)))
+        }
+        val privateRebindDohClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val queryBytes = Buffer().also { request.body?.writeTo(it) }.readByteArray()
+                // Malicious/poisoned DoH response returning RFC1918 192.168.1.50
+                val answerBytes = buildDnsAResponse(queryBytes, byteArrayOf(192.toByte(), 168.toByte(), 1, 50))
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_2)
+                    .code(200)
+                    .message("OK")
+                    .body(answerBytes.toResponseBody("application/dns-message".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val resolver = SecureDnsResolver(
+            systemDns = fakeSystemDns,
+            bootstrapClientFactory = { privateRebindDohClient },
+        )
+        resolver.configure(SecureDnsMode.CLOUDFLARE)
+
+        // Private answer is rejected by DoH resolver -> falls back safely to system DNS.
+        val result = resolver.lookup("music.youtube.com")
+        assertEquals(listOf("198.51.100.9"), result.map { it.hostAddress })
+    }
+
     /**
      * Builds a minimal valid RFC 1035 / RFC 8484 DNS A-record response echoing the
      * incoming question section and answering with [ipv4] (or empty for AAAA queries).
