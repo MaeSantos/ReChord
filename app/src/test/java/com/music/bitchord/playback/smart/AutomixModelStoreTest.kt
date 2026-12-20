@@ -34,6 +34,7 @@ class AutomixModelStoreTest {
 
     @After
     fun tearDown() {
+        AutomixModelStore.clearFailureCooldown()
         runCatching { server.shutdown() }
         tempDir.deleteRecursively()
     }
@@ -117,6 +118,25 @@ class AutomixModelStoreTest {
         )
         assertTrue(second)
         assertArrayEquals(payload, File(File(tempDir, "automix"), "vocal_test.onnx").readBytes())
+    }
+
+    @Test
+    fun `failure cooldown throttles rapid offline retries and clears on success or reset`() {
+        AutomixModelStore.clearFailureCooldown()
+        assertFalse(AutomixModelStore.isInFailureCooldown(nowMs = 10_000L))
+
+        AutomixModelStore.recordDownloadOutcome(succeeded = false, nowMs = 10_000L)
+        assertTrue(AutomixModelStore.isInFailureCooldown(nowMs = 10_000L))
+        assertTrue(AutomixModelStore.isInFailureCooldown(nowMs = 10_000L + AutomixModelStore.RETRY_COOLDOWN_MS - 1L))
+        assertFalse(AutomixModelStore.isInFailureCooldown(nowMs = 10_000L + AutomixModelStore.RETRY_COOLDOWN_MS))
+
+        AutomixModelStore.recordDownloadOutcome(succeeded = true, nowMs = 15_000L)
+        assertFalse(AutomixModelStore.isInFailureCooldown(nowMs = 15_001L))
+
+        AutomixModelStore.recordDownloadOutcome(succeeded = false, nowMs = 20_000L)
+        assertTrue(AutomixModelStore.isInFailureCooldown(nowMs = 20_001L))
+        AutomixModelStore.clearFailureCooldown()
+        assertFalse(AutomixModelStore.isInFailureCooldown(nowMs = 20_002L))
     }
 
     @Test

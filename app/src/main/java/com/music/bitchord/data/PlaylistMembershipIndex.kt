@@ -41,6 +41,11 @@ object PlaylistMembershipIndex {
     /** Union of all membership keys (`videoId` or offline `likeKey`) across user playlists. */
     val memberKeys: StateFlow<Set<String>> = _memberKeys.asStateFlow()
 
+    private val _trackedOnlineIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Reactive set of the signed-in user's own tracked online playlist browse IDs. */
+    val trackedOnlineIds: StateFlow<Set<String>> = _trackedOnlineIds.asStateFlow()
+
     /** Starts observing [OfflinePlaylists.playlists] once per process. */
     fun startOfflineObserver() {
         synchronized(lock) {
@@ -83,6 +88,7 @@ object PlaylistMembershipIndex {
             if (listenerKey == null || normalized.isEmpty()) {
                 activeListener = listenerKey
                 trackedOnlineBrowseIds = emptySet()
+                _trackedOnlineIds.value = emptySet()
                 if (onlineByPlaylist.isNotEmpty()) {
                     onlineByPlaylist.clear()
                     publishLocked()
@@ -97,6 +103,7 @@ object PlaylistMembershipIndex {
                 onlineByPlaylist.keys.retainAll(normalized)
             }
             trackedOnlineBrowseIds = normalized
+            _trackedOnlineIds.value = normalized
             publishLocked()
         }
 
@@ -116,17 +123,18 @@ object PlaylistMembershipIndex {
                 if (activeListener != listenerKey) return@launch
                 for ((browseId, ids) in loaded) {
                     if (browseId in trackedOnlineBrowseIds) {
-                        onlineByPlaylist[browseId] = ids
+                        onlineByPlaylist[browseId] = onlineByPlaylist[browseId]?.let { it + ids } ?: ids
                     }
                 }
                 publishLocked()
             }
-            // Gently warm uncached user playlists in the background (non-forced: skips fresh/active).
+            // Gently warm uncached user playlists one at a time in the background
+            // (non-forced: skips fresh/active) so cold sign-in never bursts 30+ parallel requests.
             for (browseId in missing) {
                 if (synchronized(lock) { activeListener != listenerKey || browseId !in trackedOnlineBrowseIds }) {
                     break
                 }
-                PlaylistSnapshotCache.requestSync(appContext, listenerKey, browseId, force = false)
+                PlaylistSnapshotCache.requestSync(appContext, listenerKey, browseId, force = false).join()
             }
         }
         synchronized(lock) {
@@ -169,11 +177,16 @@ object PlaylistMembershipIndex {
     fun onOnlinePlaylistDeleted(browseId: String) {
         synchronized(lock) {
             trackedOnlineBrowseIds = trackedOnlineBrowseIds - browseId
+            _trackedOnlineIds.value = trackedOnlineBrowseIds
             if (onlineByPlaylist.remove(browseId) != null) {
                 publishLocked()
             }
         }
     }
+
+    /** Returns whether [browseId] is one of the signed-in user's own tracked online playlists. */
+    fun isTrackedOnlinePlaylist(browseId: String): Boolean =
+        synchronized(lock) { browseId in trackedOnlineBrowseIds }
 
     /** Clears online membership state (e.g. on sign-out or switching to LOCAL_ONLY mode). */
     fun clearOnline() {
@@ -182,6 +195,7 @@ object PlaylistMembershipIndex {
             onlineSyncJob = null
             activeListener = null
             trackedOnlineBrowseIds = emptySet()
+            _trackedOnlineIds.value = emptySet()
             if (onlineByPlaylist.isNotEmpty()) {
                 onlineByPlaylist.clear()
                 publishLocked()
@@ -269,6 +283,7 @@ object PlaylistMembershipIndex {
             offlineObserverStarted = false
             activeListener = null
             trackedOnlineBrowseIds = emptySet()
+            _trackedOnlineIds.value = emptySet()
             offlineByPlaylist.clear()
             onlineByPlaylist.clear()
             _memberKeys.value = emptySet()
@@ -291,6 +306,7 @@ object PlaylistMembershipIndex {
             trackedOnlineBrowseIds = browseIds.filterTo(HashSet()) {
                 it.isNotBlank() && it != YtMusicRepository.LIKED_MUSIC
             }
+            _trackedOnlineIds.value = trackedOnlineBrowseIds
             onlineByPlaylist.clear()
             for ((browseId, songs) in songsByBrowseId) {
                 if (browseId in trackedOnlineBrowseIds) {

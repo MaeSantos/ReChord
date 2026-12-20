@@ -49,6 +49,7 @@ object AutomixModelStore {
 
     private const val TAG = "ReChordAutomixModels"
     private const val AUTOMIX_SUBDIR = "automix"
+    internal const val RETRY_COOLDOWN_MS = 60_000L
     internal const val DEFAULT_BASE_URL =
         "https://raw.githubusercontent.com/dabestakoh/ReChord/v1.30.0/app/src/main/assets"
 
@@ -74,6 +75,22 @@ object AutomixModelStore {
     @Volatile
     private var activeDownloadJob: Job? = null
 
+    @Volatile
+    private var lastFailureAtMs: Long = 0L
+
+    internal fun isInFailureCooldown(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val failedAt = lastFailureAtMs
+        return failedAt > 0L && (nowMs - failedAt) in 0L until RETRY_COOLDOWN_MS
+    }
+
+    internal fun recordDownloadOutcome(succeeded: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        lastFailureAtMs = if (succeeded) 0L else nowMs
+    }
+
+    internal fun clearFailureCooldown() {
+        lastFailureAtMs = 0L
+    }
+
     fun registerSessionReleaser(releaser: () -> Unit) {
         sessionReleasers += releaser
     }
@@ -95,6 +112,7 @@ object AutomixModelStore {
             combine(AppSettings.smartFadeEnabled, AppSettings.appMode) { enabled, mode ->
                 enabled to mode
             }.collectLatest { (enabled, mode) ->
+                clearFailureCooldown()
                 if (!enabled) {
                     activeDownloadJob?.cancel()
                     reclaimAllModels(appContext.filesDir)
@@ -102,6 +120,8 @@ object AutomixModelStore {
                     migrateLegacyUnpackedModels(appContext.filesDir)
                     if (mode != AppMode.LOCAL_ONLY) {
                         ensureModelsAsync(appContext)
+                    } else {
+                        activeDownloadJob?.cancel()
                     }
                 }
             }
@@ -144,17 +164,21 @@ object AutomixModelStore {
             return
         }
         synchronized(fileLock) {
-            if (activeDownloadJob?.isActive == true) return
+            if (activeDownloadJob?.isActive == true || isInFailureCooldown()) return
             activeDownloadJob = scope.launch {
-                ensureAllModelsInternal(
+                val shouldContinue = {
+                    AppSettings.smartFadeEnabled.value &&
+                        AppSettings.appMode.value != AppMode.LOCAL_ONLY
+                }
+                val ok = ensureAllModelsInternal(
                     filesDir = filesDir,
                     client = Http.client,
                     baseUrl = DEFAULT_BASE_URL,
-                    shouldContinue = {
-                        AppSettings.smartFadeEnabled.value &&
-                            AppSettings.appMode.value != AppMode.LOCAL_ONLY
-                    },
+                    shouldContinue = shouldContinue,
                 )
+                if (ok || (shouldContinue() && isActive)) {
+                    recordDownloadOutcome(ok)
+                }
             }
         }
     }

@@ -124,7 +124,7 @@ object PlaylistMutationCoordinator {
                 if (error.isDefinitivePlaylistRefusal()) {
                     return@fold SingleAddResult(AddOutcome.REFUSED_UNOWNED)
                 }
-                if (error.isAmbiguousNetworkTimeout()) {
+                if (!allowDuplicates && error.isAmbiguousNetworkTimeout()) {
                     val confirmed = withTimeoutOrNull(TIMEOUT_VERIFY_MS) {
                         verifyListing(browseId).getOrNull()
                     }?.firstOrNull { it.videoId == song.videoId }
@@ -169,7 +169,7 @@ object PlaylistMutationCoordinator {
                         refusedAsUnowned = true,
                     )
                 }
-                if (error.isAmbiguousNetworkTimeout()) {
+                if (!allowDuplicates && error.isAmbiguousNetworkTimeout()) {
                     val confirmed = withTimeoutOrNull(TIMEOUT_VERIFY_MS) {
                         verifyListing(browseId).getOrNull()
                     }?.associateBy { it.videoId }.orEmpty()

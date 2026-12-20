@@ -1726,11 +1726,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            _playlists
-                .map { list -> playlistCacheListener() to list.map { it.browseId } }
+            combine(_playlists, AppSettings.appMode) { list, mode ->
+                if (mode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+                    Triple(mode, null as String?, emptyList<String>())
+                } else {
+                    Triple(mode, playlistCacheListener(), list.map { it.browseId })
+                }
+            }
                 .distinctUntilChanged()
-                .collect { (listener, browseIds) ->
-                    PlaylistMembershipIndex.onOnlinePlaylistsChanged(getApplication(), listener, browseIds)
+                .collect { (mode, listener, browseIds) ->
+                    if (mode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) {
+                        PlaylistMembershipIndex.clearOnline()
+                    } else {
+                        PlaylistMembershipIndex.onOnlinePlaylistsChanged(getApplication(), listener, browseIds)
+                    }
                 }
         }
         viewModelScope.launch {

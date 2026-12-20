@@ -611,6 +611,7 @@ internal fun LazyListScope.detailSongsContent(
                             if (numbered || song.thumbnailUrl != null || page.thumbnailUrl == null) song
                             else song.copy(thumbnailUrl = page.thumbnailUrl)
                         }
+                        val trackedOnlineIds by com.music.bitchord.data.PlaylistMembershipIndex.trackedOnlineIds.collectAsStateWithLifecycle()
                         SongRow(
                             song = displaySong,
                             modifier = Modifier.padding(end = gutter),
@@ -631,7 +632,8 @@ internal fun LazyListScope.detailSongsContent(
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
                             showInPlaylistBadge = !(page.type == BrowseType.PLAYLIST && (
-                                page.browseId.startsWith("VL") ||
+                                page.browseId in trackedOnlineIds ||
+                                    page.browseId == com.music.bitchord.data.YtMusicRepository.LIKED_MUSIC ||
                                     com.music.bitchord.data.OfflinePlaylists.isOfflinePlaylist(page.browseId)
                             )),
                         )
