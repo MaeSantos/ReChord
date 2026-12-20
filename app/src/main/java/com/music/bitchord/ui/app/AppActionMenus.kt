@@ -311,7 +311,11 @@ internal fun AppSongMenuBody(
         onNowPlayingLayout = if (fromPlayer) {
             { modals.songActions = null; shell.showPlayerLayouts = true }
         } else null,
-        onVideoMode = if (fromPlayer && !shell.fullVideoMode) {
+        onVideoMode = if (fromPlayer &&
+            !shell.fullVideoMode &&
+            MusicVideoEngine.companionVideoId.value == null &&
+            !(song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId))
+        ) {
             {
                 modals.songActions = null
                 shell.fullVideoSearching = true

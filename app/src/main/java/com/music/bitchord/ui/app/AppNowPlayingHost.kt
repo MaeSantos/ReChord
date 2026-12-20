@@ -775,19 +775,11 @@ internal fun PlayerWindowEffects(
     fullVideoMode: MutableState<Boolean>,
     playerOrientationOverride: MutableIntState,
 ) {
-    var previousLayout by remember { mutableStateOf(nowPlayingLayout) }
     LaunchedEffect(showNowPlaying, nowPlayingLayout, playerOrientationOverride.intValue) {
         if (!showNowPlaying) {
             showPlayerLayouts.value = false
             fullVideoMode.value = false
             playerOrientationOverride.intValue = 0
-        }
-        if (nowPlayingLayout != previousLayout) {
-            previousLayout = nowPlayingLayout
-            if (nowPlayingLayout != NowPlayingLayout.DEFAULT) {
-                fullVideoMode.value = false
-                MusicVideoEngine.clearCompanion()
-            }
         }
         val active = showNowPlaying && nowPlayingLayout != NowPlayingLayout.DEFAULT
         hostActivity?.requestedOrientation = when {

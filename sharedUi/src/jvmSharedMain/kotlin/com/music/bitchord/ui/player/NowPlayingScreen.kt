@@ -4856,7 +4856,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                         .graphicsLayer {
                                             alpha = (1f - p() * 2f).coerceIn(0f, 1f)
                                             translationX = swipeSettle.value * (1f - p())
-                                        },
+                                        }
+                                        .then(if (!lyricsOpen && !queueOpen) layoutHold else Modifier),
                                 ) {
                                     InlineVideoSurfaceContent(
                                         pictureId = pictureId,

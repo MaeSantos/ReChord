@@ -850,7 +850,7 @@ private class PosterLineCells(
             var cx = when (side) {
                 PosterLineSide.LEFT -> 0f
                 PosterLineSide.CENTER -> (maxWidth - rowWidth) / 2f
-                PosterLineSide.RIGHT -> maxWidth - rowWidth
+                PosterLineSide.RIGHT -> (maxWidth * 0.98f - rowWidth).coerceAtLeast(0f)
             }
             for (p in i until j) {
                 val k = visual[p]

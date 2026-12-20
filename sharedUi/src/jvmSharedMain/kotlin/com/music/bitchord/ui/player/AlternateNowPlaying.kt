@@ -1043,10 +1043,15 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .fillMaxWidth()
                                                                     .weight(1f)
                                                                     .clipToBounds()
+                                                                    .padding(
+                                                                        start = if (videoActive) {
+                                                                            0.dp
+                                                                        } else {
+                                                                            (posterSidewaysSeekExpand.coerceAtLeast(0f) * if (narrowLandscape) 6f else 10f).dp
+                                                                        },
+                                                                    )
                                                                     .graphicsLayer {
                                                                         alpha = textOpacity() * TapeDeckReloadBackdrop.lineAlpha(song.swipeIdentity, liveTapeDeck)
-                                                                        val maxShift = if (narrowLandscape) 6.dp else 10.dp
-                                                                        translationX = posterSidewaysSeekExpand * maxShift.toPx()
                                                                     },
                                                                 contentAlignment = Alignment.CenterStart,
                                                             ) {
