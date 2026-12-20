@@ -308,6 +308,8 @@ internal class SettingsPrefs(
     val listenBrainzEnabled: Boolean,
     val listenBrainzToken: String,
     val replayGenres: Boolean,
+    val secureDnsMode: com.music.bitchord.data.SecureDnsMode,
+    val secureDnsCustomUrl: String,
     val partyState: androidx.compose.runtime.State<ListenTogether.State>,
 ) {
     val bitPerfectStatus by bitPerfectStatusState
@@ -412,6 +414,8 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
+    val secureDnsMode by AppSettings.secureDnsMode.collectAsStateWithLifecycle()
+    val secureDnsCustomUrl by AppSettings.secureDnsCustomUrl.collectAsStateWithLifecycle()
     val partyState = ListenTogether.state.collectAsStateWithLifecycle()
     return SettingsPrefs(
         wifiQuality = wifiQuality,
@@ -506,6 +510,8 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         listenBrainzEnabled = listenBrainzEnabled,
         listenBrainzToken = listenBrainzToken,
         replayGenres = replayGenres,
+        secureDnsMode = secureDnsMode,
+        secureDnsCustomUrl = secureDnsCustomUrl,
         partyState = partyState,
     )
 }
@@ -1346,6 +1352,30 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     VINYL_APPEARANCE(R.string.vinyl_appearance),
     TAPE_DECK_APPEARANCE(R.string.tape_deck_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
+    SECURE_DNS(R.string.secure_dns),
+}
+
+@Composable
+internal fun com.music.bitchord.data.SecureDnsMode.localizedLabel(): String = stringResource(
+    when (this) {
+        com.music.bitchord.data.SecureDnsMode.OFF -> R.string.secure_dns_off_label
+        com.music.bitchord.data.SecureDnsMode.CLOUDFLARE -> R.string.secure_dns_cloudflare
+        com.music.bitchord.data.SecureDnsMode.GOOGLE -> R.string.secure_dns_google
+        com.music.bitchord.data.SecureDnsMode.QUAD9 -> R.string.secure_dns_quad9
+        com.music.bitchord.data.SecureDnsMode.ADGUARD -> R.string.secure_dns_adguard
+        com.music.bitchord.data.SecureDnsMode.CUSTOM -> R.string.secure_dns_custom
+    },
+)
+
+@Composable
+internal fun secureDnsSummary(
+    mode: com.music.bitchord.data.SecureDnsMode,
+    customUrl: String,
+): String = when (mode) {
+    com.music.bitchord.data.SecureDnsMode.OFF -> stringResource(R.string.secure_dns_off_label)
+    com.music.bitchord.data.SecureDnsMode.CUSTOM -> customUrl.removePrefix("https://")
+        .ifBlank { stringResource(R.string.secure_dns_custom) }
+    else -> mode.localizedLabel()
 }
 
 

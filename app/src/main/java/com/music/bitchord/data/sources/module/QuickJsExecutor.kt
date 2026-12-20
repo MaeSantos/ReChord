@@ -1,6 +1,7 @@
 package com.music.bitchord.data.sources.module
 
 import android.util.Log
+import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.sources.readBounded
 import com.dokar.quickjs.QuickJs
@@ -131,12 +132,12 @@ internal object QuickJsExecutor {
 
     /** Remote modules: every resolved address is checked; private ones are refused. */
     private val remoteModuleClient by lazy {
-        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = false)).build()
+        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = false, system = SecureDns)).build()
     }
 
     /** Modules served from a private literal or localhost keep LAN access; link-local is still refused. */
     private val localModuleClient by lazy {
-        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = true)).build()
+        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = true, system = SecureDns)).build()
     }
 
     private fun clientFor(fetchBase: String): OkHttpClient =

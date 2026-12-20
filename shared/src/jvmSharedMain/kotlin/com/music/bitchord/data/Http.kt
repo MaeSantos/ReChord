@@ -134,6 +134,7 @@ object Http {
     }
 
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(SecureDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -141,6 +142,13 @@ object Http {
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
+
+    /** Evicts idle pooled sockets asynchronously so DNS changes take effect without blocking the caller. */
+    fun evictConnections() {
+        baseClient.dispatcher.executorService.execute {
+            runCatching { baseClient.connectionPool.evictAll() }
+        }
+    }
 
     /**
      * Shared transport without ambient WebDAV credentials.

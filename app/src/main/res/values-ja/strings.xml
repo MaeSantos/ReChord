@@ -1967,4 +1967,17 @@
     <string name="duplicate_song_in_playlist_message">この曲はすでに「%1$s」に含まれています。重複して追加しますか？</string>
     <string name="duplicate_songs_in_playlist_message">選択した曲の1曲以上がすでに「%1$s」に含まれています。重複して追加しますか？</string>
     <string name="add_anyway">そのまま追加</string>
+    <string name="secure_dns">セキュア DNS</string>
+    <string name="secure_dns_off_label">オフ（システム既定）</string>
+    <string name="secure_dns_off_detail">デバイスまたはネットワークの既定の DNS を使用</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">カスタム</string>
+    <string name="secure_dns_custom_detail">カスタム DNS-over-HTTPS URL を入力</string>
+    <string name="secure_dns_custom_url_label">DNS-over-HTTPS URL</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">認証情報を含まない有効な https:// URL を入力してください</string>
+    <string name="secure_dns_footer">システム設定を変更せずに ReChord 内の DNS 解決を HTTPS で暗号化します。ローカルおよび LAN アドレスはシステム DNS を使用します。</string>
 </resources>

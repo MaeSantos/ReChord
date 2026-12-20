@@ -1961,4 +1961,17 @@
     <string name="duplicate_song_in_playlist_message">這首歌曲已在「%1$s」中。要重複加入嗎？</string>
     <string name="duplicate_songs_in_playlist_message">一首或多首選取的歌曲已在「%1$s」中。要重複加入嗎？</string>
     <string name="add_anyway">仍然加入</string>
+    <string name="secure_dns">安全 DNS</string>
+    <string name="secure_dns_off_label">關閉（系統預設）</string>
+    <string name="secure_dns_off_detail">使用裝置或網路的預設 DNS</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">自訂</string>
+    <string name="secure_dns_custom_detail">輸入自訂 DNS-over-HTTPS URL</string>
+    <string name="secure_dns_custom_url_label">DNS-over-HTTPS URL</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">請輸入不含憑證的有效 https:// URL</string>
+    <string name="secure_dns_footer">在 ReChord 內透過 HTTPS 加密 DNS 查詢，無需更改系統設定。本機與區域網路位址會繼續使用系統 DNS。</string>
 </resources>

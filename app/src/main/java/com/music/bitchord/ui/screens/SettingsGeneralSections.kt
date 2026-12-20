@@ -1308,6 +1308,7 @@ internal fun SettingsMiscSection(
     prefs: SettingsPrefs,
     search: SettingsSearch,
     localOnly: Boolean,
+    onOpenChoice: (SettingsChoiceKind) -> Unit,
 ) {
     with(prefs) {
         SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
@@ -1436,6 +1437,30 @@ internal fun SettingsMiscSection(
                             )
                         },
                         onClick = { AppSettings.setShowBestPart(!bestPart) },
+                    )
+                }
+            }
+            if (!localOnly) {
+                val secureDnsTitle = stringResource(R.string.secure_dns)
+                row(
+                    secureDnsTitle,
+                    "dns",
+                    "doh",
+                    "dns over https",
+                    "secure dns",
+                    "cloudflare",
+                    "google",
+                    "quad9",
+                    "adguard",
+                    "privacy",
+                    "https",
+                ) {
+                    SettingsRow(
+                        icon = SfIcons.Dns,
+                        title = secureDnsTitle,
+                        subtitle = secureDnsSummary(secureDnsMode, secureDnsCustomUrl),
+                        trailing = { Chevron() },
+                        onClick = { onOpenChoice(SettingsChoiceKind.SECURE_DNS) },
                     )
                 }
             }

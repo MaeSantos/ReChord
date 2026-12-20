@@ -2000,4 +2000,17 @@
     <string name="duplicate_song_in_playlist_message">Ce titre figure déjà dans %1$s. Voulez-vous l\'ajouter à nouveau en doublon ?</string>
     <string name="duplicate_songs_in_playlist_message">Un ou plusieurs titres sélectionnés figurent déjà dans %1$s. Voulez-vous les ajouter à nouveau en doublon ?</string>
     <string name="add_anyway">Ajouter quand même</string>
+    <string name="secure_dns">DNS sécurisé</string>
+    <string name="secure_dns_off_label">Désactivé (par défaut)</string>
+    <string name="secure_dns_off_detail">Utiliser le DNS par défaut de l\'appareil ou du réseau</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">Personnalisé</string>
+    <string name="secure_dns_custom_detail">Saisir une URL DNS-over-HTTPS personnalisée</string>
+    <string name="secure_dns_custom_url_label">URL DNS-over-HTTPS</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">Saisissez une URL https:// valide sans identifiants</string>
+    <string name="secure_dns_footer">Chiffre les requêtes DNS via HTTPS dans ReChord sans modifier les paramètres système. Les adresses locales et LAN restent sur le DNS système.</string>
 </resources>

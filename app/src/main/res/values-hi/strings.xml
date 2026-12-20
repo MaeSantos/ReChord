@@ -1999,4 +1999,17 @@
     <string name="duplicate_song_in_playlist_message">यह गाना %1$s में पहले से है। क्या आप इसे डुप्लीकेट के रूप में फिर से जोड़ना चाहते हैं?</string>
     <string name="duplicate_songs_in_playlist_message">चुने गए एक या अधिक गाने %1$s में पहले से हैं। क्या आप उन्हें डुप्लीकेट के रूप में फिर से जोड़ना चाहते हैं?</string>
     <string name="add_anyway">फिर भी जोड़ें</string>
+    <string name="secure_dns">सुरक्षित DNS</string>
+    <string name="secure_dns_off_label">बंद (सिस्टम डिफ़ॉल्ट)</string>
+    <string name="secure_dns_off_detail">डिवाइस या नेटवर्क का डिफ़ॉल्ट DNS उपयोग करें</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">कस्टम</string>
+    <string name="secure_dns_custom_detail">कस्टम DNS-over-HTTPS URL दर्ज करें</string>
+    <string name="secure_dns_custom_url_label">DNS-over-HTTPS URL</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">बिना क्रेडेंशियल वाला मान्य https:// URL दर्ज करें</string>
+    <string name="secure_dns_footer">सिस्टम सेटिंग्स बदले बिना ReChord में DNS अनुरोधों को HTTPS पर एन्क्रिप्ट करता है। लोकल और LAN पते सिस्टम DNS पर रहते हैं।</string>
 </resources>

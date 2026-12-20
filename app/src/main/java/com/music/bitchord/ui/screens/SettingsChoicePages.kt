@@ -110,6 +110,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.SecureDnsMode
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import com.music.bitchord.ui.components.IosSwitch
@@ -662,8 +670,111 @@ fun SettingsChoicePage(
                     onChosen()
                 }
             }
+
+            SettingsChoiceKind.SECURE_DNS -> {
+                SecureDnsChoiceSection(onChosen = onChosen)
+            }
         }
         if (!fixedPage) Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun SecureDnsChoiceSection(onChosen: () -> Unit) {
+    val savedMode by AppSettings.secureDnsMode.collectAsStateWithLifecycle()
+    val savedCustomUrl by AppSettings.secureDnsCustomUrl.collectAsStateWithLifecycle()
+    var customExpanded by rememberSaveable { mutableStateOf(savedMode == SecureDnsMode.CUSTOM) }
+    var draftUrl by rememberSaveable(savedCustomUrl) { mutableStateOf(savedCustomUrl) }
+    var showError by rememberSaveable { mutableStateOf(false) }
+
+    val saveCustom: () -> Unit = {
+        val normalized = SecureDns.normalizeCustomUrl(draftUrl)
+        if (normalized != null) {
+            showError = false
+            AppSettings.setSecureDns(SecureDnsMode.CUSTOM, normalized)
+            onChosen()
+        } else {
+            showError = true
+        }
+    }
+
+    ChoiceGroup(
+        options = SecureDnsMode.entries,
+        selected = if (customExpanded) SecureDnsMode.CUSTOM else savedMode,
+        label = { it.localizedLabel() },
+        detail = { mode ->
+            when (mode) {
+                SecureDnsMode.OFF -> stringResource(R.string.secure_dns_off_detail)
+                SecureDnsMode.CUSTOM -> savedCustomUrl.ifBlank { stringResource(R.string.secure_dns_custom_detail) }
+                else -> mode.endpointUrl.orEmpty().removePrefix("https://")
+            }
+        },
+        footer = if (customExpanded) null else stringResource(R.string.secure_dns_footer),
+    ) { picked ->
+        if (picked == SecureDnsMode.CUSTOM) {
+            customExpanded = true
+            showError = false
+        } else {
+            customExpanded = false
+            showError = false
+            AppSettings.setSecureDnsMode(picked)
+            onChosen()
+        }
+    }
+
+    if (customExpanded) {
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ROW_INSET),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = draftUrl,
+                    onValueChange = {
+                        draftUrl = it
+                        if (showError) showError = false
+                    },
+                    label = { Text(stringResource(R.string.secure_dns_custom_url_label)) },
+                    placeholder = { Text(stringResource(R.string.secure_dns_custom_url_placeholder)) },
+                    singleLine = true,
+                    isError = showError,
+                    supportingText = if (showError) {
+                        { Text(stringResource(R.string.secure_dns_custom_url_invalid)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { saveCustom() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(onClick = saveCustom) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.secure_dns_footer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = ROW_INSET + 4.dp, vertical = 12.dp),
+        )
     }
 }
 
