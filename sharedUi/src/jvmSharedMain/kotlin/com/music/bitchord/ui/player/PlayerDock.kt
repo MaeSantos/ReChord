@@ -1,11 +1,15 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -14,6 +18,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The mini player the expanded player docks into, for a host that has one.
@@ -155,3 +161,37 @@ class PlayerDock {
 
 /** The [PlayerDock] around the player, if its host has a mini player to dock into. */
 val LocalPlayerDock = staticCompositionLocalOf<PlayerDock?> { null }
+
+internal const val OPEN_SETTLE_TIMEOUT_MS = 1_200L
+
+internal fun isPlayerOpenSettled(
+    hasDock: Boolean,
+    openFraction: Float,
+    alreadySettled: Boolean,
+): Boolean = !hasDock || alreadySettled || openFraction >= 1f
+
+/**
+ * Latches `true` once the player sheet finishes its opening slide (or immediately
+ * when there is no dock — landscape, tablet, preview, or reduced motion).
+ *
+ * Deferring non-essential frame-0 work (status-bar hiding, neighbor artwork decodes,
+ * off-thread vinyl pre-baking, and 60fps visualizers) until this turns `true` keeps
+ * the opening spring free of mount-frame contention. Once latched, it stays `true`
+ * for the lifetime of the sheet so starting a close never thrashes deferred effects.
+ */
+@Composable
+internal fun rememberPlayerOpenSettled(dock: PlayerDock?): Boolean {
+    if (dock == null) return true
+    var settled by remember(dock) {
+        mutableStateOf(isPlayerOpenSettled(hasDock = true, openFraction = dock.openFraction(), alreadySettled = false))
+    }
+    if (!settled) {
+        LaunchedEffect(dock) {
+            withTimeoutOrNull(OPEN_SETTLE_TIMEOUT_MS) {
+                snapshotFlow { dock.openFraction() >= 1f }.first { it }
+            }
+            settled = true
+        }
+    }
+    return settled
+}

@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">Kolor taśmy</string>
     <string name="tape_deck_tape_brown">Klasyczny brąz</string>
     <string name="tape_deck_tape_black">Głęboka czerń</string>
+    <string name="already_in_playlist">Już na playliście</string>
 </resources>

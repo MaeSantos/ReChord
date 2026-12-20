@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
@@ -409,10 +410,11 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
         // Tape Deck's reels stay in view beside the landscape queue and lyrics, so they reload there too.
         (pane == PlayerPane.Main || (landscape && layout == NowPlayingLayout.TAPE_DECK)) && !reduceAnimation, record = vinyl,
     )
+    val openSettled = rememberPlayerOpenSettled(dock)
     val prevArt = rememberRemoteArtworkUrl(previousSong)
     val nextArt = rememberRemoteArtworkUrl(nextSong)
-    val prevAnalysis = rememberArtworkPlayerAnalysis(prevArt, artPx)
-    val nextAnalysis = rememberArtworkPlayerAnalysis(nextArt, artPx)
+    val prevAnalysis = rememberArtworkPlayerAnalysis(prevArt.takeIf { openSettled }, artPx)
+    val nextAnalysis = rememberArtworkPlayerAnalysis(nextArt.takeIf { openSettled }, artPx)
     val prevColor = prevAnalysis.accent ?: Color.Unspecified
     val nextColor = nextAnalysis.accent ?: Color.Unspecified
     fun coverModel(rawUrl: String?, fallback: Any? = null): Any? {
@@ -472,7 +474,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val lessBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val foreground = com.music.bitchord.ui.rememberIsForeground()
     val posterVisualizerEnabled by PlayerSettings.posterVisualizer.collectAsStateWithLifecycle()
-    val visualizerActive = foreground && !vinyl && !preview && posterVisualizerEnabled && pane == PlayerPane.Main && video == null
+    val visualizerActive = foreground && openSettled && !vinyl && !preview && posterVisualizerEnabled && pane == PlayerPane.Main && video == null
     val visualizerLevels = remember { FloatArray(24) }
     val visualizerRaw = remember { FloatArray(24) }
     val visualizerTick = remember { mutableLongStateOf(0L) }
@@ -522,8 +524,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val swipingNow by remember(swipe, song) {
         androidx.compose.runtime.derivedStateOf { abs(swipe.artworkOffset(song)) > 0.001f }
     }
-    LaunchedEffect(vinyl, vinylStyle, previousSong?.swipeIdentity, nextSong?.swipeIdentity, prevColor, nextColor, prevArt, nextArt) {
-        if (!vinyl || layout == NowPlayingLayout.TAPE_DECK) return@LaunchedEffect
+    LaunchedEffect(vinyl, openSettled, vinylStyle, previousSong?.swipeIdentity, nextSong?.swipeIdentity, prevColor, nextColor, prevArt, nextArt) {
+        if (!vinyl || !openSettled || layout == NowPlayingLayout.TAPE_DECK) return@LaunchedEffect
+        kotlinx.coroutines.delay(150L)
         val prev = previousSong
         val next = nextSong
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -548,35 +551,46 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val tracks = remember(song, previousSong, nextSong) {
         listOfNotNull(previousSong?.let { -1 to it }, 0 to song, nextSong?.let { 1 to it })
     }
-    var dockRoot by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val dockAnchor = remember { AlternateDockAnchor() }
+    if (dockAnchor.artworkPane != pane) {
+        dockAnchor.artworkPane = pane
+        dockAnchor.artworkSource = null
+    }
     var posterCurveHeight by remember { mutableStateOf<Dp?>(null) }
     var posterSeekFooter by remember { mutableStateOf(POSTER_SEEK_FOOTER) }
     var posterLeftBleed by remember { mutableStateOf(0) }
-    var dockRestOrigin by remember { mutableStateOf<Offset?>(null) }
-    var artworkSource by remember(pane) { mutableStateOf<LayoutCoordinates?>(null) }
     var artworkAngle by remember(pane) { mutableStateOf<(() -> Float)?>(null) }
     val reportArtwork: (LayoutCoordinates) -> Unit = {
         if (dock != null && it.isAttached && it.size.width > 0 && it.size.height > 0) {
-            artworkSource = it
+            dockAnchor.artworkSource = it
+            dockAnchor.markReadyIfComplete()
         }
     }
-    if (dock != null && dockRestOrigin != null && artworkSource?.isAttached == true) {
+    if (dock != null && dockAnchor.ready) {
         SideEffect { if (!dock.attached) dock.attached = true }
     }
     // Share only the final sub-pixel frames with the actual cover once the flying cover is locked.
     fun liveCoverAlpha(): Float {
-        if (dock == null || !dock.hasMiniArt() || artworkSource?.isAttached != true) return 1f
+        if (dock == null || !dock.hasMiniArt() || dockAnchor.artworkSource?.isAttached != true) return 1f
         if (pane == PlayerPane.Main && fillsReels(layout)) return if (dock.openFraction() > REEL_COVER_LANDS) 1f else 0f
         val f = dock.openFraction()
         if (f >= 0.995f) return 1f
         return ((f - 0.96f) / 0.035f).coerceIn(0f, 1f)
     }
     Box(modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+        dockAnchor.root = coordinates
+        // Measure once per container size (matching NowPlayingScreen's DockFrame):
+        // onGloballyPositioned fires on every frame of the sheet slide, and writing
+        // MutableState here caused per-frame backwards-write recompositions.
+        if (dockAnchor.restOrigin != null && dockAnchor.anchorSize == coordinates.size) {
+            return@onGloballyPositioned
+        }
         val offset = dock?.offset()?.toInt()?.toFloat() ?: return@onGloballyPositioned
         val origin = coordinates.localToScreen(Offset.Zero)
         if (origin.isSpecified) {
-            dockRoot = coordinates
-            dockRestOrigin = origin - Offset(0f, offset)
+            dockAnchor.anchorSize = coordinates.size
+            dockAnchor.restOrigin = origin - Offset(0f, offset)
+            dockAnchor.markReadyIfComplete()
         }
     }) {
         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -1539,16 +1553,16 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             }
         }
     }
-        if (dock != null && dock.hasMiniArt() && artworkSource != null && dockRoot != null && dockRestOrigin != null) {
+        if (dock != null && dock.hasMiniArt() && dockAnchor.ready) {
             val circular = vinyl && pane == PlayerPane.Main
             val curved = !vinyl && pane == PlayerPane.Main
             val roll = remember(pane) { DockCoverRotation() }
             LayoutArtwork(currentCoverModel, Modifier
                 .clearAndSetSemantics {}
                 .layout { measurable, constraints ->
-                    val root = dockRoot
-                    val source = artworkSource
-                    val atRest = dockRestOrigin
+                    val root = dockAnchor.root
+                    val source = dockAnchor.artworkSource
+                    val atRest = dockAnchor.restOrigin
                     val offset = dock.offset()?.toInt()?.toFloat()
                     val fraction = dock.openFraction()
                     val frame = if (root != null && source != null && root.isAttached && source.isAttached &&
@@ -1598,17 +1612,39 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     clip = true
                     alpha = 1f - liveCoverAlpha()
                 }.then(if (!curved) Modifier else Modifier.drawWithCache {
-                    val curveFraction = (dock.openFraction() / 0.85f).coerceIn(0f, 1f)
-                    val mask = Path().apply {
+                    val mask = Path()
+                    val sidewaysMaxPx = 42.dp.toPx()
+                    val footerMaxPx = posterSeekFooter.toPx()
+                    val curveHeightPx = posterCurveHeight?.toPx()
+                    val bleedPx = posterLeftBleed.toFloat()
+                    onDrawWithContent {
+                        val curveFraction = (dock.openFraction() / 0.85f).coerceIn(0f, 1f)
+                        mask.rewind()
                         if (landscape) {
-                            addPosterSidewaysMask(size, 42.dp.toPx() * curveFraction, posterLeftBleed.toFloat() * curveFraction)
+                            mask.addPosterSidewaysMask(size, sidewaysMaxPx * curveFraction, bleedPx * curveFraction)
                         } else {
-                            addPosterMask(size, posterSeekFooter.toPx() * curveFraction, curveFraction, posterCurveHeight?.toPx())
+                            mask.addPosterMask(size, footerMaxPx * curveFraction, curveFraction, curveHeightPx)
                         }
+                        clipPath(mask) { this@onDrawWithContent.drawContent() }
                     }
-                    onDrawWithContent { clipPath(mask) { this@onDrawWithContent.drawContent() } }
                 }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId)
         }
+}
+
+private class AlternateDockAnchor {
+    var root: LayoutCoordinates? = null
+    var restOrigin: Offset? = null
+    var anchorSize: IntSize = IntSize.Zero
+    var artworkSource: LayoutCoordinates? = null
+    var artworkPane: PlayerPane? = null
+    var ready by mutableStateOf(false)
+        private set
+
+    fun markReadyIfComplete() {
+        if (!ready && root != null && restOrigin != null && artworkSource?.isAttached == true) {
+            ready = true
+        }
+    }
 }
 
 // Keep the turn continuous if the record crosses zero degrees while docking.

@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">テープの色</string>
     <string name="tape_deck_tape_brown">クラシックブラウン</string>
     <string name="tape_deck_tape_black">ジェットブラック</string>
+    <string name="already_in_playlist">すでにプレイリストにあります</string>
 </resources>

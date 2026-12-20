@@ -1709,13 +1709,19 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     val artTopLuminance = artworkAnalysis.topBandLuminance
     val artworkStatusScrimAlpha = topBandScrimAlpha(artTopLuminance)
 
+    // Docking into the mini player — see [PlayerDock]. Hoisted here so frame-0
+    // window/prewarm effects can wait for the opening slide to settle.
+    val dock = LocalPlayerDock.current.takeUnless { layoutPreview }
+    val openSettled = rememberPlayerOpenSettled(dock)
+
     // Media-player convention: the player always owns light status icons. The
     // top treatment below, rather than a window-flag flip per cover, provides
     // their contrast and stays visually stable through artwork transitions.
     if (!layoutPreview) StatusBarIcons(dark = false)
     // Composed only while the player is, so closing it brings the bar back.
-    // The layout below reads [stableStatusBarInsets] and keeps its place.
-    if (!layoutPreview) HideStatusBar(hideStatusBar)
+    // Wait until the opening slide settles so hiding the status bar never triggers
+    // a WindowManager relayout mid-animation.
+    if (!layoutPreview) HideStatusBar(hideStatusBar && openSettled)
 
     val media = rememberNowPlayingMediaState(args, prefs, modals, remoteArt)
     with(media) {
@@ -2348,8 +2354,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     val prewarmNextRawUrl = rememberRemoteArtworkUrl(defaultCoverSwipe.nextSong)
     val prewarmPrevRawUrl = rememberRemoteArtworkUrl(defaultCoverSwipe.previousSong)
     val prewarmContext = coil3.compose.LocalPlatformContext.current
-    LaunchedEffect(prewarmContext, prewarmNextRawUrl, prewarmPrevRawUrl, artPx, layoutPreview, videoPresentation, layout) {
-        if (layoutPreview || videoPresentation) return@LaunchedEffect
+    LaunchedEffect(prewarmContext, prewarmNextRawUrl, prewarmPrevRawUrl, artPx, layoutPreview, videoPresentation, layout, openSettled) {
+        if (layoutPreview || videoPresentation || !openSettled) return@LaunchedEffect
         // Let the current track's transition animation finish before using CPU for neighbor prewarm.
         delay(350L)
         val needFullBlur = layout == NowPlayingLayout.DEFAULT
@@ -2708,11 +2714,6 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         }
     }
 
-    // Docking into the mini player — see [PlayerDock]. Both shapes of the
-    // player take part: the portrait sleeve morphs into the cover (see the
-    // sleeve), the landscape one is carried and scaled onto it (see
-    // [landscapeDockPose]).
-    val dock = LocalPlayerDock.current.takeUnless { layoutPreview }
     if (dock != null) {
         // Attached on first placement below rather than here: until then the
         // sheet's window may not have drawn anything, and the mini player's

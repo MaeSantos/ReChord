@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">Bandfarbe</string>
     <string name="tape_deck_tape_brown">Klassisch braun</string>
     <string name="tape_deck_tape_black">Tiefschwarz</string>
+    <string name="already_in_playlist">Bereits in der Playlist</string>
 </resources>

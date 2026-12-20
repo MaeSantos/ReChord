@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">Warna pita</string>
     <string name="tape_deck_tape_brown">Cokelat klasik</string>
     <string name="tape_deck_tape_black">Hitam pekat</string>
+    <string name="already_in_playlist">Sudah ada di playlist</string>
 </resources>

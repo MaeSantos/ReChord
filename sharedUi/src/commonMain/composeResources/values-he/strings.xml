@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">צבע הסרט</string>
     <string name="tape_deck_tape_brown">חום קלאסי</string>
     <string name="tape_deck_tape_black">שחור עמוק</string>
+    <string name="already_in_playlist">כבר בפלייליסט</string>
 </resources>

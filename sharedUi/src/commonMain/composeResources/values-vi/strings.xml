@@ -267,4 +267,5 @@
     <string name="tape_deck_tape_color">Màu băng từ</string>
     <string name="tape_deck_tape_brown">Nâu cổ điển</string>
     <string name="tape_deck_tape_black">Đen tuyền</string>
+    <string name="already_in_playlist">Đã có trong danh sách phát</string>
 </resources>

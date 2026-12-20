@@ -2047,4 +2047,8 @@
     <string name="tape_deck_whole_reels_subtitle">В альбомной ориентации показывать обе катушки целиком, а не обрезанными краями экрана</string>
     <string name="tape_deck_reels_level">Выровнять катушки в ряд</string>
     <string name="tape_deck_reels_level_subtitle">Располагать целые катушки на одной высоте, а не со смещением</string>
+    <string name="duplicate_in_playlist_title">Уже в плейлисте</string>
+    <string name="duplicate_song_in_playlist_message">Этот трек уже есть в %1$s. Добавить его снова как дубликат?</string>
+    <string name="duplicate_songs_in_playlist_message">Один или несколько выбранных треков уже есть в %1$s. Добавить их снова как дубликаты?</string>
+    <string name="add_anyway">Всё равно добавить</string>
 </resources>

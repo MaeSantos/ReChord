@@ -26,6 +26,9 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.io.File
 import java.nio.FloatBuffer
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -72,37 +75,49 @@ class BeatTracker(
 
     @Volatile private var session: OrtSession? = null
     @Volatile private var sessionThreads = 0
-    private val lock = Any()
+    private val rwLock = ReentrantReadWriteLock()
 
-    /** Parsing the graph is far too expensive to repeat per track, so one session is kept. */
-    private fun session(): OrtSession? {
+    /**
+     * Parsing the graph is far too expensive to repeat per track, so one session
+     * is kept. Callers must hold [rwLock]'s read lock across inference; when the
+     * session needs opening or rebuilding, the read lock is released around the
+     * write-locked swap and re-acquired before returning.
+     */
+    private fun acquireSessionLocked(): OrtSession? {
         val threads = inferenceThreads()
         session?.takeIf { sessionThreads == threads }?.let { return it }
-        synchronized(lock) {
-            session?.takeIf { sessionThreads == threads }?.let { return it }
-            runCatching { session?.close() }
-            session = null
-            return runCatching {
-                val file = File(modelPath())
-                val options = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(threads)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                    // ORT's arena allocator keeps every block it has ever needed, which for this
-                    // graph is tens of megabytes of native heap retained for the life of the
-                    // session, far past the model's own size, on a process that also has to
-                    // survive in the background. Analysis runs a handful of times per track, so
-                    // allocating per run is the right trade.
-                    setCPUArenaAllocator(false)
-                    setMemoryPatternOptimization(false)
-                }
-                OrtEnvironment.getEnvironment().createSession(file.absolutePath, options)
-                    .also {
+        rwLock.readLock().unlock()
+        try {
+            rwLock.write {
+                session?.takeIf { sessionThreads == threads }?.let { return@write }
+                runCatching { session?.close() }
+                session = null
+                runCatching {
+                    val path = modelPath()
+                    if (path.isBlank()) return@runCatching
+                    val file = File(path)
+                    if (!file.isFile || file.length() == 0L) return@runCatching
+                    OrtSession.SessionOptions().use { options ->
+                        options.setIntraOpNumThreads(threads)
+                        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                        // ORT's arena allocator keeps every block it has ever needed, which for this
+                        // graph is tens of megabytes of native heap retained for the life of the
+                        // session, far past the model's own size, on a process that also has to
+                        // survive in the background. Analysis runs a handful of times per track, so
+                        // allocating per run is the right trade.
+                        options.setCPUArenaAllocator(false)
+                        options.setMemoryPatternOptimization(false)
+                        OrtEnvironment.getEnvironment().createSession(file.absolutePath, options)
+                    }.also {
                         session = it
                         sessionThreads = threads
                     }
-            }.onFailure { AnalysisLog.warn("Beat model unavailable; falling back to no grid", it) }
-                .getOrNull()
+                }.onFailure { AnalysisLog.warn("Beat model unavailable; falling back to no grid", it) }
+            }
+        } finally {
+            rwLock.readLock().lock()
         }
+        return session
     }
 
     /**
@@ -115,12 +130,15 @@ class BeatTracker(
         val melStarted = System.currentTimeMillis()
         val spectrogram = MelSpectrogram.compute(pcm) ?: return null
         val melMs = System.currentTimeMillis() - melStarted
-        val active = session() ?: return null
 
         val beatLogits = FloatArray(spectrogram.frames)
         val downbeatLogits = FloatArray(spectrogram.frames)
         val inferStarted = System.currentTimeMillis()
-        if (!infer(active, spectrogram, beatLogits, downbeatLogits)) return null
+        val ok = rwLock.read {
+            val active = acquireSessionLocked() ?: return null
+            infer(active, spectrogram, beatLogits, downbeatLogits)
+        }
+        if (!ok) return null
         AnalysisLog.warn("mel ${melMs}ms (${spectrogram.frames} frames) " +
                 "infer ${System.currentTimeMillis() - inferStarted}ms",
         )
@@ -207,7 +225,7 @@ class BeatTracker(
     }.onFailure { AnalysisLog.warn("Beat inference failed", it) }.getOrDefault(false)
 
     fun release() {
-        synchronized(lock) {
+        rwLock.write {
             runCatching { session?.close() }
             session = null
             sessionThreads = 0

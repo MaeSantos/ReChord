@@ -225,6 +225,7 @@ import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.DownloadedBadge
+import com.music.bitchord.ui.components.InPlaylistBadge
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
@@ -526,6 +527,7 @@ internal fun CompactSongRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        InPlaylistBadge(song = song, tint = palette.onBackgroundVariant)
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
@@ -601,6 +603,7 @@ internal fun SuggestedSongRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        InPlaylistBadge(song = song, tint = palette.onBackgroundVariant)
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
