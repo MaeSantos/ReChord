@@ -1994,7 +1994,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
 
     // Signature Apple Music touch: the sleeve shrinks back while paused.
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else PAUSED_ART_SCALE,
+        targetValue = if (isPlaying || layoutPreview) 1f else PAUSED_ART_SCALE,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = 420f,
@@ -2270,7 +2270,11 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     fun clipFadeFraction(bottom: Dp): Float = if (bottom > 0.dp) {
         (heroHeight.value * heroFadeFraction / bottom.value).coerceIn(0f, 1f)
     } else 0f
-    val statusBarTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+    val statusBarTop = if (layoutPreview) {
+        0.dp
+    } else {
+        stableStatusBarInsets().asPaddingValues().calculateTopPadding()
+    }
     // What sits between the status bar and the artwork: the drag strip. Read
     // in three places — the strip itself,
     // the scrim drawn over it and the banner's own height — which all have to
@@ -3214,7 +3218,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             // [ARTWORK_PAUSE_SHRINK_SCALE]. Keep video and full-bleed modes unscaled.
             val landscapeArtScale by animateFloatAsState(
                 targetValue = when {
-                    videoPresentation || landscapeFullBleed -> ARTWORK_EXPANDED_SCALE
+                    videoPresentation || landscapeFullBleed || layoutPreview -> ARTWORK_EXPANDED_SCALE
                     !isPlaying -> ARTWORK_PAUSE_SHRINK_SCALE
                     scrub.scrubbing -> ARTWORK_DRAG_SHRINK_SCALE
                     else -> ARTWORK_EXPANDED_SCALE
@@ -3279,6 +3283,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         if (squareVideo) 1f else videoAspectState.value.coerceIn(MIN_VIDEO_CONTAINER_ASPECT, MAX_VIDEO_CONTAINER_ASPECT)
                     } else 1f,
                     fullBleed = landscapeFullBleed,
+                    layoutPreview = layoutPreview,
                     handleModifier = layoutHold,
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
@@ -3931,9 +3936,16 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(stableStatusBarInsets())
-                        .navigationBarsPadding()
-                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .then(
+                            if (layoutPreview) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .windowInsetsPadding(stableStatusBarInsets())
+                                    .navigationBarsPadding()
+                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                            },
+                        )
                         // Observe unclaimed taps across the whole Canvas. Buttons and
                         // the compact metadata row consume their own taps first; empty
                         // video above or below them toggles the lower deck either way.
@@ -4033,8 +4045,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                     // Height the artwork block below turns out not to need, spent by the
                     // controls at the foot of the screen. Filled in from inside the box,
                     // where the sleeve's real size is known; see [lastControlSpread].
-                    var controlSpread by remember(compactPortrait) {
-                        mutableStateOf(if (compactPortrait) 0.dp else lastControlSpread)
+                    var controlSpread by remember(compactPortrait, layoutPreview) {
+                        mutableStateOf(if (compactPortrait || layoutPreview) 0.dp else lastControlSpread)
                     }
                     BoxWithConstraints(
                         modifier = Modifier
@@ -4043,7 +4055,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             .fillMaxWidth()
                             .padding(top = ART_BOX_TOP_PAD, bottom = artBoxBottomPadding)
                             .then(
-                                if (compactPortrait && !heroMode && (layoutPreview || videoPresentation)) {
+                                if (compactPortrait && !heroMode && videoPresentation) {
                                     Modifier.clipToBounds()
                                 } else {
                                     Modifier
@@ -4057,12 +4069,18 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         }
                         val roomy = maxHeight + controlSpread
                         val portraitExpandedHeaderHeight = portraitHeaderHeight + portraitOriginHeight
-                        val framedLift = if (!heroMode && !videoPresentation && !layoutPreview) {
-                            (topStrip + ART_BOX_TOP_PAD - 4.dp).coerceAtLeast(0.dp)
+                        val framedLift = if (!heroMode && !videoPresentation) {
+                            if (layoutPreview) {
+                                // Preview has no status bar above the drag handle, so keep the
+                                // framed cover clear of the centered pill (bottom ~18.5dp).
+                                ART_BOX_TOP_PAD + 6.dp
+                            } else {
+                                (topStrip + ART_BOX_TOP_PAD - 4.dp).coerceAtLeast(0.dp)
+                            }
                         } else {
                             0.dp
                         }
-                        val maxArtWidth = if (!heroMode && !videoPresentation && !layoutPreview) {
+                        val maxArtWidth = if (!heroMode && !videoPresentation) {
                             minOf(maxWidth + 36.dp, PLAYER_MAX_WIDTH)
                         } else {
                             maxWidth
@@ -4138,7 +4156,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             if (granted != controlSpread) {
                                 SideEffect {
                                     controlSpread = granted
-                                    lastControlSpread = granted
+                                    if (!layoutPreview) lastControlSpread = granted
                                 }
                             }
                         }

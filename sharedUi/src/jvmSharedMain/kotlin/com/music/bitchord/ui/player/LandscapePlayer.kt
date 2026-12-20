@@ -287,6 +287,8 @@ internal fun LandscapePlayerLayout(
     artworkAspect: Float = 1f,
     /** Left-half edge-to-edge cover art (top, bottom, start) dissolving into the right panel. */
     fullBleed: Boolean = false,
+    /** When true, skips host window insets so miniature layout previews match full-screen proportions. */
+    layoutPreview: Boolean = false,
     /** Optional modifier applied to the top drag-handle hit strip (e.g. long-press layout picker). */
     handleModifier: Modifier = Modifier,
 ) {
@@ -294,12 +296,12 @@ internal fun LandscapePlayerLayout(
         background(Modifier.fillMaxSize())
 
         if (fullBleed) {
-            val safeInsets = WindowInsets.safeDrawing.union(stableStatusBarInsets()).asPaddingValues()
+            val safeInsets = if (layoutPreview) null else WindowInsets.safeDrawing.union(stableStatusBarInsets()).asPaddingValues()
             val layoutDir = LocalLayoutDirection.current
-            val safeTop = safeInsets.calculateTopPadding()
-            val safeBottom = safeInsets.calculateBottomPadding()
-            val safeStart = safeInsets.calculateStartPadding(layoutDir)
-            val safeEnd = safeInsets.calculateEndPadding(layoutDir)
+            val safeTop = safeInsets?.calculateTopPadding() ?: 0.dp
+            val safeBottom = safeInsets?.calculateBottomPadding() ?: 0.dp
+            val safeStart = safeInsets?.calculateStartPadding(layoutDir) ?: 0.dp
+            val safeEnd = safeInsets?.calculateEndPadding(layoutDir) ?: 0.dp
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val safeHeight = (maxHeight - safeTop - safeBottom).coerceAtLeast(0.dp)
@@ -403,12 +405,12 @@ internal fun LandscapePlayerLayout(
                 }
             }
         } else {
-            val liveInsets = WindowInsets.safeDrawing.asPaddingValues()
+            val liveInsets = if (layoutPreview) null else WindowInsets.safeDrawing.asPaddingValues()
             val layoutDir = LocalLayoutDirection.current
-            val visibleTop = liveInsets.calculateTopPadding()
-            val safeBottom = liveInsets.calculateBottomPadding()
-            val safeStart = liveInsets.calculateStartPadding(layoutDir)
-            val safeEnd = liveInsets.calculateEndPadding(layoutDir)
+            val visibleTop = liveInsets?.calculateTopPadding() ?: 0.dp
+            val safeBottom = liveInsets?.calculateBottomPadding() ?: 0.dp
+            val safeStart = liveInsets?.calculateStartPadding(layoutDir) ?: 0.dp
+            val safeEnd = liveInsets?.calculateEndPadding(layoutDir) ?: 0.dp
 
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
