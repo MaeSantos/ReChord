@@ -210,8 +210,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
                 AppSettings.preferMusicOnly,
                 ListenTogether.state,
                 MusicOnlyPlayback.keptVideoIds,
+                MusicOnlyPlayback.hiddenVideoIds,
                 MusicVideoEngine.noPictureIds,
-            ) { _, _, _, _ -> Unit }.collect {
+            ) { _, _, _, _, _ -> Unit }.collect {
                 main.post { videoVisibilityVersion.intValue += 1 }
             }
         }
@@ -229,6 +230,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = MusicVideoEngine.quality
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
+
+    override val musicVideoSquareAspect: StateFlow<Boolean> get() = AppSettings.videoSquareAspect
+
+    override fun setMusicVideoSquareAspect(square: Boolean) = AppSettings.setVideoSquareAspect(square)
 
     @Composable
     override fun rememberRemoteArtworkUrl(song: Song?): String? =

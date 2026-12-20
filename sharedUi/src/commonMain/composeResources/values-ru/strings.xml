@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Следуй за ритмом</string>
     <string name="enter_full_screen">Полный экран</string>
     <string name="exit_full_screen">Выйти из полноэкранного режима</string>
+    <string name="video_aspect_square">Квадратное видео</string>
+    <string name="video_aspect_original">Исходное соотношение сторон</string>
     <string name="vinyl_appearance">Внешний вид винила</string>
     <string name="vinyl_color">Цвет пластинки</string>
     <string name="vinyl_black">Чёрный</string>

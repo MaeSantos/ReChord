@@ -258,6 +258,7 @@ internal fun AlternateNowPlaying(
     onToggleRotate: (() -> Unit)? = null,
     video: (@Composable () -> Unit)? = null,
     videoAspect: Float = 16f / 9f,
+    videoSquare: Boolean = false,
     artPx: Int = ART_PX,
     posterCanvas: CanvasArtwork? = null,
 ) {
@@ -320,6 +321,7 @@ internal fun AlternateNowPlaying(
             onToggleRotate = onToggleRotate,
             video = video,
             videoAspect = videoAspect,
+            videoSquare = videoSquare,
             artPx = artPx,
             posterCanvas = posterCanvas,
         ),
@@ -384,6 +386,7 @@ private class AlternateNowPlayingArgs(
     val onToggleRotate: (() -> Unit)?,
     val video: (@Composable () -> Unit)?,
     val videoAspect: Float,
+    val videoSquare: Boolean,
     val artPx: Int,
     val posterCanvas: CanvasArtwork?,
 ) {
@@ -770,7 +773,6 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     val stageSizeKey = (maxWidth.value.roundToInt().toLong() shl 32) or (maxHeight.value.roundToInt().toLong() and 0xFFFFFFFFL)
                     var vinylMaxDiscBottom by remember(stageSizeKey) { mutableStateOf(lastVinylMaxDiscBottom[stageSizeKey]) }
                     val vinylClearancePx = with(density) { 8.dp.toPx() }
-                    val videoRatio = videoAspect.coerceIn(1.2f, 2.4f)
                     val videoActive = video != null
 
                     val stageMaxWidth = maxWidth
@@ -798,16 +800,23 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (videoActive) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                                .aspectRatio(videoRatio)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.Black),
-                                        ) {
-                                            video?.invoke()
-                                        }
+                                        AlternateVideoStage(
+                                            videoAspect = videoAspect,
+                                            videoSquare = videoSquare,
+                                            shown = shown,
+                                            durationMs = durationMs,
+                                            canSeek = canSeek,
+                                            controlsLocked = controlsLocked,
+                                            onScrub = onScrub,
+                                            onScrubFinished = onScrubFinished,
+                                            onBlockedControl = onBlockedControl,
+                                            video = video!!,
+                                            videoModifier = gesture.then(artHold),
+                                            swipeOffset = { swipe.artworkOffset(song) },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        )
                                     } else if (vinyl) {
                                         val drag = onScrub.takeIf { canSeek && pane == PlayerPane.Main }
                                         
@@ -1200,24 +1209,30 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                     if (vinyl && !videoActive) {
                                                         Spacer(Modifier.fillMaxSize())
                                                     } else if (vinyl && videoActive) {
-                                                        Box(
-                                                            Modifier
+                                                        AlternateVideoStage(
+                                                            videoAspect = videoAspect,
+                                                            videoSquare = videoSquare,
+                                                            shown = shown,
+                                                            durationMs = durationMs,
+                                                            canSeek = canSeek,
+                                                            controlsLocked = controlsLocked,
+                                                            onScrub = onScrub,
+                                                            onScrubFinished = onScrubFinished,
+                                                            onBlockedControl = onBlockedControl,
+                                                            video = video!!,
+                                                            videoModifier = gesture.then(artHold),
+                                                            swipeOffset = { swipe.artworkOffset(song) },
+                                                            modifier = Modifier
                                                                 .fillMaxSize()
                                                                 .windowInsetsPadding(stableStatusBarInsets())
-                                                                .padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 12.dp)
+                                                                .padding(
+                                                                    start = 12.dp,
+                                                                    end = 12.dp,
+                                                                    top = 34.dp,
+                                                                    bottom = if (rotatePill != null && !compact) 56.dp else 8.dp,
+                                                                )
                                                                 .graphicsLayer { alpha = 1f - (queuePreview?.invoke() ?: 0f) },
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Box(
-                                                                Modifier
-                                                                    .fillMaxWidth()
-                                                                    .aspectRatio(videoRatio)
-                                                                    .clip(RoundedCornerShape(16.dp))
-                                                                    .background(Color.Black),
-                                                            ) {
-                                                                video?.invoke()
-                                                            }
-                                                        }
+                                                        )
                                                     } else {
                                                         val drag = onScrub.takeIf { canSeek && active }
                                                         var posterSeekExpand by remember { mutableStateOf(0f) }
@@ -1243,23 +1258,24 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                 }
                                                                 Column(Modifier.fillMaxWidth().height(stageHeight)) {
                                                                     if (videoActive) {
-                                                                        Box(
-                                                                            Modifier
+                                                                        AlternateVideoStage(
+                                                                            videoAspect = videoAspect,
+                                                                            videoSquare = videoSquare,
+                                                                            shown = shown,
+                                                                            durationMs = durationMs,
+                                                                            canSeek = canSeek,
+                                                                            controlsLocked = controlsLocked,
+                                                                            onScrub = onScrub,
+                                                                            onScrubFinished = onScrubFinished,
+                                                                            onBlockedControl = onBlockedControl,
+                                                                            video = video!!,
+                                                                            swipeOffset = { swipe.artworkOffset(song) },
+                                                                            modifier = Modifier
                                                                                 .fillMaxWidth()
+                                                                                .height(coverHeight + seekFooter)
                                                                                 .windowInsetsPadding(stableStatusBarInsets())
-                                                                                .padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 10.dp),
-                                                                            contentAlignment = Alignment.Center,
-                                                                        ) {
-                                                                            Box(
-                                                                                Modifier
-                                                                                    .fillMaxWidth()
-                                                                                    .aspectRatio(videoRatio)
-                                                                                    .clip(RoundedCornerShape(16.dp))
-                                                                                    .background(Color.Black),
-                                                                            ) {
-                                                                                video?.invoke()
-                                                                            }
-                                                                        }
+                                                                                .padding(start = 12.dp, end = 12.dp, top = 34.dp, bottom = 4.dp),
+                                                                        )
                                                                     } else {
                                                                         PosterArtwork(
                                                                             null, shown, Modifier.fillMaxWidth().height(coverHeight + seekFooter)

@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Ritmi takip et</string>
     <string name="enter_full_screen">Tam ekran</string>
     <string name="exit_full_screen">Tam ekrandan çık</string>
+    <string name="video_aspect_square">Kare video</string>
+    <string name="video_aspect_original">Orijinal video en-boy oranı</string>
     <string name="vinyl_appearance">Plak görünümü</string>
     <string name="vinyl_color">Plak rengi</string>
     <string name="vinyl_black">Siyah</string>

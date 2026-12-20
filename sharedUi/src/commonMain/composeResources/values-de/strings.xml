@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Dem Rhythmus folgen</string>
     <string name="enter_full_screen">Vollbild</string>
     <string name="exit_full_screen">Vollbild verlassen</string>
+    <string name="video_aspect_square">Quadratisches Video</string>
+    <string name="video_aspect_original">Ursprüngliches Seitenverhältnis</string>
     <string name="vinyl_appearance">Vinyl-Darstellung</string>
     <string name="vinyl_color">Plattenfarbe</string>
     <string name="vinyl_black">Schwarz</string>

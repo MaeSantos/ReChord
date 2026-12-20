@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Suis le rythme</string>
     <string name="enter_full_screen">Plein écran</string>
     <string name="exit_full_screen">Quitter le plein écran</string>
+    <string name="video_aspect_square">Vidéo carrée</string>
+    <string name="video_aspect_original">Format d\'image d\'origine</string>
     <string name="vinyl_appearance">Apparence du vinyle</string>
     <string name="vinyl_color">Couleur du disque</string>
     <string name="vinyl_black">Noir</string>

@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Ikuti irama</string>
     <string name="enter_full_screen">Layar penuh</string>
     <string name="exit_full_screen">Keluar dari layar penuh</string>
+    <string name="video_aspect_square">Video persegi</string>
+    <string name="video_aspect_original">Rasio aspek asli</string>
     <string name="vinyl_appearance">Tampilan vinil</string>
     <string name="vinyl_color">Warna piringan</string>
     <string name="vinyl_black">Hitam</string>

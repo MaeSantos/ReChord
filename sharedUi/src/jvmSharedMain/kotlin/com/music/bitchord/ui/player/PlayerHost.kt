@@ -100,6 +100,12 @@ interface PlayerHost {
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
 
+    /** Whether the inline Now Playing video crops into a square instead of fitting its original aspect ratio. */
+    val musicVideoSquareAspect: StateFlow<Boolean> get() = DefaultFalse
+
+    /** Persists the inline Now Playing video aspect ratio mode (square vs original). */
+    fun setMusicVideoSquareAspect(square: Boolean) = Unit
+
     /** Tells the host whether a player visualizer is actively on screen. */
     fun setVisualizerActive(active: Boolean) = Unit
 

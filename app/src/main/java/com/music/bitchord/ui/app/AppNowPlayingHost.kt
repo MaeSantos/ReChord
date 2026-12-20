@@ -830,20 +830,7 @@ internal fun effectiveNowPlayingLayout(
     song: Song,
     companionVideoId: String?,
     fullVideoMode: Boolean,
-): NowPlayingLayout {
-    val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
-    val party by ListenTogether.state.collectAsStateWithLifecycle()
-    val kept by MusicOnlyPlayback.keptVideoIds.collectAsStateWithLifecycle()
-    val noPicture by MusicVideoEngine.noPictureIds.collectAsStateWithLifecycle()
-    val directVideo = song.isVideo &&
-        (!preferMusicOnly || party.inParty || song.videoId in kept) &&
-        song.videoId !in noPicture
-    return if (companionVideoId != null || fullVideoMode || directVideo) {
-        NowPlayingLayout.DEFAULT
-    } else {
-        savedLayout
-    }
-}
+): NowPlayingLayout = savedLayout
 
 internal suspend fun resolveVideoPicture(song: Song, knownVideo: Song? = null): Song? = knownVideo ?: try {
     YtMusicRepository.resolveVideo(song)

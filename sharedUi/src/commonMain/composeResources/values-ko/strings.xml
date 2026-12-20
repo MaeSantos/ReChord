@@ -276,6 +276,8 @@
     <string name="lyrics_style_sample">리듬을 따라가요</string>
     <string name="enter_full_screen">전체 화면</string>
     <string name="exit_full_screen">전체 화면 종료</string>
+    <string name="video_aspect_square">정사각형 동영상</string>
+    <string name="video_aspect_original">원본 동영상 화면비</string>
     <string name="vinyl_appearance">바이닐 모양</string>
     <string name="vinyl_color">레코드 색상</string>
     <string name="vinyl_black">검정</string>

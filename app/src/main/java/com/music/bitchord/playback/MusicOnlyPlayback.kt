@@ -51,6 +51,10 @@ object MusicOnlyPlayback {
     private val kept = MutableStateFlow<Set<String>>(emptySet())
     val keptVideoIds: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = kept
 
+    /** Native videos whose picture the listener hid by hand even when Prefer Music Only is off. */
+    private val hidden = MutableStateFlow<Set<String>>(emptySet())
+    val hiddenVideoIds: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = hidden
+
     /** Videos playing as themselves for now, because no audio version was found. */
     private val settled = MutableStateFlow<Set<String>>(emptySet())
 
@@ -59,7 +63,8 @@ object MusicOnlyPlayback {
         AppSettings.preferMusicOnly.value && !ListenTogether.state.value.inParty
 
     /** Whether [videoId], a music video, shows its picture rather than its artwork. */
-    fun showsPicture(videoId: String): Boolean = !isActive() || videoId in kept.value
+    fun showsPicture(videoId: String): Boolean =
+        if (isActive()) videoId in kept.value else videoId !in hidden.value
 
     /** Whether this playback URI is a music video still owed its answer. */
     fun holds(uri: Uri): Boolean {
@@ -81,14 +86,21 @@ object MusicOnlyPlayback {
     fun forgetExcept(videoIds: Set<String>) = settled.update { it intersect videoIds }
 
     /** The listener switched to [videoId] by hand. */
-    fun keep(videoId: String) = kept.update { it + videoId }
+    fun keep(videoId: String) {
+        kept.update { it + videoId }
+        hidden.update { it - videoId }
+    }
 
     /** The listener switched away from [videoId] by hand. */
-    fun letGo(videoId: String) = kept.update { it - videoId }
+    fun letGo(videoId: String) {
+        kept.update { it - videoId }
+        if (!isActive()) hidden.update { it + videoId }
+    }
 
     /** The setting changed, so nothing decided under the old value stands. */
     fun reset() {
         kept.value = emptySet()
+        hidden.value = emptySet()
         settled.value = emptySet()
     }
 

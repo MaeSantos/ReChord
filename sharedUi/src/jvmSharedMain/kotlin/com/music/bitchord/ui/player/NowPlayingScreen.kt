@@ -1414,6 +1414,7 @@ private class NowPlayingMediaState(
     val videoMode: Boolean,
     val videoPresentation: Boolean,
     val squareVideo: Boolean,
+    val toggleVideoAspect: () -> Unit,
     val fullCanvasWindow: Boolean,
     val sessionCanvas: CanvasArtwork?,
     val coverEntry: QueueEntryIdentity?,
@@ -1490,10 +1491,14 @@ private fun rememberNowPlayingMediaState(
         }
         val alternateLayout = layout != NowPlayingLayout.DEFAULT
         val pictureId = companionVideoId ?: song.videoId
-        val videoAllowed = layout == NowPlayingLayout.DEFAULT && !layoutPreview
+        val videoAllowed = !layoutPreview
         val videoMode = videoAllowed && (companionVideoId != null || showsMusicVideo(song))
         val videoPresentation = videoAllowed && (videoMode || fullVideoMode)
-        val squareVideo = videoMode && VideoThumbnails.square
+        val videoSquareAspect by PlayerPlatform.host.musicVideoSquareAspect.collectAsStateWithLifecycle()
+        val squareVideo = videoMode && videoSquareAspect
+        val toggleVideoAspect: () -> Unit = {
+            PlayerPlatform.host.setMusicVideoSquareAspect(!videoSquareAspect)
+        }
         val fullCanvasWindow = playerFillsWindow(windowWidth)
         val posterCanvasAllowed = layout == NowPlayingLayout.POSTER &&
             posterAnimatedArtwork &&
@@ -1604,6 +1609,7 @@ private fun rememberNowPlayingMediaState(
             videoMode = videoMode,
             videoPresentation = videoPresentation,
             squareVideo = squareVideo,
+            toggleVideoAspect = toggleVideoAspect,
             fullCanvasWindow = fullCanvasWindow,
             sessionCanvas = sessionCanvas,
             coverEntry = coverEntry,
@@ -2524,7 +2530,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     // Lyrics, output and queue, with the output name under them — the row both
     // layouts end on, and the only thing in the landscape player's left column
     // besides the sleeve.
-    val openLayoutPicker = onOpenLayoutPicker?.takeIf { !lyricsOpen && !queueOpen && !fullVideoMode }?.let { open ->
+    val openLayoutPicker = onOpenLayoutPicker?.takeIf { !lyricsOpen && !queueOpen }?.let { open ->
         { haptics.play(Haptic.Select); open() }
     }
     val layoutHold = Modifier.openLayoutOnHold(openLayoutPicker)
@@ -3182,34 +3188,22 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                     landscape = sideways,
                     onToggleRotate = onToggleRotate,
                     videoAspect = videoAspectState.value,
+                    videoSquare = squareVideo,
                     video = if (videoPresentation) {
                         {
-                            Box(Modifier.fillMaxSize()) {
-                                if (!videoRendered || !videoMode) {
-                                    LayoutArtwork(art.request.takeIf { remoteArt != null }, Modifier.fillMaxSize())
-                                }
-                                if (videoMode) {
-                                    MusicVideoSurface(
-                                        videoId = pictureId,
-                                        fit = true,
-                                        onRenderedChanged = { videoRendered = it },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                VideoCornerControls(
-                                    fullscreen = false,
-                                    onToggleFullscreen = enterFullscreen,
-                                    onOpenQuality = { showVideoQuality = true },
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                                )
-                                if (videoStatus != null) {
-                                    Text(
-                                        videoStatus,
-                                        color = Color.White,
-                                        modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                                    )
-                                }
-                            }
+                            InlineVideoSurfaceContent(
+                                pictureId = pictureId,
+                                videoMode = videoMode,
+                                videoRendered = videoRendered,
+                                fullVideoSearching = fullVideoSearching,
+                                squareVideo = squareVideo,
+                                videoStatus = videoStatus,
+                                showCornerControls = true,
+                                onRenderedChanged = { videoRendered = it },
+                                onToggleFullscreen = enterFullscreen,
+                                onOpenQuality = { showVideoQuality = true },
+                                onToggleAspectRatio = toggleVideoAspect,
+                            )
                         }
                     } else null,
                 )
@@ -3281,7 +3275,9 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         queueOpen -> PlayerPane.Queue
                         else -> PlayerPane.Main
                     },
-                    artworkAspect = if (videoPresentation) videoAspectState.value.coerceIn(1.2f, 2.4f) else 1f,
+                    artworkAspect = if (videoPresentation) {
+                        if (squareVideo) 1f else videoAspectState.value.coerceIn(MIN_VIDEO_CONTAINER_ASPECT, MAX_VIDEO_CONTAINER_ASPECT)
+                    } else 1f,
                     fullBleed = landscapeFullBleed,
                     handleModifier = layoutHold,
                     background = { backgroundModifier ->
@@ -3327,38 +3323,19 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             video = if (videoPresentation) {
                                 {
                                     WhileShown({ !docking() }) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color.Black),
-                                        ) {
-                                            if (!videoRendered && (videoMode || fullVideoSearching)) {
-                                                VideoLoadingBackdrop(Modifier.fillMaxSize())
-                                            }
-                                            if (videoMode) {
-                                                MusicVideoSurface(
-                                                    videoId = pictureId,
-                                                    fit = !squareVideo,
-                                                    onRenderedChanged = { videoRendered = it },
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            }
-                                            if (!panelOpen) {
-                                                VideoCornerControls(
-                                                    fullscreen = false,
-                                                    onToggleFullscreen = enterFullscreen,
-                                                    onOpenQuality = { showVideoQuality = true },
-                                                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                                                )
-                                            }
-                                            if (videoStatus != null) {
-                                                Text(
-                                                    videoStatus,
-                                                    color = Color.White,
-                                                    modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                                                )
-                                            }
-                                        }
+                                        InlineVideoSurfaceContent(
+                                            pictureId = pictureId,
+                                            videoMode = videoMode,
+                                            videoRendered = videoRendered,
+                                            fullVideoSearching = fullVideoSearching,
+                                            squareVideo = squareVideo,
+                                            videoStatus = videoStatus,
+                                            showCornerControls = !panelOpen,
+                                            onRenderedChanged = { videoRendered = it },
+                                            onToggleFullscreen = enterFullscreen,
+                                            onOpenQuality = { showVideoQuality = true },
+                                            onToggleAspectRatio = toggleVideoAspect,
+                                        )
                                     }
                                 }
                             } else null,
@@ -3421,13 +3398,10 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                             closeLyrics()
                                         }
                                     } else {
-                                        Modifier
+                                        layoutHold
                                     },
                                 ),
                         ) {
-                            if (!panelOpen) {
-                                Box(Modifier.fillMaxSize().then(layoutHold))
-                            }
                             // Only the Best Part pill overlaps the artwork; Stats
                             // for Nerds + Automix live cleanly at the bottom of the
                             // right pane so they never cover the sleeve.
@@ -4302,10 +4276,16 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             if (squareVideo) {
                                 return@with Rect(Offset(fromStart(artStart().toPx(), side), top), Size(side, side))
                             }
-                            val aspect = videoAspectState.value.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
-                            val height = minOf(boxWidthPx / aspect, (side - 24.dp.toPx()).coerceAtLeast(1f))
-                            val width = minOf(boxWidthPx.toFloat(), height * aspect)
-                            Rect(Offset((boxWidthPx - width) / 2f, top + (side - height) / 2f), Size(width, height))
+                            val fitted = computeVideoBoxSize(
+                                maxWidth = boxWidthPx.toFloat(),
+                                maxHeight = side,
+                                videoAspect = videoAspectState.value,
+                                square = false,
+                            )
+                            Rect(
+                                Offset((boxWidthPx - fitted.width) / 2f, top + (side - fitted.height) / 2f),
+                                Size(fitted.width, fitted.height),
+                            )
                         }
                         fun cardRect(): Rect = with(density) {
                             val side = artSize().roundToPx().toFloat()
@@ -4878,42 +4858,20 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                             translationX = swipeSettle.value * (1f - p())
                                         },
                                 ) {
-                                    // Black with a spinner under the picture until
-                                    // its first frame lands.
-                                    if (!videoRendered && (videoMode || fullVideoSearching)) {
-                                        VideoLoadingBackdrop(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(10.dp)),
-                                        )
-                                    } else if (!videoRendered) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(Color.Black),
-                                        )
-                                    }
-                                    if (videoMode) {
-                                        MusicVideoSurface(
-                                            videoId = pictureId,
-                                            fit = !squareVideo,
-                                            onRenderedChanged = { videoRendered = it },
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(10.dp)),
-                                        )
-                                    } else if (videoStatus != null) {
-                                        Text(videoStatus, color = Color.White,
-                                            modifier = Modifier.align(Alignment.Center).padding(8.dp))
-                                    }
-                                    VideoCornerControls(
-                                        fullscreen = false,
+                                    InlineVideoSurfaceContent(
+                                        pictureId = pictureId,
+                                        videoMode = videoMode,
+                                        videoRendered = videoRendered,
+                                        fullVideoSearching = fullVideoSearching,
+                                        squareVideo = squareVideo,
+                                        videoStatus = videoStatus,
+                                        showCornerControls = true,
+                                        onRenderedChanged = { videoRendered = it },
                                         onToggleFullscreen = enterFullscreen,
                                         onOpenQuality = { showVideoQuality = true },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp),
+                                        onToggleAspectRatio = toggleVideoAspect,
+                                        modifier = Modifier.clip(RoundedCornerShape(10.dp)),
+                                        statusAlignment = Alignment.Center,
                                     )
                                 }
                             }

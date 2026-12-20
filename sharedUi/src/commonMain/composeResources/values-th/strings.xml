@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">ตามจังหวะไป</string>
     <string name="enter_full_screen">เต็มหน้าจอ</string>
     <string name="exit_full_screen">ออกจากโหมดเต็มหน้าจอ</string>
+    <string name="video_aspect_square">วิดีโอสี่เหลี่ยมจัตุรัส</string>
+    <string name="video_aspect_original">อัตราส่วนภาพเดิม</string>
     <string name="vinyl_appearance">รูปลักษณ์แผ่นเสียง</string>
     <string name="vinyl_color">สีแผ่นเสียง</string>
     <string name="vinyl_black">ดำ</string>

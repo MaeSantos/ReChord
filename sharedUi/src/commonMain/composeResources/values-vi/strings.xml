@@ -196,6 +196,8 @@
     <string name="lyrics_style_sample">Theo nhịp điệu</string>
     <string name="enter_full_screen">Toàn màn hình</string>
     <string name="exit_full_screen">Thoát toàn màn hình</string>
+    <string name="video_aspect_square">Video hình vuông</string>
+    <string name="video_aspect_original">Tỷ lệ khung hình gốc</string>
     <string name="vinyl_appearance">Giao diện đĩa than</string>
     <string name="vinyl_color">Màu đĩa</string>
     <string name="vinyl_black">Đen</string>

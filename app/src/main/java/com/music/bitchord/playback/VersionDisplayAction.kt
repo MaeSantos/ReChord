@@ -16,8 +16,7 @@ internal enum class VersionDisplayAction {
         ): VersionDisplayAction = when {
             hasCompanionPicture -> HIDE_PICTURE
             isVideo && !showsNativePicture -> SHOW_PICTURE
-            isVideo && preferMusicOnlyActive -> HIDE_NATIVE_PICTURE
-            isVideo -> AUDIO_UNAVAILABLE
+            isVideo -> HIDE_NATIVE_PICTURE
             else -> SHOW_PICTURE
         }
     }
