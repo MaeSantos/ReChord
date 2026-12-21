@@ -1,0 +1,203 @@
+package com.music.bitchord.ui.player
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.SpeakerAppearance
+import com.music.bitchord.data.settings.SpeakerColorMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpeakerGeometryTest {
+
+    @Test
+    fun theArcMapsProgressBothWays() {
+        for (arc in listOf(SPEAKER_CROPPED_ARC, SPEAKER_FULL_ARC)) {
+            for (step in 0..20) {
+                val p = step / 20f
+                assertEquals(p, arc.progress(arc.angle(p)), 0.0001f)
+            }
+        }
+        for (full in listOf(false, true)) {
+            val g = SpeakerGeometry(Size(393f, 600f), maxDiscBottom = 520f, full = full)
+            for (step in 0..10) {
+                val p = step / 10f
+                assertEquals(p, g.progressAt(g.knob(p)), 0.001f)
+                assertTrue("The knob is on the arc", g.onArc(g.knob(p), 1f))
+            }
+        }
+    }
+
+    @Test
+    fun touchesOffTheArcHoldToItsEnds() {
+        val arc = SPEAKER_CROPPED_ARC
+        assertEquals(0f, arc.progress(0f), 0f)
+        assertEquals(0f, arc.progress(-60f), 0f)
+        assertEquals(1f, arc.progress(179f), 0f)
+        assertEquals("Past the bottom, on the hidden side", 1f, arc.progress(-150f), 0f)
+        val knob = SPEAKER_FULL_ARC
+        assertEquals("In the gap, nearer the start", 0f, knob.progress(-170f), 0f)
+        assertEquals("In the gap, nearer the end", 1f, knob.progress(170f), 0f)
+        assertEquals(0.5f, knob.progress(0f), 0.0001f)
+    }
+
+    @Test
+    fun theCloseUpArcStaysOnTheVisibleSide() {
+        val g = SpeakerGeometry(Size(393f, 600f), maxDiscBottom = 520f)
+        for (step in 0..10) {
+            val knob = g.knob(step / 10f)
+            assertTrue("Right of the centre", knob.x > g.center.x)
+            assertTrue("Inside the screen", knob.x in 0f..393f)
+        }
+        assertFalse("Far from the arc", g.onArc(g.center, 23f))
+        assertTrue(g.onArc(g.knob(0.5f), 23f))
+    }
+
+    @Test
+    fun theWholeSpeakerFitsOnScreen() {
+        val g = SpeakerGeometry(Size(393f, 800f), mountTopInset = 40, maxDiscBottom = 520f, full = true)
+        assertTrue(g.center.x - g.radius >= 0f)
+        assertTrue(g.center.x + g.radius <= 393f)
+        assertTrue(g.center.y - g.radius >= 40f)
+        assertTrue(g.center.y + g.radius <= 520f)
+        val wide = SpeakerGeometry(Size(900f, 400f), landscape = true, full = true)
+        assertTrue(wide.center.y - wide.radius >= 0f && wide.center.y + wide.radius <= 400f)
+        assertTrue(wide.center.x - wide.radius >= 0f)
+    }
+
+    @Test
+    fun aTapHitsHardestOnTheScreen() {
+        val g = SpeakerGeometry(Size(393f, 600f), maxDiscBottom = 520f, full = true)
+        assertEquals(1f, g.punchAt(g.center), 0f)
+        val rim = g.punchAt(g.center + Offset(g.coneRadius * 0.99f, 0f))
+        assertTrue(rim in 0.5f..0.6f)
+        assertEquals("The arc and frame are not the cone", 0f, g.punchAt(g.center + Offset(g.arcRadius, 0f)), 0f)
+    }
+
+    @Test
+    fun aKickOvershootsRecoilsAndSettles() {
+        val spring = SpeakerSpring()
+        spring.kick(1f)
+        var peak = 0f
+        var trough = 0f
+        var t = 0f
+        while (t < 0.6f) {
+            spring.step(1f / 120f, 0f)
+            peak = maxOf(peak, spring.pos)
+            trough = minOf(trough, spring.pos)
+            t += 1f / 120f
+        }
+        assertTrue("A full kick throws the cone right out: $peak", peak in 0.8f..1.2f)
+        assertTrue("It recoils past rest: $trough", trough < -0.2f)
+        assertTrue("And rings out", kotlin.math.abs(spring.pos) < 0.01f)
+    }
+
+    @Test
+    fun beatsComeFromSharpRisesNotSteadyLoudness() {
+        val beat = SpeakerBeat()
+        val dt = 1f / 60f
+        var kicks = 0
+        repeat(120) { if (beat.feed(0.8f, dt) > 0f) kicks++ }
+        assertEquals("Only the first moment of a steady tone", 1, kicks)
+        kicks = 0
+        // A kick drum: quiet, then a sharp hit, every half second.
+        for (bar in 0 until 4) {
+            repeat(27) { if (beat.feed(0.15f, dt) > 0f) kicks++ }
+            repeat(3) { if (beat.feed(0.95f, dt) > 0f) kicks++ }
+        }
+        assertEquals(4, kicks)
+        val fresh = SpeakerBeat()
+        assertTrue(fresh.feed(0.9f, dt) > 0f)
+        assertEquals("No second kick within 110 ms", 0f, fresh.feed(1f, dt), 0f)
+    }
+
+    @Test
+    fun theSteadyBeatFallsOnTime() {
+        val period = 60f / SPEAKER_FALLBACK_BPM
+        var beats = 0
+        var t = 0.001f
+        while (t < period * 4f) {
+            if (speakerFallbackBeat(t, t + 0.002f)) beats++
+            t += 0.002f
+        }
+        assertEquals(4, beats)
+    }
+
+    @Test
+    fun theSongChangeSwitchesTheScreenOffThenOn() {
+        for (step in 0..100) {
+            val swap = SpeakerSwap(step / 100f)
+            assertTrue(swap.glow in 0.39f..1f)
+            assertTrue(swap.screenOld in 0f..1f)
+            assertTrue(swap.screenNew in 0f..1f)
+            assertTrue(swap.anticipation in -0.46f..0f)
+        }
+        assertEquals("The old screen is dark by 260 ms", 0f, SpeakerSwap(SpeakerSwap.OFF).screenOld, 0.0001f)
+        assertEquals("Black in between", 0f, SpeakerSwap(SpeakerSwap.ON_FROM).screenNew, 0f)
+        assertEquals(0f, SpeakerSwap(0.4f).screenOld + SpeakerSwap(0.4f).screenNew, 0f)
+        assertEquals("Lit as the cone lands", 1f, SpeakerSwap(SpeakerSwap.LANDS).screenNew, 0f)
+        assertEquals(0f, SpeakerSwap(SpeakerSwap.PULL_FROM).anticipation, 0f)
+        assertTrue("Drawn in just before the kick", SpeakerSwap(SpeakerSwap.LANDS - 0.01f).anticipation < -0.3f)
+        assertEquals(0f, SpeakerSwap(SpeakerSwap.LANDS).anticipation, 0f)
+        val seated = SpeakerSwap(1f)
+        assertEquals(1f, seated.glow, 0.0001f)
+        assertEquals(1f, seated.powerDown, 0f)
+        assertEquals("Fully powered down before the swap", 0f, SpeakerSwap(0.35f).powerDown, 0.0001f)
+    }
+
+    @Test
+    fun theBassIsTheLoudestLowBand() {
+        val bands = FloatArray(24)
+        bands[2] = 0.5f
+        bands[10] = 1f
+        assertEquals(0.575f, speakerBass(bands), 0.0001f)
+        bands[0] = 1f
+        assertEquals(1f, speakerBass(bands), 0f)
+    }
+
+    @Test
+    fun speakerColoursFollowTheChoice() {
+        val graphite = speakerColors(SpeakerAppearance(), Color.Red)
+        val album = speakerColors(SpeakerAppearance(colorMode = SpeakerColorMode.ALBUM), Color.Red)
+        assertNotEquals(graphite.cone, album.cone)
+        assertEquals(graphite.cone, speakerColors(SpeakerAppearance(), Color.Blue).cone)
+    }
+
+    @Test
+    fun theSpeakerIsADeckThatHoldsStill() {
+        assertTrue(isDeck(NowPlayingLayout.SPEAKER))
+        assertTrue(isDeck(NowPlayingLayout.VINYL))
+        assertTrue(isDeck(NowPlayingLayout.TAPE_DECK))
+        assertFalse(isDeck(NowPlayingLayout.POSTER))
+        assertFalse(isDeck(NowPlayingLayout.DEFAULT))
+        assertTrue(deckHoldsStill(NowPlayingLayout.SPEAKER))
+        assertTrue(deckHoldsStill(NowPlayingLayout.TAPE_DECK))
+        assertFalse(deckHoldsStill(NowPlayingLayout.VINYL))
+        assertTrue("Plays while play is pressed", deckTurns(NowPlayingLayout.SPEAKER, wantsPlayback = true, isPlaying = false))
+    }
+
+    @Test
+    fun coloursWaitForTheScreenAndThenChangeTogether() {
+        val red = androidx.compose.ui.graphics.Color.Red
+        val blue = androidx.compose.ui.graphics.Color.Blue
+        val hold = SpeakerColorHold()
+        hold.enter()
+        hold.show("a")
+        assertEquals(red, hold.tone(red, "a"))
+        assertEquals(red, hold.ink(red, "a"))
+        // The song has changed but its screen is still off: nothing takes the new colour.
+        assertEquals(red, hold.tone(blue, "b"))
+        assertEquals(red, hold.ink(blue, "b"))
+        hold.show("b")
+        assertEquals(blue, hold.tone(blue, "b"))
+        assertEquals(blue, hold.ink(blue, "b"))
+        // With no speaker on screen there is nothing to wait for.
+        hold.leave()
+        assertEquals(red, hold.tone(red, "c"))
+        assertEquals(red, hold.ink(red, "c"))
+    }
+}

@@ -219,8 +219,9 @@ fun TapeDeckAppearanceEditor(
     }
 }
 
+/** A selectable finish: a swatch over its name. Shared by the Tape Deck and Speaker appearance pages. */
 @Composable
-private fun FinishTile(
+internal fun FinishTile(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

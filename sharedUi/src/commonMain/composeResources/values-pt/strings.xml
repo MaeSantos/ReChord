@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinil</string>
     <string name="layout_poster">Póster</string>
     <string name="layout_tape_deck">Tape deck</string>
+    <string name="layout_speaker">Alto-falante</string>
+    <string name="speaker_cone_finish">Acabamento do cone</string>
+    <string name="speaker_finish_paper">Papel</string>
+    <string name="speaker_finish_woven">Trançado</string>
+    <string name="speaker_color">Cor do alto-falante</string>
+    <string name="speaker_color_graphite">Grafite</string>
     <string name="apply_layout">Aplicar</string>
     <string name="video_mode">Modo de vídeo</string>
     <string name="video_searching">A procurar um vídeo musical…</string>

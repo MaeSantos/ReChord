@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Đĩa vinyl</string>
     <string name="layout_poster">Áp phích</string>
     <string name="layout_tape_deck">Đầu băng</string>
+    <string name="layout_speaker">Loa</string>
+    <string name="speaker_cone_finish">Lớp phủ màng loa</string>
+    <string name="speaker_finish_paper">Giấy</string>
+    <string name="speaker_finish_woven">Dệt</string>
+    <string name="speaker_color">Màu loa</string>
+    <string name="speaker_color_graphite">Than chì</string>
     <string name="apply_layout">Áp dụng</string>
     <string name="video_mode">Chế độ video</string>
     <string name="video_searching">Đang tìm video âm nhạc…</string>

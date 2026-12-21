@@ -1690,10 +1690,13 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     }
     val trackAccent by animateColorAsState(
         // The Tape Deck layout keeps the old song's ink until its reels have left.
-        targetValue = if (layoutPreview) accentTarget else {
+        targetValue = if (layoutPreview) accentTarget else if (layout == NowPlayingLayout.SPEAKER) {
+            // The Speaker layout keeps it until the screen in its centre comes back on.
+            speakerColorHold.ink(accentTarget, song.swipeIdentity)
+        } else {
             TapeDeckReloadBackdrop.accent(accentTarget, song.swipeIdentity, layout == NowPlayingLayout.TAPE_DECK)
         },
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (layout == NowPlayingLayout.SPEAKER) SpeakerSwap.COLOR_MS else 240, easing = FastOutSlowInEasing),
         label = "trackArtworkAccent",
     )
     LaunchedEffect(accentTarget, artworkAnalysis.unavailable, resolvedAccent) {

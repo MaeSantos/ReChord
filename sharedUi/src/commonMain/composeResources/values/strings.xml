@@ -273,6 +273,12 @@
     <string name="layout_vinyl">Vinyl</string>
     <string name="layout_poster">Poster</string>
     <string name="layout_tape_deck">Tape deck</string>
+    <string name="layout_speaker">Speaker</string>
+    <string name="speaker_cone_finish">Cone finish</string>
+    <string name="speaker_finish_paper">Paper</string>
+    <string name="speaker_finish_woven">Woven</string>
+    <string name="speaker_color">Speaker color</string>
+    <string name="speaker_color_graphite">Graphite</string>
     <string name="apply_layout">Apply</string>
     <string name="video_mode">Video mode</string>
     <string name="video_searching">Looking for a music video…</string>

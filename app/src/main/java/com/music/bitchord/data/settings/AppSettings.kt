@@ -697,6 +697,7 @@ object AppSettings {
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
     val hideTapeDeckVolumeBar = MutableStateFlow(false)
+    val hideSpeakerVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val posterAnimatedArtwork = MutableStateFlow(true)
@@ -902,6 +903,12 @@ object AppSettings {
     private const val TAPE_DECK_CUSTOM_COLOR = "tape_deck_custom_color"
     private const val TAPE_DECK_TAPE_COLOR = "tape_deck_tape_color"
     private const val TAPE_DECK_ALBUM_COVER = "tape_deck_album_cover"
+    val speakerAppearance = MutableStateFlow(SpeakerAppearance())
+    private const val SPEAKER_CONE_FINISH = "speaker_cone_finish"
+    private const val SPEAKER_COLOR_MODE = "speaker_color_mode"
+    private const val SPEAKER_CUSTOM_COLOR = "speaker_custom_color"
+    private const val SPEAKER_FULL = "speaker_full"
+    private const val SPEAKER_MOVE_WITH_MUSIC = "speaker_move_with_music"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -1451,6 +1458,7 @@ object AppSettings {
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
         hideTapeDeckVolumeBar.value = prefs.getBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, false)
+        hideSpeakerVolumeBar.value = prefs.getBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, true)
@@ -1553,6 +1561,16 @@ object AppSettings {
             customColor = prefs.getInt(TAPE_DECK_CUSTOM_COLOR, defaultTapeDeck.customColor),
             tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultTapeDeck.tape,
             cover = ReelCover.entries.firstOrNull { it.name == reelCover } ?: defaultTapeDeck.cover,
+        )
+        val defaultSpeaker = SpeakerAppearance()
+        val coneFinish = prefs.getString(SPEAKER_CONE_FINISH, null)
+        val speakerColor = prefs.getString(SPEAKER_COLOR_MODE, null)
+        speakerAppearance.value = SpeakerAppearance(
+            finish = SpeakerConeFinish.entries.firstOrNull { it.name == coneFinish } ?: defaultSpeaker.finish,
+            colorMode = SpeakerColorMode.entries.firstOrNull { it.name == speakerColor } ?: defaultSpeaker.colorMode,
+            customColor = prefs.getInt(SPEAKER_CUSTOM_COLOR, defaultSpeaker.customColor),
+            fullSpeaker = prefs.getBoolean(SPEAKER_FULL, defaultSpeaker.fullSpeaker),
+            moveWithMusic = prefs.getBoolean(SPEAKER_MOVE_WITH_MUSIC, defaultSpeaker.moveWithMusic),
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -2460,6 +2478,7 @@ object AppSettings {
         coverOverCellular: Boolean,
         canvasAutoHide: Boolean,
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
+        speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2467,6 +2486,7 @@ object AppSettings {
             .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
             .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
             .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
+            .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
@@ -2476,6 +2496,7 @@ object AppSettings {
         hideVinylVolumeBar.value = vinylHideVolume
         hidePosterVolumeBar.value = posterHideVolume
         hideTapeDeckVolumeBar.value = tapeDeckHideVolume
+        hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
@@ -2529,6 +2550,18 @@ object AppSettings {
             .putInt(TAPE_DECK_CUSTOM_COLOR, value.customColor)
             .putString(TAPE_DECK_TAPE_COLOR, value.tape.name)
             .putString(TAPE_DECK_ALBUM_COVER, value.cover.name)
+            .apply()
+    }
+
+    fun setSpeakerAppearance(value: SpeakerAppearance) {
+        if (speakerAppearance.value == value) return
+        speakerAppearance.value = value
+        prefs.edit()
+            .putString(SPEAKER_CONE_FINISH, value.finish.name)
+            .putString(SPEAKER_COLOR_MODE, value.colorMode.name)
+            .putInt(SPEAKER_CUSTOM_COLOR, value.customColor)
+            .putBoolean(SPEAKER_FULL, value.fullSpeaker)
+            .putBoolean(SPEAKER_MOVE_WITH_MUSIC, value.moveWithMusic)
             .apply()
     }
 
@@ -3613,6 +3646,7 @@ object AppSettings {
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
     private const val KEY_HIDE_TAPE_DECK_VOLUME_BAR = "hide_tape_deck_volume_bar"
+    private const val KEY_HIDE_SPEAKER_VOLUME_BAR = "hide_speaker_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_POSTER_ANIMATED_ARTWORK = "poster_animated_artwork"

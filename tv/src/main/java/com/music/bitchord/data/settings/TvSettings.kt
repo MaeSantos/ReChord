@@ -99,7 +99,8 @@ fun tvPlayerLayoutSummary(
     tapeDeckWholeReels: Boolean = true,
     tapeDeckReelsLevel: Boolean = false,
 ): String = when (layout) {
-    NowPlayingLayout.DEFAULT -> "Default"
+    // The TV player has no Speaker layout; it shows Default.
+    NowPlayingLayout.DEFAULT, NowPlayingLayout.SPEAKER -> "Default"
     NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
     NowPlayingLayout.POSTER -> "Poster"
     NowPlayingLayout.TAPE_DECK -> when {

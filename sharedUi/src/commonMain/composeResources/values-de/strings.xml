@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinyl</string>
     <string name="layout_poster">Poster</string>
     <string name="layout_tape_deck">Tonbandgerät</string>
+    <string name="layout_speaker">Lautsprecher</string>
+    <string name="speaker_cone_finish">Membranmaterial</string>
+    <string name="speaker_finish_paper">Papier</string>
+    <string name="speaker_finish_woven">Gewebt</string>
+    <string name="speaker_color">Lautsprecherfarbe</string>
+    <string name="speaker_color_graphite">Graphit</string>
     <string name="apply_layout">Anwenden</string>
     <string name="video_mode">Videomodus</string>
     <string name="video_searching">Musikvideo wird gesucht…</string>

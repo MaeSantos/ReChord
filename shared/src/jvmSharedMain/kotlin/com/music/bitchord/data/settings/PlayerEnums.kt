@@ -27,7 +27,7 @@ enum class AudioQuality(
     ;
 }
 
-enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, TAPE_DECK }
+enum class NowPlayingLayout { DEFAULT, VINYL, POSTER, TAPE_DECK, SPEAKER }
 
 enum class VinylColorMode { BLACK, ALBUM, CUSTOM }
 
@@ -64,6 +64,22 @@ data class TapeDeckAppearance(
     val customColor: Int = 0xFF33668D.toInt(),
     val tape: TapeColor = TapeColor.BROWN,
     val cover: ReelCover = ReelCover.CENTER,
+)
+
+/** What the Speaker layout's cone is made of. */
+enum class SpeakerConeFinish { PAPER, WOVEN, ALUMINUM }
+
+/** What colours the Speaker layout's driver: its own graphite, the album art, or a picked colour. */
+enum class SpeakerColorMode { GRAPHITE, ALBUM, CUSTOM }
+
+data class SpeakerAppearance(
+    val finish: SpeakerConeFinish = SpeakerConeFinish.PAPER,
+    val colorMode: SpeakerColorMode = SpeakerColorMode.GRAPHITE,
+    val customColor: Int = 0xFF4B4E6D.toInt(),
+    /** Shows all of the speaker instead of a close-up cropped by the screen's edge. */
+    val fullSpeaker: Boolean = false,
+    /** The cone pumps with the music's bass while a song plays. */
+    val moveWithMusic: Boolean = true,
 )
 
 enum class LyricsStyle(val rises: Boolean, val blooms: Boolean, val shimmers: Boolean) {

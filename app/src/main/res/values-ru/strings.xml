@@ -2043,6 +2043,11 @@
     <string name="radio">Радио</string>
     <string name="remove_from_queue">Удалить из очереди</string>
     <string name="tape_deck_appearance">Вид магнитофона</string>
+    <string name="speaker_appearance">Вид динамика</string>
+    <string name="speaker_move_with_music">Двигаться с музыкой</string>
+    <string name="speaker_move_with_music_subtitle">Диффузор пульсирует в такт басам</string>
+    <string name="speaker_show_whole">Показывать весь динамик</string>
+    <string name="speaker_show_whole_subtitle">Показывать целиком на экране, а не крупным планом</string>
     <string name="tape_deck_whole_reels">Целые катушки в альбомной ориентации</string>
     <string name="tape_deck_whole_reels_subtitle">В альбомной ориентации показывать обе катушки целиком, а не обрезанными краями экрана</string>
     <string name="tape_deck_reels_level">Выровнять катушки в ряд</string>

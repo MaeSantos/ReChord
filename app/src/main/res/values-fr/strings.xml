@@ -1992,6 +1992,11 @@
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Retirer de la file d\'attente</string>
     <string name="tape_deck_appearance">Apparence du magnétophone</string>
+    <string name="speaker_appearance">Apparence de l\'enceinte</string>
+    <string name="speaker_move_with_music">Bouger avec la musique</string>
+    <string name="speaker_move_with_music_subtitle">Le cône pulse avec les basses</string>
+    <string name="speaker_show_whole">Afficher le haut-parleur entier</string>
+    <string name="speaker_show_whole_subtitle">Tout le haut-parleur à l\'écran au lieu d\'un gros plan</string>
     <string name="tape_deck_whole_reels">Bobines entières en paysage</string>
     <string name="tape_deck_whole_reels_subtitle">En paysage, affiche les deux bobines entières, sans les rogner aux bords de l’écran</string>
     <string name="tape_deck_reels_level">Aligner les bobines</string>

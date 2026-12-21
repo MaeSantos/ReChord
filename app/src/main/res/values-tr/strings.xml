@@ -1948,6 +1948,11 @@
     <string name="radio">Radyo</string>
     <string name="remove_from_queue">Sıradan kaldır</string>
     <string name="tape_deck_appearance">Teyp görünümü</string>
+    <string name="speaker_appearance">Hoparlör görünümü</string>
+    <string name="speaker_move_with_music">Müzikle hareket etsin</string>
+    <string name="speaker_move_with_music_subtitle">Diyafram basla birlikte titreşir</string>
+    <string name="speaker_show_whole">Tüm hoparlörü göster</string>
+    <string name="speaker_show_whole_subtitle">Yakın çekim yerine hepsini ekrana sığdır</string>
     <string name="tape_deck_whole_reels">Yatayda makaraları tam göster</string>
     <string name="tape_deck_whole_reels_subtitle">Yatay modda iki makarayı ekran kenarlarında kesilmeden tam gösterir</string>
     <string name="tape_deck_reels_level">Makaraları yan yana hizala</string>

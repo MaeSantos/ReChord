@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinyle</string>
     <string name="layout_poster">Affiche</string>
     <string name="layout_tape_deck">Magnétophone</string>
+    <string name="layout_speaker">Enceinte</string>
+    <string name="speaker_cone_finish">Finition du cône</string>
+    <string name="speaker_finish_paper">Papier</string>
+    <string name="speaker_finish_woven">Tissé</string>
+    <string name="speaker_color">Couleur de l\'enceinte</string>
+    <string name="speaker_color_graphite">Graphite</string>
     <string name="apply_layout">Appliquer</string>
     <string name="video_mode">Mode vidéo</string>
     <string name="video_searching">Recherche d’un clip…</string>

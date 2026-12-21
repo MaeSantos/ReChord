@@ -307,7 +307,7 @@ fun TvNowPlayingScreen(
 
         val dim by animateFloatAsState(if (upNextOpen) 0.12f else 1f, tween(280), label = "stageDim")
         when (playerLayout) {
-            NowPlayingLayout.DEFAULT -> TvNowPlayingStage(
+            NowPlayingLayout.DEFAULT, NowPlayingLayout.SPEAKER -> TvNowPlayingStage(
                 song = song,
                 isPlaying = isPlaying,
                 position = position,
