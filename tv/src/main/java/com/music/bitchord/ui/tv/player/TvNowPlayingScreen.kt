@@ -48,6 +48,7 @@ import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.effectiveTvLyricsMode
 import com.music.bitchord.data.settings.tvPlayerLayoutSummary
+import com.music.bitchord.data.settings.tvSpeakerAppearance
 import com.music.bitchord.data.settings.tvTapeDeckAppearance
 import com.music.bitchord.data.settings.tvVinylAppearance
 import com.music.bitchord.playback.PlayerState
@@ -56,6 +57,7 @@ import com.music.bitchord.playback.toggleAutoplay
 import com.music.bitchord.playback.toggleShuffle
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.player.rememberTvLyricsTranslation
+import com.music.bitchord.ui.player.rememberTvSpeakerAccent
 import com.music.bitchord.ui.theme.rememberArtworkPlayerAnalysis
 import com.music.bitchord.ui.tv.dialogs.TvPlayerLayoutDialog
 import com.music.bitchord.ui.tv.dialogs.TvSongActionMenuDialog
@@ -63,6 +65,9 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The accent for a song whose cover gives none. */
+private val DefaultAccent = Color(0xFF8E95A5)
 
 /** How long the transport stays up after the last key press. */
 private const val ControlsTimeoutMs = 5_000L
@@ -150,11 +155,19 @@ fun TvNowPlayingScreen(
     val tapeDeckColorMode by TvSettings.tvTapeDeckColorMode.collectAsState()
     val tapeDeckTapeColor by TvSettings.tvTapeDeckTapeColor.collectAsState()
     val tapeDeckReelCover by TvSettings.tvTapeDeckReelCover.collectAsState()
+    val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
+    val speakerConeFinish by TvSettings.tvSpeakerConeFinish.collectAsState()
+    val speakerColorMode by TvSettings.tvSpeakerColorMode.collectAsState()
+    val speakerMoveWithMusic by TvSettings.tvSpeakerMoveWithMusic.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceBlur by AppSettings.reduceDynamicBlur.collectAsState()
     val interactiveLyrics = effectiveTvLyricsMode(playerLayout, explicitLyricsMode) == TvLyricsMode.INTERACTIVE
     val artworkAnalysis = rememberArtworkPlayerAnalysis(song.thumbnailUrl, 512)
-    val accent = artworkAnalysis.accent ?: Color(0xFF8E95A5)
+    val accent = if (playerLayout == NowPlayingLayout.SPEAKER) {
+        rememberTvSpeakerAccent(song, artworkAnalysis.accent, artworkAnalysis.unavailable, DefaultAccent)
+    } else {
+        artworkAnalysis.accent ?: DefaultAccent
+    }
 
     LaunchedEffect(song.videoId, durationMs) {
         viewModel.loadLyrics(
@@ -307,7 +320,7 @@ fun TvNowPlayingScreen(
 
         val dim by animateFloatAsState(if (upNextOpen) 0.12f else 1f, tween(280), label = "stageDim")
         when (playerLayout) {
-            NowPlayingLayout.DEFAULT, NowPlayingLayout.SPEAKER -> TvNowPlayingStage(
+            NowPlayingLayout.DEFAULT -> TvNowPlayingStage(
                 song = song,
                 isPlaying = isPlaying,
                 position = position,
@@ -383,6 +396,30 @@ fun TvNowPlayingScreen(
                     colorMode = tapeDeckColorMode,
                     tape = tapeDeckTapeColor,
                     cover = tapeDeckReelCover,
+                ),
+                accent = accent,
+                reduceMotion = reduceMotion,
+                controlsVisible = controlsVisible,
+                onSeek = { mediaController?.seekTo(it) },
+                modifier = Modifier.graphicsLayer { alpha = dim },
+            )
+            NowPlayingLayout.SPEAKER -> TvSpeakerNowPlayingStage(
+                song = song,
+                isPlaying = isPlaying,
+                position = position,
+                durationMs = durationMs,
+                scrubTargetMs = scrubTarget,
+                lyrics = lyricsTranslation.primaryLines,
+                subLines = lyricsTranslation.subLines,
+                subAlpha = lyricsSubAlpha,
+                showLyrics = showLyrics,
+                lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
+                interactiveLyrics = interactiveLyrics,
+                speakerAppearance = tvSpeakerAppearance(
+                    finish = speakerConeFinish,
+                    colorMode = speakerColorMode,
+                    fullSpeaker = speakerFull,
+                    moveWithMusic = speakerMoveWithMusic,
                 ),
                 accent = accent,
                 reduceMotion = reduceMotion,
@@ -480,6 +517,7 @@ fun TvNowPlayingScreen(
                 vinylFullDisc,
                 tapeDeckWholeReels,
                 tapeDeckReelsLevel,
+                speakerFull,
             ),
             onToggleTranslation = if (hasLyrics) ({ lyricsTranslation.toggleTranslation(); sheet = null }) else null,
             showingTranslation = lyricsTranslation.showingTranslation,

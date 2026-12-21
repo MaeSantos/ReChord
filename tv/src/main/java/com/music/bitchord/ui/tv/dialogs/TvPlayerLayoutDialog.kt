@@ -58,6 +58,8 @@ import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.ReelColorMode
 import com.music.bitchord.data.settings.ReelCover
 import com.music.bitchord.data.settings.ReelFinish
+import com.music.bitchord.data.settings.SpeakerColorMode
+import com.music.bitchord.data.settings.SpeakerConeFinish
 import com.music.bitchord.data.settings.TapeColor
 import com.music.bitchord.data.settings.TvLyricsMode
 import com.music.bitchord.data.settings.TvPlayerStyle
@@ -69,6 +71,8 @@ import com.music.bitchord.data.settings.nextTvLyricsStyle
 import com.music.bitchord.data.settings.reelColorModeLabel
 import com.music.bitchord.data.settings.reelCoverLabel
 import com.music.bitchord.data.settings.reelFinishLabel
+import com.music.bitchord.data.settings.speakerColorModeLabel
+import com.music.bitchord.data.settings.speakerConeFinishLabel
 import com.music.bitchord.data.settings.tapeColorLabel
 import com.music.bitchord.data.settings.tvLyricsStyleLabel
 import com.music.bitchord.data.settings.vinylFinishLabel
@@ -83,7 +87,7 @@ import com.music.bitchord.ui.tv.theme.TvType
 
 /**
  * Visual D-pad-first layout picker for Android TV Now Playing.
- * Offers Default, Vinyl (Full Disc / Cropped), and Poster skins, plus all-skin Lyrics Style
+ * Offers Default, Vinyl (Full Disc / Cropped), Poster, Tape deck, and Speaker skins, plus all-skin Lyrics Style
  * and per-skin customization options.
  */
 @Composable
@@ -106,6 +110,11 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
     val tapeDeckTapeColor by TvSettings.tvTapeDeckTapeColor.collectAsState()
     val tapeDeckReelCover by TvSettings.tvTapeDeckReelCover.collectAsState()
 
+    val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
+    val speakerConeFinish by TvSettings.tvSpeakerConeFinish.collectAsState()
+    val speakerColorMode by TvSettings.tvSpeakerColorMode.collectAsState()
+    val speakerMoveWithMusic by TvSettings.tvSpeakerMoveWithMusic.collectAsState()
+
     val effectiveLyrics = effectiveTvLyricsMode(layout, explicitLyricsMode)
     val toggleLyricsStyle: () -> Unit = {
         TvSettings.setTvLyricsMode(
@@ -127,6 +136,10 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
         val nextIndex = (tapeDeckReelCover.ordinal + delta + entries.size) % entries.size
         TvSettings.setTvTapeDeckReelCover(entries[nextIndex])
     }
+    val stepConeFinish: (Int) -> Unit = { delta ->
+        val entries = SpeakerConeFinish.entries
+        TvSettings.setTvSpeakerConeFinish(entries[(speakerConeFinish.ordinal + delta + entries.size) % entries.size])
+    }
 
     TvDialog(
         title = "Player Layout",
@@ -145,6 +158,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 vinylFullDisc = vinylFullDisc,
                 tapeDeckWholeReels = tapeDeckWholeReels,
                 tapeDeckReelsLevel = tapeDeckReelsLevel,
+                speakerFull = speakerFull,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.DEFAULT) },
                 modifier = Modifier
                     .weight(1f)
@@ -157,6 +171,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 vinylFullDisc = vinylFullDisc,
                 tapeDeckWholeReels = tapeDeckWholeReels,
                 tapeDeckReelsLevel = tapeDeckReelsLevel,
+                speakerFull = speakerFull,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.VINYL) },
                 modifier = Modifier
                     .weight(1f)
@@ -169,6 +184,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 vinylFullDisc = vinylFullDisc,
                 tapeDeckWholeReels = tapeDeckWholeReels,
                 tapeDeckReelsLevel = tapeDeckReelsLevel,
+                speakerFull = speakerFull,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.POSTER) },
                 modifier = Modifier
                     .weight(1f)
@@ -181,10 +197,24 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                 vinylFullDisc = vinylFullDisc,
                 tapeDeckWholeReels = tapeDeckWholeReels,
                 tapeDeckReelsLevel = tapeDeckReelsLevel,
+                speakerFull = speakerFull,
                 onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.TAPE_DECK) },
                 modifier = Modifier
                     .weight(1f)
                     .then(if (layout == NowPlayingLayout.TAPE_DECK) Modifier.tvInitialFocus() else Modifier),
+            )
+            LayoutPreviewCard(
+                option = NowPlayingLayout.SPEAKER,
+                label = "Speaker",
+                selected = layout == NowPlayingLayout.SPEAKER,
+                vinylFullDisc = vinylFullDisc,
+                tapeDeckWholeReels = tapeDeckWholeReels,
+                tapeDeckReelsLevel = tapeDeckReelsLevel,
+                speakerFull = speakerFull,
+                onClick = { TvSettings.setTvPlayerLayout(NowPlayingLayout.SPEAKER) },
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (layout == NowPlayingLayout.SPEAKER) Modifier.tvInitialFocus() else Modifier),
             )
         }
 
@@ -255,7 +285,7 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
             }
 
             when (layout) {
-                NowPlayingLayout.DEFAULT, NowPlayingLayout.SPEAKER -> {
+                NowPlayingLayout.DEFAULT -> {
                     item(key = "default_bg") {
                         TvListRow(
                             title = "Player Background",
@@ -465,6 +495,68 @@ fun TvPlayerLayoutDialog(onDismiss: () -> Unit) {
                         )
                     }
                 }
+
+                NowPlayingLayout.SPEAKER -> {
+                    item(key = "speaker_framing") {
+                        TvListRow(
+                            title = "Speaker Framing",
+                            subtitle = "Show the whole speaker or a close-up cropped by the screen's edge.",
+                            value = if (speakerFull) "Whole" else "Cropped",
+                            modifier = Modifier.onLeftRightKey { TvSettings.setTvSpeakerFull(!speakerFull) },
+                            onClick = { TvSettings.setTvSpeakerFull(!speakerFull) },
+                        )
+                    }
+                    item(key = "speaker_finish") {
+                        TvListRow(
+                            title = "Cone Finish",
+                            subtitle = "Press Left or Right to change what the cone is made of.",
+                            value = speakerConeFinishLabel(speakerConeFinish),
+                            modifier = Modifier.onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> { stepConeFinish(-1); true }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { stepConeFinish(1); true }
+                                    else -> false
+                                }
+                            },
+                            onClick = { stepConeFinish(1) },
+                        )
+                    }
+                    item(key = "speaker_color") {
+                        val toggleColor: () -> Unit = {
+                            val next = if (speakerColorMode == SpeakerColorMode.ALBUM) SpeakerColorMode.GRAPHITE else SpeakerColorMode.ALBUM
+                            TvSettings.setTvSpeakerColorMode(next)
+                        }
+                        TvListRow(
+                            title = "Speaker Color",
+                            value = speakerColorModeLabel(speakerColorMode),
+                            modifier = Modifier.onLeftRightKey(toggleColor),
+                            onClick = toggleColor,
+                        )
+                    }
+                    item(key = "speaker_motion") {
+                        TvListRow(
+                            title = "Move with the Music",
+                            subtitle = "The cone follows the song's bass while it plays.",
+                            value = if (speakerMoveWithMusic) "On" else "Off",
+                            onClick = { TvSettings.setTvSpeakerMoveWithMusic(!speakerMoveWithMusic) },
+                        )
+                    }
+                    item(key = "speaker_bg") {
+                        TvListRow(
+                            title = "Player Background",
+                            value = playerStyle.label,
+                            modifier = Modifier.onLeftRightKey {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                            onClick = {
+                                val next = if (playerStyle == TvPlayerStyle.DEFAULT) TvPlayerStyle.AMOLED else TvPlayerStyle.DEFAULT
+                                TvSettings.setTvPlayerStyle(next)
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -492,6 +584,7 @@ private fun LayoutPreviewCard(
     vinylFullDisc: Boolean,
     tapeDeckWholeReels: Boolean,
     tapeDeckReelsLevel: Boolean,
+    speakerFull: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -534,7 +627,7 @@ private fun LayoutPreviewCard(
                 val w = size.width
                 val h = size.height
                 when (option) {
-                    NowPlayingLayout.DEFAULT, NowPlayingLayout.SPEAKER -> {
+                    NowPlayingLayout.DEFAULT -> {
                         val art = h * 0.58f
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.85f),
@@ -660,6 +753,41 @@ private fun LayoutPreviewCard(
                             drawCircle(Color.White.copy(alpha = 0.88f), radius = reelR * 0.36f, center = c)
                             drawCircle(Color(0xFF181920), radius = reelR * 0.12f, center = c)
                         }
+                        val rx = w * 0.56f
+                        for (row in 0..2) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = if (row == 1) 0.88f else 0.34f),
+                                topLeft = Offset(rx, h * (0.29f + row * 0.17f)),
+                                size = Size(w * (0.32f - row * 0.03f), h * 0.09f),
+                                cornerRadius = CornerRadius(4.dp.toPx()),
+                            )
+                        }
+                    }
+
+                    NowPlayingLayout.SPEAKER -> {
+                        val radius = if (speakerFull) h * 0.40f else h * 0.54f
+                        val center = Offset(if (speakerFull) w * 0.27f else w * 0.13f, h * 0.50f)
+                        drawCircle(Color(0xFF4A4D5C), radius = radius, center = center)
+                        drawCircle(Color(0xFF121318), radius = radius * 0.84f, center = center)
+                        drawCircle(Color(0xFF6B6F80), radius = radius * 0.70f, center = center)
+                        drawCircle(
+                            Color.Black.copy(alpha = 0.30f),
+                            radius = radius * 0.54f,
+                            center = center,
+                            style = Stroke(1.dp.toPx()),
+                        )
+                        drawCircle(Color(0xFF181920), radius = radius * 0.38f, center = center)
+                        drawCircle(Color.White.copy(alpha = 0.88f), radius = radius * 0.32f, center = center)
+                        val arcR = radius * 0.92f
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.92f),
+                            startAngle = if (speakerFull) 130f else -70f,
+                            sweepAngle = if (speakerFull) 150f else 80f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - arcR, center.y - arcR),
+                            size = Size(arcR * 2f, arcR * 2f),
+                            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
+                        )
                         val rx = w * 0.56f
                         for (row in 0..2) {
                             drawRoundRect(

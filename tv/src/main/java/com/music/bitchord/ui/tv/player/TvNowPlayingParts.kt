@@ -94,6 +94,7 @@ import com.music.bitchord.data.model.AutoplayMode
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.data.settings.VinylAppearance
@@ -111,6 +112,7 @@ import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.SyncedLyricsPanel
 import com.music.bitchord.ui.player.TvPosterArtworkPanel
 import com.music.bitchord.ui.player.TvPosterInteractiveLyricsPanel
+import com.music.bitchord.ui.player.TvSpeakerStage
 import com.music.bitchord.ui.player.TvTapeDeckStage
 import com.music.bitchord.ui.player.TvVinylTurntableStage
 import com.music.bitchord.ui.player.rememberArtworkMesh
@@ -587,32 +589,129 @@ internal fun TvTapeDeckNowPlayingStage(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "tapeDeckLyricsFade")
+    TvDeckNowPlayingStage(
+        song = song,
+        isPlaying = isPlaying,
+        position = position,
+        lyrics = lyrics,
+        subLines = subLines,
+        subAlpha = subAlpha,
+        showLyrics = showLyrics,
+        lyricsLoading = lyricsLoading,
+        interactiveLyrics = interactiveLyrics,
+        whole = wholeReels,
+        accent = accent,
+        controlsVisible = controlsVisible,
+        onSeek = onSeek,
+        modifier = modifier,
+    ) { deckModifier ->
+        TvTapeDeckStage(
+            song = song,
+            artworkUrl = song.thumbnailUrl,
+            style = tapeDeckAppearance,
+            palette = accent,
+            isPlaying = isPlaying,
+            position = position,
+            durationMs = durationMs,
+            scrubTargetMs = scrubTargetMs,
+            wholeReels = wholeReels,
+            reelsLevel = reelsLevel,
+            reduceMotion = reduceMotion,
+            modifier = deckModifier,
+        )
+    }
+}
+
+/**
+ * Speaker stage for TV landscape Now Playing: the whole speaker or a close-up, plus Normal or Interactive lyrics on
+ * the right.
+ */
+@Composable
+internal fun TvSpeakerNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    showLyrics: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    speakerAppearance: SpeakerAppearance,
+    accent: Color,
+    reduceMotion: Boolean,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvDeckNowPlayingStage(
+        song = song,
+        isPlaying = isPlaying,
+        position = position,
+        lyrics = lyrics,
+        subLines = subLines,
+        subAlpha = subAlpha,
+        showLyrics = showLyrics,
+        lyricsLoading = lyricsLoading,
+        interactiveLyrics = interactiveLyrics,
+        whole = speakerAppearance.fullSpeaker,
+        accent = accent,
+        controlsVisible = controlsVisible,
+        onSeek = onSeek,
+        modifier = modifier,
+    ) { deckModifier ->
+        TvSpeakerStage(
+            song = song,
+            artworkUrl = song.thumbnailUrl,
+            style = speakerAppearance,
+            palette = accent,
+            isPlaying = isPlaying,
+            position = position,
+            durationMs = durationMs,
+            scrubTargetMs = scrubTargetMs,
+            reduceMotion = reduceMotion,
+            modifier = deckModifier,
+        )
+    }
+}
+
+/** The page Tape Deck and Speaker share: the [deck] on the left, lyrics or the title on the right. */
+@Composable
+private fun TvDeckNowPlayingStage(
+    song: Song,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    lyrics: List<LyricLine>,
+    subLines: List<LyricLine>?,
+    subAlpha: Float,
+    showLyrics: Boolean,
+    lyricsLoading: Boolean,
+    interactiveLyrics: Boolean,
+    /** All of the deck is shown, with a margin; otherwise it runs off the screen's edges. */
+    whole: Boolean,
+    accent: Color,
+    controlsVisible: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier,
+    deck: @Composable (Modifier) -> Unit,
+) {
+    val underControls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(320), label = "deckLyricsFade")
     Box(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    start = if (wholeReels) 24.dp else 0.dp,
+                    start = if (whole) 24.dp else 0.dp,
                     end = 44.dp,
-                    top = if (wholeReels) 20.dp else 0.dp,
-                    bottom = if (wholeReels) 20.dp else 0.dp,
+                    top = if (whole) 20.dp else 0.dp,
+                    bottom = if (whole) 20.dp else 0.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TvTapeDeckStage(
-                song = song,
-                artworkUrl = song.thumbnailUrl,
-                style = tapeDeckAppearance,
-                palette = accent,
-                isPlaying = isPlaying,
-                position = position,
-                durationMs = durationMs,
-                scrubTargetMs = scrubTargetMs,
-                wholeReels = wholeReels,
-                reelsLevel = reelsLevel,
-                reduceMotion = reduceMotion,
-                modifier = Modifier
+            deck(
+                Modifier
                     .weight(0.50f)
                     .fillMaxHeight(),
             )
@@ -623,14 +722,14 @@ internal fun TvTapeDeckNowPlayingStage(
                     .padding(
                         start = 24.dp,
                         top = when {
-                            !wholeReels && interactiveLyrics -> 36.dp
-                            !wholeReels -> 28.dp
+                            !whole && interactiveLyrics -> 36.dp
+                            !whole -> 28.dp
                             interactiveLyrics -> 16.dp
                             else -> 8.dp
                         },
                         bottom = when {
-                            !wholeReels && interactiveLyrics -> 44.dp
-                            !wholeReels -> 28.dp
+                            !whole && interactiveLyrics -> 44.dp
+                            !whole -> 28.dp
                             interactiveLyrics -> 24.dp
                             else -> 8.dp
                         },
@@ -662,7 +761,7 @@ internal fun TvTapeDeckNowPlayingStage(
             }
         }
         // Subtle bottom contrast scrim only while TvTransport is visible so title, artist,
-        // codec info, and seekbar stay legible over bright metallic reels without dimming
+        // codec info, and seekbar stay legible over a bright deck without dimming
         // the deck when controls auto-hide.
         if (underControls > 0.01f) {
             Box(

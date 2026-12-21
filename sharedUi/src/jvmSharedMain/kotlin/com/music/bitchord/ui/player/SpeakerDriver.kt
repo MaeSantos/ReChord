@@ -960,7 +960,7 @@ internal fun SpeakerDriver(
     dropElevation: () -> Float,
     whole: Boolean,
     current: Boolean,
-    /** A look to show instead of the saved one (the appearance page's preview). */
+    /** A look to show instead of the saved one (the appearance page's preview, and Android TV). */
     appearance: SpeakerAppearance? = null,
     /** Centre the speaker in its box (the appearance page's preview). */
     centered: Boolean = false,
@@ -1366,11 +1366,13 @@ internal fun SpeakerScrubber(
     recordLanded: Boolean,
     onNeedleSeated: (Boolean) -> Unit,
     whole: Boolean,
+    /** A look to follow instead of the saved one (Android TV keeps its own). */
+    appearance: SpeakerAppearance? = null,
 ) {
     val reportSeated by rememberUpdatedState(onNeedleSeated)
     LaunchedEffect(recordLanded, reduced) { reportSeated(recordLanded || reduced) }
-    val look by PlayerSettings.speakerAppearance.collectAsStateWithLifecycle()
-    val full = look.fullSpeaker
+    val savedLook by PlayerSettings.speakerAppearance.collectAsStateWithLifecycle()
+    val full = (appearance ?: savedLook).fullSpeaker
     var seeking by remember { mutableStateOf(false) }
     val knobGrow by animateFloatAsState(
         if (seeking) 1f else 0f,
