@@ -842,7 +842,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                         Box(Modifier.fillMaxSize().then(gesture).then(artHold)) {
                                             for ((slot, track) in tracks) {
                                                 val current = slot == 0
-                                                if (!current && !swipingNow) continue
+                                                if (!current && (!swipingNow || deckHoldsStill(layout))) continue
                                                 key(track.swipeIdentity) {
                                                     val request = when (slot) {
                                                         -1 -> prevCoverModel
@@ -1133,7 +1133,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                         
                                         for ((slot, track) in tracks) {
                                             val current = slot == 0
-                                            if (!current && !swipingNow) continue
+                                            if (!current && (!swipingNow || deckHoldsStill(layout))) continue
                                             key(track.swipeIdentity) {
                                                 val request = when (slot) {
                                                     -1 -> prevCoverModel
