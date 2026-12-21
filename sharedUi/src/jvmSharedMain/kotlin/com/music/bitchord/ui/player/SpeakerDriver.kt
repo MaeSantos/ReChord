@@ -120,14 +120,22 @@ internal class SpeakerArc(val start: Float, val end: Float) {
     }
 }
 
-/** The close-up's arc: through the right-hand side that is always on screen. */
+/** The close-up's arc: through the right-hand side that is always on screen. It starts later to clear the pull handle. */
 internal val SPEAKER_CROPPED_ARC = SpeakerArc(20f, 165f)
+
+// The room the player's pull handle takes at the top centre in portrait, with the seek knob beside it: how far it
+// reaches either side of the middle and below the status bar, as shares of the width (sized for the narrowest screens).
+private const val HANDLE_REACH = 0.105f
+private const val HANDLE_DEPTH = 0.09f
+
+// How far below the status bar a touch is still the handle's, as a share of the width.
+private const val HANDLE_TOUCH = 0.05f
 
 /** The whole speaker's arc: round it like a volume knob, with its gap at the bottom for the time. */
 internal val SPEAKER_FULL_ARC = SpeakerArc(-140f, 140f)
 
 // Screws round the frame, in degrees clockwise from 12 o'clock.
-private val SPEAKER_SCREWS = floatArrayOf(-10f, 35f, 80f, 125f, 170f, 215f, 260f, 305f)
+internal val SPEAKER_SCREWS = floatArrayOf(-10f, 35f, 80f, 125f, 170f, 215f, 260f, 305f)
 
 // How far the cone travels at full excursion, and how much further the screen in its centre goes.
 internal const val CONE_TRAVEL = 0.07f
@@ -371,10 +379,15 @@ internal class SpeakerGeometry(
 ) {
     val radius: Float
     val center: Offset
-    val arc: SpeakerArc = if (full && !centered) SPEAKER_FULL_ARC else SPEAKER_CROPPED_ARC
+    val arc: SpeakerArc
 
-    /** Turns the frame so the time under the whole speaker sits between two screws, not over one. */
-    val screwTurn = if (full && !centered) -12.5f else 0f
+    /** The player's pull handle, whose touches are never the arc's; null where it is not above the speaker. */
+    private val handle: Rect? = if (centered || landscape) null else Rect(
+        size.width * (0.5f - HANDLE_REACH), 0f, size.width * (0.5f + HANDLE_REACH), mountTopInset + size.width * HANDLE_TOUCH,
+    )
+
+    /** Turns the frame so no screw sits under the time (the whole speaker) or the pull handle (the close-up). */
+    val screwTurn: Float
 
     init {
         when {
@@ -394,6 +407,33 @@ internal class SpeakerGeometry(
                 center = record.center
             }
         }
+        val start = if (centered || full || landscape) SPEAKER_CROPPED_ARC.start else startClearOfHandle(size, mountTopInset)
+        arc = when {
+            full && !centered -> SPEAKER_FULL_ARC
+            start > SPEAKER_CROPPED_ARC.start -> SpeakerArc(start, SPEAKER_CROPPED_ARC.end)
+            else -> SPEAKER_CROPPED_ARC
+        }
+        screwTurn = when {
+            centered -> 0f
+            full -> -12.5f
+            landscape -> 0f
+            // Puts the handle midway between two screws, wherever the screen's shape has it on the frame.
+            else -> {
+                val under = angleOf(Offset(size.width / 2f, mountTopInset + size.width * HANDLE_TOUCH / 2f)) - 12.5f
+                under - 45f * floor(under / 45f + 0.5f)
+            }
+        }
+    }
+
+    /** Where the close-up's arc can start without running under the player's pull handle. */
+    private fun startClearOfHandle(size: Size, topInset: Int): Float {
+        var start = SPEAKER_CROPPED_ARC.start
+        for (angle in SPEAKER_CROPPED_ARC.start.toInt()..70) {
+            val at = pointAt(angle.toFloat(), arcRadius)
+            val under = abs(at.x - size.width / 2f) < size.width * HANDLE_REACH && at.y < topInset + size.width * HANDLE_DEPTH
+            if (under) start = angle + 1f
+        }
+        return start
     }
 
     val arcRadius get() = radius * SPEAKER_ARC_FRACTION
@@ -416,6 +456,7 @@ internal class SpeakerGeometry(
 
     /** Whether [point] is on the seek arc, within [tolerance] of it. */
     fun onArc(point: Offset, tolerance: Float): Boolean {
+        if (handle?.contains(point) == true) return false
         val d = point - center
         val distance = sqrt(d.x * d.x + d.y * d.y)
         if (abs(distance - arcRadius) > tolerance) return false

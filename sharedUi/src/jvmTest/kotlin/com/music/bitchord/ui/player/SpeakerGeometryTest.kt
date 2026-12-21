@@ -58,6 +58,40 @@ class SpeakerGeometryTest {
     }
 
     @Test
+    fun theCloseUpArcStaysClearOfThePullHandle() {
+        // Width, height, status bar and controls top in dp: phones, a small player, a tablet, a near-square window.
+        for ((w, h, inset, bottom) in listOf(
+            listOf(427f, 952f, 52f, 640f), listOf(393f, 800f, 24f, 520f), listOf(360f, 640f, 24f, 400f),
+            listOf(320f, 480f, 0f, 260f), listOf(800f, 1280f, 24f, 900f), listOf(600f, 640f, 24f, 380f),
+        )) {
+            val g = SpeakerGeometry(Size(w, h), mountTopInset = inset.toInt(), maxDiscBottom = bottom)
+            // The handle is 38 by 5 dp, centred 7.5 dp under the status bar.
+            val left = w / 2f - 19f
+            val right = w / 2f + 19f
+            val bar = inset + 7.5f
+            for (step in 0..200) {
+                val knob = g.knob(step / 200f)
+                val dx = maxOf(left - knob.x, knob.x - right, 0f)
+                val dy = maxOf(kotlin.math.abs(knob.y - bar) - 2.5f, 0f)
+                assertTrue("The knob touches the handle on $w x $h at $step", kotlin.math.hypot(dx, dy) > 9f)
+            }
+            val whole = SpeakerGeometry(Size(w, h), mountTopInset = inset.toInt(), maxDiscBottom = bottom, full = true)
+            for (x in listOf(left, w / 2f, right)) {
+                val touch = androidx.compose.ui.geometry.Offset(x, bar)
+                assertFalse("A drag on the handle seeks on $w x $h", g.onArc(touch, 29f) || whole.onArc(touch, 29f))
+            }
+            for (screw in SPEAKER_SCREWS) {
+                val at = g.pointAt(screw + g.screwTurn, g.radius * SPEAKER_SCREW_FRACTION)
+                val dx = maxOf(left - at.x, at.x - right, 0f)
+                val dy = maxOf(kotlin.math.abs(at.y - bar) - 2.5f, 0f)
+                assertTrue("A screw is under the handle on $w x $h", kotlin.math.hypot(dx, dy) > g.radius * 0.03f)
+            }
+            assertTrue("Most of the arc is left: ${g.arc.sweep}", g.arc.sweep > 90f)
+            for (step in 0..20) assertTrue("All of it can be touched", g.onArc(g.knob(step / 20f), 1f) && whole.onArc(whole.knob(step / 20f), 1f))
+        }
+    }
+
+    @Test
     fun theWholeSpeakerFitsOnScreen() {
         val g = SpeakerGeometry(Size(393f, 800f), mountTopInset = 40, maxDiscBottom = 520f, full = true)
         assertTrue(g.center.x - g.radius >= 0f)
