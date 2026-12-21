@@ -72,7 +72,9 @@ class PrecisionAudioSinkTest {
         override fun getFormatSupport(format: Format): Int =
             formatSupportPredicate?.invoke(format) ?: formatSupportReturn
 
-        override fun getCurrentPositionUs(sourceEnded: Boolean): Long = 0L
+        var positionUs: Long = 0L
+
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long = positionUs
 
         override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
             this.configuredConfig = audioSinkConfig

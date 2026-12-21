@@ -75,6 +75,8 @@ class PrecisionAudioSink(
      * sink's to write; the spare stays quiet.
      */
     private val isAudible: () -> Boolean = { true },
+    /** Where the visualizers read what this output is playing. */
+    private val heard: HeardSpectrum = HeardSpectrum(),
 ) : ForwardingAudioSink(delegate) {
 
     /** Whether the precision Float32 DSP path is currently active for the configured format. */
@@ -437,6 +439,7 @@ class PrecisionAudioSink(
             outputByteBuffer.flip()
 
             val blockTimeUs = advanceTimestamp(presentationTimeUs, framesEmittedForInput)
+            observe(blockTimeUs)
             if (blockTimeUs != C.TIME_UNSET && configuredSampleRate > 0) {
                 processedEndUs = blockTimeUs + Util.sampleCountToDurationUs(decodedFrames.toLong(), configuredSampleRate)
             }
@@ -481,6 +484,12 @@ class PrecisionAudioSink(
         return !inputBuffer.hasRemaining() && !outputByteBuffer.hasRemaining()
     }
 
+    /** Files the processed block, which plays at [blockTimeUs], for the visualizers. */
+    private fun observe(blockTimeUs: Long) {
+        if (!PosterSpectrumTap.observing || blockTimeUs == C.TIME_UNSET) return
+        heard.observe(audioBlock.samples, audioBlock.channelCount, audioBlock.frameCount, configuredSampleRate, blockTimeUs)
+    }
+
     /** [presentationTimeUs] moved on by [frames], or left alone when the rate is unknown. */
     private fun advanceTimestamp(presentationTimeUs: Long, frames: Long): Long {
         if (frames <= 0L || configuredSampleRate <= 0 || presentationTimeUs == C.TIME_UNSET) {
@@ -515,6 +524,8 @@ class PrecisionAudioSink(
         // The delegate counts any silence the loop mix inserted, and none of the
         // frames it dropped; the player is told the track's own position.
         val position = delegatePosition - delegateOffsetUs
+        heard.heardAt(position)
+        if (isAudible()) PosterSpectrumTap.audible = heard
         val processed = processedEndUs
         if (processed != C.TIME_UNSET) {
             dspChain.transition.leadUs = (processed - position).coerceAtLeast(0L)
@@ -609,6 +620,7 @@ class PrecisionAudioSink(
             PcmBoundary.encode(sourceBlock = audioBlock, encoding = outEncoding, outputBuffer = outputByteBuffer)
             outputByteBuffer.flip()
             val blockUs = loopNextUs
+            observe(blockUs)
             loopNextUs += Util.sampleCountToDurationUs(frames.toLong(), configuredSampleRate)
             processedEndUs = loopNextUs
             pendingPresentationTimeUs = blockUs
@@ -672,6 +684,7 @@ class PrecisionAudioSink(
     }
 
     override fun flush() {
+        heard.clear()
         processedEndUs = C.TIME_UNSET
         dspChain.transition.leadUs = 0L
         loopInterrupted()
@@ -690,6 +703,7 @@ class PrecisionAudioSink(
     }
 
     override fun reset() {
+        heard.clear()
         processedEndUs = C.TIME_UNSET
         dspChain.transition.leadUs = 0L
         loopInterrupted()

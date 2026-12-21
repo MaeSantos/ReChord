@@ -72,6 +72,13 @@ class LyricsAutoSyncEngine(
                 val heard = FloatArray(totalFrames)
                 var validSamples = 0
 
+                // What was queued before listening began plays out first; nothing is known about it.
+                var waitedMs = 0L
+                while (PosterSpectrumTap.readVocalEnergy() < 0f && waitedMs < MAX_WAIT_FOR_SOUND_MS) {
+                    delay(frameMs)
+                    waitedMs += frameMs
+                }
+
                 for (i in 0 until totalFrames) {
                     delay(frameMs)
                     if (!isPlaying()) {
@@ -211,5 +218,9 @@ class LyricsAutoSyncEngine(
         val std = sqrt(sq / values.size).toFloat()
         if (std < 1e-4f) return null
         return FloatArray(values.size) { (values[it] - mean) / std }
+    }
+
+    private companion object {
+        const val MAX_WAIT_FOR_SOUND_MS = 3_000L
     }
 }

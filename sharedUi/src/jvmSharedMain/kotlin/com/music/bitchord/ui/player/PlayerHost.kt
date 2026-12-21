@@ -110,8 +110,11 @@ interface PlayerHost {
     /** Tells the host whether a player visualizer is actively on screen. */
     fun setVisualizerActive(active: Boolean) = Unit
 
-    /** Reads the latest live audio spectrum bars (0..1) into [out], returning false if inactive or silent. */
+    /** Reads the spectrum bars (0..1) of the audio being heard right now into [out], returning false if unknown. */
     fun readVisualizerSpectrum(out: FloatArray): Boolean = false
+
+    /** The bass (0..1) of the audio being heard right now, or negative if unknown. */
+    fun readVisualizerBass(): Float = -1f
 
     /** Live status of the one-tap Lyrics Auto-Sync engine. */
     val lyricsAutoSync: StateFlow<LyricsAutoSyncState> get() = DefaultLyricsAutoSync

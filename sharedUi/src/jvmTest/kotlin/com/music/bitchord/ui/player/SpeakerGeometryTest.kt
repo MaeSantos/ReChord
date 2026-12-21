@@ -264,16 +264,6 @@ class SpeakerGeometryTest {
     }
 
     @Test
-    fun theBassIsTheLoudestLowBand() {
-        val bands = FloatArray(24)
-        bands[2] = 0.5f
-        bands[10] = 1f
-        assertEquals(0.575f, speakerBass(bands), 0.0001f)
-        bands[0] = 1f
-        assertEquals(1f, speakerBass(bands), 0f)
-    }
-
-    @Test
     fun speakerColoursFollowTheChoice() {
         val graphite = speakerColors(SpeakerAppearance(), Color.Red)
         val album = speakerColors(SpeakerAppearance(colorMode = SpeakerColorMode.ALBUM), Color.Red)

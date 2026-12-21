@@ -151,8 +151,9 @@ private const val MAX_SWAP_STEP_MS = 34f
 /** The longest a song change waits for smooth frames before it starts anyway. */
 private const val MAX_SWAP_WAIT_NS = 250_000_000L
 
-// After this long without a spectrum frame, the cone falls back to the steady beat.
-private const val SPECTRUM_STALE_NS = 400_000_000L
+// After this long without hearing the music, the cone falls back to the steady beat. Shorter gaps are only the audio
+// that was already queued when the player opened, or a seek; a made-up beat there would fight the real one.
+private const val UNHEARD_NS = 3_000_000_000L
 
 private const val RIPPLE_NS = 600_000_000L
 private const val JOLT_NS = 90_000_000f
@@ -164,13 +165,6 @@ internal fun isDeck(layout: NowPlayingLayout): Boolean =
 /** Deck layouts that stay put on a swipe and play their own song change instead of sliding. */
 internal fun deckHoldsStill(layout: NowPlayingLayout): Boolean =
     layout == NowPlayingLayout.TAPE_DECK || layout == NowPlayingLayout.SPEAKER
-
-/** The bass the cone follows: the loudest of the lowest spectrum bands. */
-internal fun speakerBass(bands: FloatArray): Float {
-    var bass = 0f
-    for (i in 0 until minOf(4, bands.size)) if (bands[i] > bass) bass = bands[i]
-    return (bass * 1.15f).coerceIn(0f, 1f)
-}
 
 /** Whether the steady beat (for music whose bass can't be heard) falls between [from] and [to] seconds in. */
 internal fun speakerFallbackBeat(from: Float, to: Float): Boolean {
@@ -1058,9 +1052,8 @@ internal fun SpeakerDriver(
             if (current) SpeakerStage.jolt.floatValue = 0f
             return@LaunchedEffect
         }
-        val bands = FloatArray(24)
         var previous = withInfiniteAnimationFrameNanos { it }
-        var lastHeard = 0L
+        var lastHeard = previous
         var seconds = 0f
         try {
             while (true) {
@@ -1073,12 +1066,15 @@ internal fun SpeakerDriver(
                 var rest = swap.anticipation
                 if (playing) rest += speakerBreath(seconds) * swap.powerDown
                 if (playing && swap.powerDown > 0.5f) {
-                    if (current && PlayerPlatform.host.readVisualizerSpectrum(bands)) lastHeard = now
-                    val kick = if (lastHeard != 0L && now - lastHeard < SPECTRUM_STALE_NS) {
-                        val k = motion.beat.feed(speakerBass(bands), dt)
+                    val bass = if (current) PlayerPlatform.host.readVisualizerBass() else -1f
+                    val kick = if (bass >= 0f) {
+                        lastHeard = now
+                        val k = motion.beat.feed(bass, dt)
                         rest += motion.beat.sway * swap.powerDown
                         k
-                    } else if (speakerFallbackBeat(seconds - dt, seconds)) speakerFallbackKick(seconds) else 0f
+                    } else if (now - lastHeard > UNHEARD_NS && speakerFallbackBeat(seconds - dt, seconds)) {
+                        speakerFallbackKick(seconds)
+                    } else 0f
                     if (kick > 0f) {
                         motion.spring.kick(kick * swap.powerDown)
                         if (kick >= 0.6f) motion.ripples.emit(now, kick)

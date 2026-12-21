@@ -85,6 +85,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun readVisualizerSpectrum(out: FloatArray): Boolean =
         com.music.bitchord.playback.audio.PosterSpectrumTap.read(out)
 
+    override fun readVisualizerBass(): Float =
+        com.music.bitchord.playback.audio.PosterSpectrumTap.readBass()
+
     override val lyricsAutoSync get() = autoSyncEngine.state
 
     override fun startLyricsAutoSync(
