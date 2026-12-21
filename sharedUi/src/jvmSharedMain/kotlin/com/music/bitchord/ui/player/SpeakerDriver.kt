@@ -89,7 +89,7 @@ import kotlin.random.Random
 internal const val SPEAKER_SCREW_FRACTION = 0.962f
 internal const val SPEAKER_ARC_FRACTION = 0.915f
 private const val SPEAKER_GASKET_FRACTION = 0.885f
-private const val SPEAKER_SURROUND_OUTER = 0.86f
+internal const val SPEAKER_SURROUND_OUTER = 0.86f
 internal const val SPEAKER_CONE_FRACTION = 0.72f
 internal const val SPEAKER_CAP_FRACTION = 0.33f
 private const val SPEAKER_RIDGES = 14
@@ -130,8 +130,8 @@ internal val SPEAKER_FULL_ARC = SpeakerArc(-140f, 140f)
 private val SPEAKER_SCREWS = floatArrayOf(-10f, 35f, 80f, 125f, 170f, 215f, 260f, 305f)
 
 // How far the cone travels at full excursion, and how much further the screen in its centre goes.
-private const val CONE_TRAVEL = 0.055f
-private const val SCREEN_TRAVEL = 0.02f
+internal const val CONE_TRAVEL = 0.07f
+private const val SCREEN_TRAVEL = 0.045f
 
 // The steady beat used when the music's bass cannot be heard.
 internal const val SPEAKER_FALLBACK_BPM = 118f
@@ -170,28 +170,81 @@ internal fun speakerFallbackBeat(from: Float, to: Float): Boolean {
     return floor(to / period) > floor(from / period)
 }
 
+/** How hard the steady beat at [seconds] kicks: a strong beat, then a lighter one. */
+internal fun speakerFallbackKick(seconds: Float): Float =
+    if (floor(seconds * SPEAKER_FALLBACK_BPM / 60f).toInt() % 2 == 0) 1f else 0.6f
+
+/** The slow drift that keeps the cone alive between beats while music plays, [seconds] in. */
+internal fun speakerBreath(seconds: Float): Float {
+    val turn = 2f * PI.toFloat() * seconds
+    return 0.13f * sin(turn * 0.7f) + 0.06f * sin(turn * 1.9f)
+}
+
 /**
- * The cone on its suspension: a kick throws it out, it overshoots, recoils past rest and rings out. That recoil is
- * what makes a beat read as a punch rather than a swell. [pos] is the excursion: 1 is a full push toward the
- * listener, below 0 the cone is drawn in.
+ * The cone on its suspension. A kick throws it out at once; the push then lets go gradually, so the cone sinks back,
+ * dips a little past rest and settles. [pos] is the excursion: 1 is a full push toward the listener, below 0 the cone
+ * is drawn in.
  */
-internal class SpeakerSpring(private val hz: Float = 8f, private val damping: Float = 0.32f) {
+internal class SpeakerSpring {
     var pos = 0f
         private set
-    var vel = 0f
-        private set
+    private var vel = 0f
+
+    // The push of the last kicks, and the air drawn in behind it, which pulls the cone past rest on the way back.
+    private var push = 0f
+    private var draw = 0f
 
     fun kick(strength: Float) {
+        push = (push + strength * KICK_PUSH).coerceAtMost(2f)
         vel += strength * KICK_VELOCITY
     }
 
     fun step(dt: Float, rest: Float) {
-        val w = 2f * PI.toFloat() * hz
+        val w = 2f * PI.toFloat() * HZ
         var left = dt.coerceIn(0f, 0.05f)
         while (left > 0f) {
             val h = min(left, 0.004f)
-            vel += (-w * w * (pos - rest) - 2f * damping * w * vel) * h
-            pos = (pos + vel * h).coerceIn(-0.7f, 1.4f)
+            push *= exp(-h / 0.15f)
+            draw += (push - draw) * h / 0.2f
+            val target = rest + push - 0.8f * draw
+            vel += (-w * w * (pos - target) - 2f * DAMPING * w * vel) * h
+            pos = (pos + vel * h).coerceIn(MIN, MAX)
+            left -= h
+        }
+    }
+
+    val settled: Boolean get() = abs(pos) < 0.002f && abs(vel) < 0.02f && push < 0.002f && draw < 0.002f
+
+    fun reset() {
+        pos = 0f
+        vel = 0f
+        push = 0f
+        draw = 0f
+    }
+
+    companion object {
+        private const val HZ = 9f
+        private const val DAMPING = 0.5f
+        private const val KICK_PUSH = 1.2f
+        private const val KICK_VELOCITY = 14f
+        const val MIN = -0.7f
+        const val MAX = 1.4f
+    }
+}
+
+/** The screen in the cone's centre: it hangs on the cone a little loosely, so it follows a moment late. */
+internal class SpeakerFollower {
+    var pos = 0f
+        private set
+    private var vel = 0f
+
+    fun step(dt: Float, target: Float) {
+        val w = 2f * PI.toFloat() * 5f
+        var left = dt.coerceIn(0f, 0.05f)
+        while (left > 0f) {
+            val h = min(left, 0.004f)
+            vel += (w * w * (target - pos) - w * vel) * h
+            pos = (pos + vel * h).coerceIn(-1f, 1.6f)
             left -= h
         }
     }
@@ -202,29 +255,45 @@ internal class SpeakerSpring(private val hz: Float = 8f, private val damping: Fl
         pos = 0f
         vel = 0f
     }
-
-    companion object {
-        const val KICK_VELOCITY = 80f
-    }
 }
 
-/** Finds the beats in the bass: a sharp rise above its recent level, at most one every 110 ms. */
+/**
+ * Reads the bass two ways: [feed] finds the beats (a sharp rise above the recent level, at most one every 110 ms) and
+ * [sway] is the cone's movement between them, riding the bass line up and down. Bass is taken against the loudest of
+ * the last few seconds, so a quiet song moves the cone too, and glided over, as new readings can be far apart.
+ */
 internal class SpeakerBeat {
-    /** The bass over the last quarter second or so. */
-    var slow = 0f
-        private set
+    // The bass over the last quarter second, the last second or so, and as the cone follows it.
+    private var slow = 0f
+    private var peak = 0f
+    private var average = 0f
+    private var level = 0f
     private var last = 0f
     private var sinceKick = 1f
 
-    /** Feeds [bass] after [dt] seconds; returns how hard to kick the cone, or 0 when this is no beat. */
-    fun feed(bass: Float, dt: Float): Float {
+    /** Where the bass itself holds the cone: out on a swell, in when it drops below its usual level. */
+    val sway: Float get() = 1.2f * (level - 0.75f * average)
+
+    /** Feeds [heard] bass after [dt] seconds; returns how hard to kick the cone, or 0 when this is no beat. */
+    fun feed(heard: Float, dt: Float): Float {
         sinceKick += dt
-        val onset = bass - slow > 0.10f && bass > last && sinceKick >= 0.11f
-        slow += (bass - slow) * (1f - exp(-dt / 0.25f))
+        peak = max(heard, peak * exp(-dt / 8f))
+        val bass = heard / max(peak, QUIETEST)
+        val rise = bass - slow
+        val onset = rise > 0.10f && bass > last && sinceKick >= 0.11f
+        slow += rise * (1f - exp(-dt / 0.25f))
+        average += (bass - average) * (1f - exp(-dt / 1.2f))
+        level += (bass - level) * (1f - exp(-dt / if (bass > level) 0.07f else 0.25f))
         last = bass
         if (!onset) return 0f
         sinceKick = 0f
-        return 0.35f + 0.65f * bass
+        // Both how sudden and how loud it is count, so a light beat stays light and a drop lands.
+        return ((0.35f + 1.4f * rise) * (0.5f + 0.5f * bass * bass)).coerceAtMost(1.05f)
+    }
+
+    private companion object {
+        /** Bass below this counts as quiet however quiet the song is, so near silence does not pump the cone. */
+        const val QUIETEST = 0.15f
     }
 }
 
@@ -279,7 +348,7 @@ internal class SpeakerSwap(t: Float) {
         const val ON_FROM = 440f / SWAP_MS
         const val PULL_FROM = 520f / SWAP_MS
         const val LANDS = 600f / SWAP_MS
-        const val KICK = 1.8f
+        const val KICK = 1.4f
 
         /** How long the new song's colours take to come in: as long as its screen does. */
         const val COLOR_MS = 160
@@ -480,9 +549,13 @@ private object SpeakerGrain {
 /** The cone's motion: its suspension, the beats it follows, the rings of air it pushes out. */
 private class SpeakerMotion {
     val spring = SpeakerSpring()
+    val follower = SpeakerFollower()
     val beat = SpeakerBeat()
     val ripples = SpeakerRipples()
     val excursion = mutableFloatStateOf(0f)
+
+    /** The screen's own excursion, a moment behind the cone's. */
+    val screen = mutableFloatStateOf(0f)
     val rippleTick = mutableLongStateOf(0L)
 
     /** Bumped to wake the motion clock: a song change or a tap while it rests. */
@@ -539,7 +612,7 @@ private fun lobes(center: Offset, peaks: FloatArray, alpha: Float, width: Float 
     return Brush.sweepGradient(*stops, center = center)
 }
 
-/** The frame, gasket, screws and rubber surround: everything of the speaker that does not move. */
+/** The frame, gasket and screws: everything of the speaker that does not move. */
 private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, colors: SpeakerColors, shadow: Boolean, grain: Brush) {
     val r = g.radius
     val c = g.center
@@ -570,17 +643,40 @@ private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, colors: SpeakerColors
         val angle = screw + g.screwTurn
         drawScrew(g.pointAt(angle, r * SPEAKER_SCREW_FRACTION), r * 0.024f, angle, colors)
     }
+}
 
-    // The rubber surround: a roll, dark where it meets the frame and the cone, lit along its crest.
-    val inner = SPEAKER_CONE_FRACTION * r
-    val outer = SPEAKER_SURROUND_OUTER * r
+/** What [drawSpeakerSurround] reuses from draw to draw: the light and the shade along the roll. */
+private class SurroundLight(center: Offset) {
+    val crest = lobes(center, floatArrayOf(LIGHT), 0.22f, 95f)
+    val shade = lobes(center, floatArrayOf(AWAY), 0.17f, 95f, Color.Black)
+}
+
+/**
+ * The rubber surround: a roll glued to the frame outside and to the cone inside. With the cone at [push] its inner
+ * edge goes along, so the roll narrows and its crest leans toward the cone on a push, and widens and leans back on a
+ * pull. [glow] is how much light the rings have.
+ */
+private fun DrawScope.drawSpeakerSurround(
+    g: SpeakerGeometry,
+    colors: SpeakerColors,
+    light: SurroundLight,
+    grain: Brush,
+    push: Float,
+    glow: Float = 1f,
+) {
+    val c = g.center
+    val outer = SPEAKER_SURROUND_OUTER * g.radius
+    val rim = g.coneRadius * (1f + CONE_TRAVEL * push)
+    // Tucked a little under the cone, so no gap shows along its edge.
+    val inner = rim - g.radius * 0.01f
     val width = outer - inner
     val mid = (inner + outer) / 2f
     val f0 = inner / outer
-    val rubber = lerp(colors.surround, Color.White, 0.10f)
+    val crestAt = surroundCrest(push)
+    val rubber = lerp(colors.surround, Color.White, (0.10f + 0.07f * push * glow).coerceIn(0.03f, 0.2f))
     drawCircle(
         Brush.radialGradient(
-            0f to colors.surround, f0 to lerp(colors.surround, Color.Black, 0.4f), (f0 + 1f) / 2f to rubber,
+            0f to colors.surround, f0 to lerp(colors.surround, Color.Black, 0.4f), f0 + (1f - f0) * crestAt to rubber,
             1f to lerp(colors.surround, Color.Black, 0.5f),
             center = c, radius = outer,
         ),
@@ -588,13 +684,30 @@ private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, colors: SpeakerColors
     )
     drawCircle(grain, mid, c, alpha = 0.05f, style = Stroke(width))
     // Each is a few soft strokes, widest and faintest first, that fade out along the roll rather than stop.
-    val crest = lobes(c, floatArrayOf(LIGHT), 0.11f, 95f)
-    val shade = lobes(c, floatArrayOf(AWAY), 0.17f, 95f, Color.Black)
+    val crest = inner + width * crestAt
+    val room = 2f * min(crest - inner, outer - crest)
+    val lit = (0.5f + 0.5f * push * glow).coerceIn(0.2f, 1f)
     for (share in floatArrayOf(0.5f, 0.3f, 0.14f)) {
-        drawCircle(crest, mid, c, style = Stroke(width * share))
-        drawCircle(shade, mid, c, style = Stroke(width * share * 1.4f))
+        drawCircle(light.crest, crest, c, alpha = lit, style = Stroke(room * share))
+        drawCircle(light.shade, crest, c, style = Stroke(room * share * 1.4f))
+    }
+    // The cone's shadow on the rubber, longer the further it stands out; drawn in, the whole roll falls into shade.
+    if (push > 0f) {
+        val fall = Offset(0.02f, 0.03f) * (g.radius * push)
+        drawCircle(
+            Brush.radialGradient(
+                0.9f to Color.Black.copy(alpha = (0.55f * push).coerceAtMost(0.6f)), 1f to Color.Transparent,
+                center = c + fall, radius = rim * 1.09f,
+            ),
+            mid, c, style = Stroke(width),
+        )
+    } else if (push < 0f) {
+        drawCircle(Color.Black.copy(alpha = (-0.4f * push).coerceAtMost(0.4f)), mid, c, style = Stroke(width))
     }
 }
+
+/** Where the surround's crest sits across its width with the cone at [push]: 0 at the cone, 1 at the frame. */
+internal fun surroundCrest(push: Float): Float = (0.5f - 0.17f * push).coerceIn(0.25f, 0.65f)
 
 /** A cross-head screw at [at], [sr] across, set into the frame. */
 private fun DrawScope.drawScrew(at: Offset, sr: Float, angle: Float, colors: SpeakerColors) {
@@ -748,7 +861,7 @@ private fun DrawScope.drawScreenBezel(c: Offset, cap: Float, push: Float, lit: F
         )
     }
     // Its shadow, longer as the screen pushes out toward the light.
-    val lift = cap * (0.07f + 0.05f * push.coerceIn(-1f, 1.4f))
+    val lift = cap * (0.07f + 0.08f * push.coerceIn(-0.8f, 1.5f))
     drawCircle(
         Brush.radialGradient(
             0.78f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent,
@@ -898,7 +1011,9 @@ internal fun SpeakerDriver(
     LaunchedEffect(spin, motionAllowed, reduced, foreground, current, trackKey, motion.poke.intValue) {
         if (!foreground || reduced) {
             motion.spring.reset()
+            motion.follower.reset()
             motion.excursion.floatValue = 0f
+            motion.screen.floatValue = 0f
             if (current) SpeakerStage.jolt.floatValue = 0f
             return@LaunchedEffect
         }
@@ -915,26 +1030,30 @@ internal fun SpeakerDriver(
                 val swap = SpeakerSwap(swapT.floatValue)
                 val playing = latestSpin && motionAllowed
                 var rest = swap.anticipation
+                if (playing) rest += speakerBreath(seconds) * swap.powerDown
                 if (playing && swap.powerDown > 0.5f) {
                     if (current && PlayerPlatform.host.readVisualizerSpectrum(bands)) lastHeard = now
                     val kick = if (lastHeard != 0L && now - lastHeard < SPECTRUM_STALE_NS) {
                         val k = motion.beat.feed(speakerBass(bands), dt)
-                        rest += motion.beat.slow * 0.25f * swap.powerDown
+                        rest += motion.beat.sway * swap.powerDown
                         k
-                    } else if (speakerFallbackBeat(seconds - dt, seconds)) 0.8f else 0f
+                    } else if (speakerFallbackBeat(seconds - dt, seconds)) speakerFallbackKick(seconds) else 0f
                     if (kick > 0f) {
                         motion.spring.kick(kick * swap.powerDown)
-                        if (kick >= 0.75f) motion.ripples.emit(now, kick)
+                        if (kick >= 0.6f) motion.ripples.emit(now, kick)
                     }
                 }
                 motion.spring.step(dt, rest)
+                motion.follower.step(dt, motion.spring.pos)
                 motion.excursion.floatValue = motion.spring.pos
+                motion.screen.floatValue = motion.follower.pos
                 val jolt = if (motion.joltStart == 0L) 0f else exp(-(now - motion.joltStart) / JOLT_NS).let { if (it < 0.01f) 0f else it }
                 if (current) SpeakerStage.jolt.floatValue = jolt
                 val ringing = motion.ripples.alive(now)
                 if (ringing) motion.rippleTick.longValue = now
-                if (!playing && motion.spring.settled && !ringing && jolt == 0f && swapT.floatValue >= 1f) {
+                if (!playing && motion.spring.settled && motion.follower.settled && !ringing && jolt == 0f && swapT.floatValue >= 1f) {
                     motion.excursion.floatValue = 0f
+                    motion.screen.floatValue = 0f
                     break
                 }
             }
@@ -973,6 +1092,7 @@ internal fun SpeakerDriver(
     }
 
     val excursion: () -> Float = { motion.excursion.floatValue }
+    val screenPush: () -> Float = { motion.screen.floatValue }
     val jolted: () -> Float = { if (current) SpeakerStage.jolt.floatValue else 0f }
     val density = LocalDensity.current
     val glowColor: () -> Color = { lerp(shownTone().takeUnless { it == Color.Unspecified } ?: Color.White, Color.White, 0.25f) }
@@ -1005,22 +1125,12 @@ internal fun SpeakerDriver(
         Box(
             Modifier.fillMaxSize().then(joltLayer).drawWithCache {
                 val frame = SpeakerGeometry(size, mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker)
-                val inner = SPEAKER_CONE_FRACTION * frame.radius
-                val outer = SPEAKER_SURROUND_OUTER * frame.radius
-                val mid = (inner + outer) / 2f
-                val crest = lobes(frame.center, floatArrayOf(LIGHT), 0.12f, 95f)
+                val light = SurroundLight(frame.center)
+                val grain = SpeakerGrain.brush()
                 onDrawBehind {
                     if (frame.radius <= 0f) return@onDrawBehind
-                    // The surround stretches as the cone moves: its crest catches more light on a push, less on a pull.
                     val glow = SpeakerStage.glow.floatValue.takeIf { current } ?: 1f
-                    val push = excursion().coerceIn(-1f, 1.4f)
-                    if (push > 0f) {
-                        val alpha = (push * glow).coerceAtMost(1f)
-                        drawCircle(crest, mid, frame.center, alpha = alpha, style = Stroke((outer - inner) * 0.45f))
-                        drawCircle(crest, mid, frame.center, alpha = alpha, style = Stroke((outer - inner) * 0.2f))
-                    } else if (push < 0f) {
-                        drawCircle(Color.Black.copy(alpha = 0.25f * -push), mid, frame.center, style = Stroke(outer - inner))
-                    }
+                    drawSpeakerSurround(frame, shownColors.value, light, grain, excursion(), glow)
                 }
             },
         )
@@ -1055,10 +1165,16 @@ internal fun SpeakerDriver(
                         val rc = size.minDimension / 2f
                         val cap = rc * SPEAKER_CAP_FRACTION / SPEAKER_CONE_FRACTION * BEZEL
                         val clip = Path().apply { addOval(Rect(c, rc)) }
-                        val sheen = lobes(c, floatArrayOf(LIGHT - 5f, AWAY - 5f), 0.12f)
+                        val sheen = lobes(c, floatArrayOf(LIGHT - 5f, AWAY - 5f), 0.16f)
+                        // Drawn in, the cone is deeper, so it darkens toward its centre and along its edge.
+                        val depth = Brush.radialGradient(
+                            cap / rc to Color.Black, 0.8f to Color.Black.copy(alpha = 0.25f), 1f to Color.Black.copy(alpha = 0.6f),
+                            center = c, radius = rc,
+                        )
                         onDrawBehind {
                             val push = excursion()
                             if (push > 0.02f) drawCircle(sheen, rc, c, alpha = push.coerceAtMost(1f))
+                            if (push < -0.02f) drawCircle(depth, rc, c, alpha = (-0.7f * push).coerceAtMost(0.5f))
                             val now = motion.rippleTick.longValue
                             if (now == 0L) return@onDrawBehind
                             val ripples = motion.ripples
@@ -1087,7 +1203,8 @@ internal fun SpeakerDriver(
                 )
                 // The screen in the centre: bezel and glow, the cover, then the glass.
                 val screenLift: Modifier = Modifier.graphicsLayer {
-                    val s = 1f + SCREEN_TRAVEL * excursion()
+                    // Inside the cone's own layer: take the cone's scale out and put the screen's, a moment behind, in.
+                    val s = (1f + (CONE_TRAVEL + SCREEN_TRAVEL) * screenPush()) / (1f + CONE_TRAVEL * excursion())
                     scaleX = s
                     scaleY = s
                 }
@@ -1098,7 +1215,7 @@ internal fun SpeakerDriver(
                 Box(
                     Modifier.align(Alignment.Center).requiredSize(capR * 2 * SCREEN_BOX).then(screenLift).drawBehind {
                         val c = Offset(size.width / 2f, size.height / 2f)
-                        drawScreenBezel(c, size.minDimension / 2f / SCREEN_BOX, excursion(), lit() * coverAlpha(), glowColor())
+                        drawScreenBezel(c, size.minDimension / 2f / SCREEN_BOX, screenPush(), lit() * coverAlpha(), glowColor())
                     },
                 )
                 Box(
@@ -1138,11 +1255,11 @@ internal fun SpeakerDriver(
                             drawPath(glass.grid, Color.Black.copy(alpha = 0.07f), style = Stroke(0.6f))
                             drawCircle(glass.vignette, r, c)
                             // The reflection slides a little as the screen moves toward the light.
-                            val shift = 3.dp.toPx() * excursion()
+                            val shift = 4.dp.toPx() * screenPush()
                             translate(-shift, -shift) { drawCircle(glass.reflection, r * 1.2f, c) }
                             drawCircle(glass.rimLight, r, c)
                             val glint = c - Offset(r * 0.48f, r * 0.52f) - Offset(shift, shift)
-                            val bright = (0.55f + 0.25f * excursion().coerceIn(0f, 1f) + 0.45f * motion.flash.value).coerceAtMost(1f)
+                            val bright = (0.55f + 0.25f * screenPush().coerceIn(0f, 1f) + 0.45f * motion.flash.value).coerceAtMost(1f)
                             drawCircle(
                                 Brush.radialGradient(listOf(Color.White.copy(alpha = bright), Color.Transparent), glint, r * 0.12f),
                                 r * 0.12f, glint,
@@ -1171,10 +1288,12 @@ internal fun SpeakerFinishSwatch(appearance: SpeakerAppearance, palette: Color, 
         modifier.drawWithCache {
             val g = SpeakerGeometry(size, centered = true)
             val grain = SpeakerGrain.brush()
+            val light = SurroundLight(g.center)
             val coneSize = Size(g.coneRadius * 2f, g.coneRadius * 2f)
             val texture = ConeTexture(coneSize, appearance.finish, density * 0.5f)
             onDrawBehind {
                 drawSpeakerFrame(g, colors, shadow = false, grain)
+                drawSpeakerSurround(g, colors, light, grain, 0f)
                 translate(g.center.x - g.coneRadius, g.center.y - g.coneRadius) {
                     drawSpeakerCone(texture, colors, appearance.finish, grain, density * 0.5f)
                 }

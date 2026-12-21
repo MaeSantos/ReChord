@@ -79,21 +79,101 @@ class SpeakerGeometryTest {
     }
 
     @Test
-    fun aKickOvershootsRecoilsAndSettles() {
+    fun aKickThrowsTheConeOutFastAndLetsItBackSlowly() {
         val spring = SpeakerSpring()
         spring.kick(1f)
+        val dt = 1f / 240f
         var peak = 0f
+        var peakAt = 0f
+        var halfAt = 0f
         var trough = 0f
         var t = 0f
-        while (t < 0.6f) {
-            spring.step(1f / 120f, 0f)
-            peak = maxOf(peak, spring.pos)
+        while (t < 1f) {
+            spring.step(dt, 0f)
+            t += dt
+            if (spring.pos > peak) {
+                peak = spring.pos
+                peakAt = t
+            }
+            if (halfAt == 0f && spring.pos < peak / 2f) halfAt = t
             trough = minOf(trough, spring.pos)
-            t += 1f / 120f
         }
         assertTrue("A full kick throws the cone right out: $peak", peak in 0.8f..1.2f)
-        assertTrue("It recoils past rest: $trough", trough < -0.2f)
-        assertTrue("And rings out", kotlin.math.abs(spring.pos) < 0.01f)
+        assertTrue("At once: $peakAt", peakAt < 0.06f)
+        assertTrue("It takes longer to come back: $peakAt out, $halfAt half way back", halfAt > 1.8f * peakAt)
+        assertTrue("It dips past rest: $trough", trough < -0.05f)
+        assertTrue("And settles: ${spring.pos}", kotlin.math.abs(spring.pos) < 0.03f)
+    }
+
+    @Test
+    fun theScreenFollowsTheConeAMomentLate() {
+        val spring = SpeakerSpring()
+        val screen = SpeakerFollower()
+        spring.kick(1f)
+        var conePeak = 0f
+        var conePeakAt = 0
+        var screenPeak = 0f
+        var screenPeakAt = 0
+        for (frame in 1..240) {
+            spring.step(1f / 240f, 0f)
+            screen.step(1f / 240f, spring.pos)
+            if (spring.pos > conePeak) { conePeak = spring.pos; conePeakAt = frame }
+            if (screen.pos > screenPeak) { screenPeak = screen.pos; screenPeakAt = frame }
+        }
+        assertTrue("$conePeakAt then $screenPeakAt", screenPeakAt > conePeakAt)
+        assertTrue("It still goes most of the way: $screenPeak of $conePeak", screenPeak > 0.6f * conePeak)
+    }
+
+    @Test
+    fun theConeRidesTheBassBetweenBeats() {
+        val beat = SpeakerBeat()
+        val dt = 1f / 60f
+        repeat(20) { beat.feed(0.95f, dt) }
+        repeat(60) { beat.feed(0.5f, dt) }
+        val steady = beat.sway
+        repeat(20) { beat.feed(0.9f, dt) }
+        val swell = beat.sway
+        repeat(45) { beat.feed(0.2f, dt) }
+        assertTrue("A swell pushes it out: $steady to $swell", swell > steady + 0.1f)
+        assertTrue("A drop draws it in: ${beat.sway}", beat.sway < 0f)
+    }
+
+    @Test
+    fun aHeavyBeatKicksMuchHarderThanALightOne() {
+        fun kick(from: Float, to: Float): Float {
+            val beat = SpeakerBeat()
+            repeat(20) { beat.feed(0.95f, 1f / 60f) }
+            repeat(60) { beat.feed(from, 1f / 60f) }
+            return beat.feed(to, 1f / 60f)
+        }
+        val light = kick(0.35f, 0.5f)
+        val heavy = kick(0.2f, 0.95f)
+        assertTrue("$light against $heavy", light > 0f && heavy > 2f * light)
+    }
+
+    @Test
+    fun aQuietSongStillMovesTheConeButSilenceDoesNot() {
+        fun strongest(quiet: Float, hit: Float): Float {
+            val beat = SpeakerBeat()
+            var kick = 0f
+            repeat(4) {
+                repeat(27) { beat.feed(quiet, 1f / 60f) }
+                kick = maxOf(kick, beat.feed(hit, 1f / 60f))
+            }
+            return kick
+        }
+        assertTrue(strongest(0.03f, 0.15f) > 0.5f)
+        assertEquals("Hiss is no beat", 0f, strongest(0.002f, 0.01f), 0f)
+    }
+
+    @Test
+    fun theSurroundStretchesWithTheConeButNeverPastItself() {
+        for (push in listOf(SpeakerSpring.MIN, 0f, 1f, SpeakerSpring.MAX)) {
+            val rim = SPEAKER_CONE_FRACTION * (1f + CONE_TRAVEL * push)
+            assertTrue("The cone stays inside the frame at $push", SPEAKER_SURROUND_OUTER - rim > 0.05f)
+            assertTrue(surroundCrest(push) in 0.2f..0.8f)
+        }
+        assertTrue("The crest leans toward the cone on a push", surroundCrest(1f) < surroundCrest(0f))
     }
 
     @Test
