@@ -1171,7 +1171,7 @@ internal fun SpeakerDriver(
                 }
             },
         )
-        if (g.radius > 0f) {
+        if (g.radius > 0f && g.capRadius >= 1f) {
             val coneR = with(density) { g.coneRadius.toDp() }
             val capR = with(density) { g.capRadius.toDp() }
             val coneLeft = with(density) { (g.center.x - g.coneRadius).toDp() }
@@ -1190,6 +1190,7 @@ internal fun SpeakerDriver(
             ) {
                 Box(
                     Modifier.fillMaxSize().drawWithCache {
+                        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
                         val texture = ConeTexture(size, look.finish, density.density)
                         val grain = SpeakerGrain.brush()
                         onDrawBehind { drawSpeakerCone(texture, shownColors.value, look.finish, grain, density.density) }
@@ -1198,6 +1199,7 @@ internal fun SpeakerDriver(
                 // Rings of air across the cone, and a little more light on it as it pushes out.
                 Box(
                     Modifier.fillMaxSize().drawWithCache {
+                        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
                         val c = Offset(size.width / 2f, size.height / 2f)
                         val rc = size.minDimension / 2f
                         val cap = rc * SPEAKER_CAP_FRACTION / SPEAKER_CONE_FRACTION * BEZEL
@@ -1251,6 +1253,7 @@ internal fun SpeakerDriver(
                 }
                 Box(
                     Modifier.align(Alignment.Center).requiredSize(capR * 2 * SCREEN_BOX).then(screenLift).drawBehind {
+                        if (size.minDimension <= 0f) return@drawBehind
                         val c = Offset(size.width / 2f, size.height / 2f)
                         drawScreenBezel(c, size.minDimension / 2f / SCREEN_BOX, screenPush(), lit() * coverAlpha(), glowColor())
                     },
@@ -1285,6 +1288,7 @@ internal fun SpeakerDriver(
                 }
                 Box(
                     Modifier.align(Alignment.Center).requiredSize(capR * 2).then(screenLift).clip(CircleShape).drawWithCache {
+                        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
                         val glass = ScreenGlass(size, density.density)
                         onDrawBehind {
                             val c = glass.center
@@ -1324,6 +1328,7 @@ internal fun SpeakerFinishSwatch(appearance: SpeakerAppearance, palette: Color, 
     Box(
         modifier.drawWithCache {
             val g = SpeakerGeometry(size, centered = true)
+            if (g.radius <= 0f || g.capRadius <= 0f) return@drawWithCache onDrawBehind {}
             val grain = SpeakerGrain.brush()
             val light = SurroundLight(g.center)
             val coneSize = Size(g.coneRadius * 2f, g.coneRadius * 2f)

@@ -322,10 +322,7 @@ object ArtworkSearchRepository {
                 val probeStream = resolver.openInputStream(uri) ?: return@runCatching null
                 probeStream.use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, targetMax)
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
+                val opts = buildBoundedDecodeOptions(bounds.outWidth, bounds.outHeight, targetMax)
                 val decodeStream = resolver.openInputStream(uri) ?: return@runCatching null
                 decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
             } ?: return@runCatching null
@@ -358,10 +355,7 @@ object ArtworkSearchRepository {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, targetMax)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
+            val opts = buildBoundedDecodeOptions(bounds.outWidth, bounds.outHeight, targetMax)
             BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
         } ?: return@runCatching null
         bitmapToNormalizedJpeg(decoded, crop = crop)
@@ -371,49 +365,69 @@ object ArtworkSearchRepository {
         source: Bitmap,
         crop: SquareCropSpec? = null,
     ): NormalizedJpeg? {
-        val w = source.width
-        val h = source.height
-        if (w <= 0 || h <= 0) {
-            source.recycle()
-            return null
-        }
-        val working = if (crop != null) {
-            val rect = computeSquareCropRect(w, h, crop)
-            if (rect.left == 0 && rect.top == 0 && rect.size == w && rect.size == h) {
-                source
-            } else {
-                Bitmap.createBitmap(source, rect.left, rect.top, rect.size, rect.size).also {
-                    if (it !== source) source.recycle()
+        var current = source
+        return try {
+            val w = current.width
+            val h = current.height
+            if (w <= 0 || h <= 0) return null
+            if (crop != null) {
+                val rect = computeSquareCropRect(w, h, crop)
+                if (!(rect.left == 0 && rect.top == 0 && rect.size == w && rect.size == h)) {
+                    val cropped = Bitmap.createBitmap(current, rect.left, rect.top, rect.size, rect.size)
+                    if (cropped !== current) {
+                        current.recycle()
+                        current = cropped
+                    }
                 }
             }
-        } else {
-            source
-        }
-        val ww = working.width
-        val wh = working.height
-        val longest = max(ww, wh)
-        val scaled = if (longest > MAX_COVER_SIDE) {
-            val scale = MAX_COVER_SIDE.toFloat() / longest.toFloat()
-            val nw = (ww * scale).roundToInt().coerceAtLeast(1)
-            val nh = (wh * scale).roundToInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(working, nw, nh, true).also {
-                if (it !== working) working.recycle()
+            val ww = current.width
+            val wh = current.height
+            val longest = max(ww, wh)
+            if (longest > MAX_COVER_SIDE) {
+                val scale = MAX_COVER_SIDE.toFloat() / longest.toFloat()
+                val nw = (ww * scale).roundToInt().coerceAtLeast(1)
+                val nh = (wh * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(current, nw, nh, true)
+                if (scaled !== current) {
+                    current.recycle()
+                    current = scaled
+                }
             }
-        } else {
-            working
-        }
-        return try {
             val out = ByteArrayOutputStream()
-            if (!scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
-            NormalizedJpeg(bytes = out.toByteArray(), width = scaled.width, height = scaled.height)
+            if (!current.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
+            NormalizedJpeg(bytes = out.toByteArray(), width = current.width, height = current.height)
         } finally {
-            scaled.recycle()
+            if (!current.isRecycled) {
+                current.recycle()
+            }
+        }
+    }
+
+    private fun buildBoundedDecodeOptions(
+        width: Int,
+        height: Int,
+        targetMax: Int,
+    ): BitmapFactory.Options {
+        val sample = computeInSampleSize(width, height, targetMax)
+        val sampledLongest = max(width, height) / sample
+        return BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            // On API 26–27 where ImageDecoder isn't available, exact density scaling keeps
+            // decoded bitmaps strictly <= targetMax without losing cover resolution on
+            // 1201–2399 px sources (e.g. 1400 px -> 1200 px instead of 700 px).
+            if (targetMax > 0 && sampledLongest > targetMax) {
+                inScaled = true
+                inDensity = sampledLongest
+                inTargetDensity = targetMax
+            }
         }
     }
 
     internal fun computeInSampleSize(width: Int, height: Int, maxSide: Int): Int {
         var sample = 1
         val longest = max(width, height)
+        if (maxSide <= 0) return 1
         while (longest / (sample * 2) >= maxSide) {
             sample *= 2
         }

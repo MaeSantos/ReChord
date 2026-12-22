@@ -387,6 +387,39 @@ class LocalMediaTagEnrichmentTest {
         assertTrue(FastAudioTagReader.SCHEMA_VERSION >= 8)
     }
 
+    @Test
+    fun malformedDffWithOverflowSubchunkSize_terminatesWithoutHang() {
+        val dir = Files.createTempDirectory("rechord-dff-overflow-").toFile()
+        try {
+            val dff = File(dir, "malformed_overflow.dff")
+            // PROP chunk with SND + unknown subchunk whose 64-bit size = Long.MAX_VALUE - 11
+            // (previously overflowed `p + subSz` to negative and looped infinitely).
+            val propBody = ByteArrayOutputStream().apply {
+                write("SND ".toByteArray(Charsets.ISO_8859_1))
+                write("XXXX".toByteArray(Charsets.ISO_8859_1))
+                writeBe64(Long.MAX_VALUE - 11L)
+                write(ByteArray(16))
+            }.toByteArray()
+            val frm8Body = ByteArrayOutputStream().apply {
+                write("DSD ".toByteArray(Charsets.ISO_8859_1))
+                write("PROP".toByteArray(Charsets.ISO_8859_1))
+                writeBe64(propBody.size.toLong())
+                write(propBody)
+            }.toByteArray()
+            dff.writeBytes(
+                ByteArrayOutputStream().apply {
+                    write("FRM8".toByteArray(Charsets.ISO_8859_1))
+                    writeBe64(frm8Body.size.toLong())
+                    write(frm8Body)
+                }.toByteArray(),
+            )
+            // Must finish immediately rather than hanging in an infinite loop.
+            assertNull(FastAudioTagReader.readFile(dff))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun ByteArray.putLe16(off: Int, value: Int) {
         this[off] = (value and 0xFF).toByte()
         this[off + 1] = ((value ushr 8) and 0xFF).toByte()
@@ -411,6 +444,12 @@ class LocalMediaTagEnrichmentTest {
         write((value ushr 16) and 0xFF)
         write((value ushr 8) and 0xFF)
         write(value and 0xFF)
+    }
+
+    private fun ByteArrayOutputStream.writeBe64(value: Long) {
+        for (shift in 56 downTo 0 step 8) {
+            write(((value ushr shift) and 0xFFL).toInt())
+        }
     }
 
     private fun ByteArrayOutputStream.writeSyncSafe32(value: Int) {

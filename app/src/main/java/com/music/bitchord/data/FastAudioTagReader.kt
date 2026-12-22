@@ -873,38 +873,7 @@ object FastAudioTagReader {
         return parseId3v2Body(body, majorVersion, flags)
     }
 
-    /**
-     * Parses an already-loaded ID3v2 chunk without the 512 KB stream cap so tags stored
-     * after large embedded `APIC` artwork in WAV/AIFF/DSF/DFF containers are not dropped.
-     */
-    internal fun readId3v2Bytes(raw: ByteArray): FastTags? {
-        if (raw.size < 10) return null
-        if (raw[0] != 'I'.code.toByte() || raw[1] != 'D'.code.toByte() || raw[2] != '3'.code.toByte()) {
-            return null
-        }
-        val majorVersion = raw[3].toInt() and 0xFF
-        if (majorVersion !in 2..4) return null
-        val flags = raw[5].toInt() and 0xFF
-        val tagSize = syncSafe32(raw, 6)
-        if (tagSize <= 0) return null
-
-        val available = (raw.size - 10).coerceAtLeast(0)
-        val readLimit = tagSize.coerceAtMost(available)
-        if (readLimit <= 0) return null
-        val body = raw.copyOfRange(10, 10 + readLimit)
-        return parseId3v2Body(body, majorVersion, flags)
-    }
-
-    private fun parseId3v2Body(body: ByteArray, majorVersion: Int, flags: Int): FastTags? {
-        var offset = 0
-        // Skip extended header if present (guard against negative/corrupt 32-bit sizes).
-        if ((flags and 0x40) != 0 && offset + 4 <= body.size) {
-            val extSize = if (majorVersion == 4) syncSafe32(body, offset) else be32(body, offset)
-            val extSkip = if (majorVersion == 4) extSize.toLong() else extSize.toLong() + 4L
-            if (extSkip !in 1L..body.size.toLong()) return null
-            offset = extSkip.toInt()
-        }
-
+    private class Id3TagAccumulator {
         var title: String? = null
         var artist: String? = null
         var album: String? = null
@@ -923,106 +892,226 @@ object FastAudioTagReader {
         var rgTrackPeak: Float? = null
         var rgAlbumPeak: Float? = null
 
+        fun applyV22Frame(frameId: String, body: ByteArray, offset: Int, frameSize: Int) {
+            when (frameId) {
+                "TT2" -> decodeId3Text(body, offset, frameSize)?.let { title = it }
+                "TP1" -> decodeId3Text(body, offset, frameSize)?.let { artist = it }
+                "TAL" -> decodeId3Text(body, offset, frameSize)?.let { album = it }
+                "TP2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtist = it }
+                "TRK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
+                "TPA" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
+                "TCO" -> cleanId3Genre(decodeId3Text(body, offset, frameSize))?.let { genre = it }
+                "TYE" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { primaryYear = it }
+                "TOR" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { fallbackYear = it }
+            }
+        }
+
+        fun applyV23Frame(frameId: String, body: ByteArray, offset: Int, frameSize: Int) {
+            when (frameId) {
+                "TIT2" -> decodeId3Text(body, offset, frameSize)?.let { title = it }
+                "TPE1" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { artist = joinUniqueTagValue(artist, it) }
+                "TALB" -> decodeId3Text(body, offset, frameSize)?.let { album = it }
+                "TPE2" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
+                "TSOT" -> decodeId3Text(body, offset, frameSize)?.let { titleSort = it }
+                "TSOP" -> decodeId3Text(body, offset, frameSize)?.let { artistSort = it }
+                "TSOA" -> decodeId3Text(body, offset, frameSize)?.let { albumSort = it }
+                "TSO2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtistSort = it }
+                "TRCK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
+                "TPOS" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
+                "TCON" -> cleanId3Genre(decodeId3Text(body, offset, frameSize, joinMultiValue = true))?.let { genre = it }
+                "TDRC", "TYER" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { primaryYear = it }
+                "TDRL", "TDOR", "TORY" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { fallbackYear = it }
+                "TXXX" -> decodeId3Txxx(body, offset, frameSize)?.let { (desc, value) ->
+                    when (desc.uppercase(Locale.ROOT)) {
+                        "REPLAYGAIN_TRACK_GAIN" -> parseReplayGainDb(value)?.let { rgTrackDb = it }
+                        "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
+                        "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
+                        "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                        "TITLESORT" -> if (titleSort == null) titleSort = value
+                        "ARTISTSORT" -> if (artistSort == null) artistSort = value
+                        "ALBUMSORT" -> if (albumSort == null) albumSort = value
+                        "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
+                        "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASEDATE", "RELEASE_DATE" ->
+                            parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
+                    }
+                }
+                // RVA2 fallback (TXXX REPLAYGAIN_* always takes precedence regardless of frame order).
+                "RVA2" -> decodeId3Rva2(body, offset, frameSize)?.let { (ident, gainDb, peak) ->
+                    when {
+                        ident.equals("album", ignoreCase = true) -> {
+                            if (rgAlbumDb == null) rgAlbumDb = gainDb
+                            if (rgAlbumPeak == null && peak != null) rgAlbumPeak = peak
+                        }
+                        ident.equals("track", ignoreCase = true) -> {
+                            if (rgTrackDb == null) rgTrackDb = gainDb
+                            if (rgTrackPeak == null && peak != null) rgTrackPeak = peak
+                        }
+                    }
+                }
+            }
+        }
+
+        fun toFastTagsOrNull(): FastTags? {
+            val year = primaryYear ?: fallbackYear
+            if (title == null && artist == null && album == null && albumArtist == null &&
+                titleSort == null && artistSort == null && albumSort == null && albumArtistSort == null &&
+                trackNumber == null && discNumber == null && genre == null && year == null &&
+                rgTrackDb == null && rgAlbumDb == null && rgTrackPeak == null && rgAlbumPeak == null
+            ) return null
+            return FastTags(
+                title = title,
+                artist = artist,
+                album = album,
+                albumArtist = albumArtist,
+                titleSort = titleSort,
+                artistSort = artistSort,
+                albumSort = albumSort,
+                albumArtistSort = albumArtistSort,
+                trackNumber = trackNumber,
+                discNumber = discNumber,
+                genre = genre,
+                year = year,
+                replayGainTrackDb = rgTrackDb,
+                replayGainAlbumDb = rgAlbumDb,
+                replayGainTrackPeak = rgTrackPeak,
+                replayGainAlbumPeak = rgAlbumPeak,
+            )
+        }
+    }
+
+    /**
+     * Seek-backed ID3v2 parser for WAV/AIFF/DSF/DFF chunks on a [RandomAccessFile].
+     * Reads only text/ReplayGain frame payloads (<= 64 KB each) and seeks directly
+     * past `APIC`/binary frames so scanning large embedded covers allocates kilobytes
+     * rather than tens of megabytes per parallel worker.
+     */
+    internal fun readId3v2FromRandomAccessFile(
+        raf: RandomAccessFile,
+        startPos: Long,
+        chunkSize: Long,
+    ): FastTags? {
+        if (chunkSize < 10L) return null
+        raf.seek(startPos)
+        val header = ByteArray(10)
+        raf.readFully(header)
+        if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) {
+            return null
+        }
+        val majorVersion = header[3].toInt() and 0xFF
+        if (majorVersion !in 2..4) return null
+        val flags = header[5].toInt() and 0xFF
+        val tagSize = syncSafe32(header, 6)
+        if (tagSize <= 0) return null
+
+        val bodyStart = startPos + 10L
+        val available = (chunkSize - 10L).coerceAtLeast(0L)
+        val bodyEnd = bodyStart + minOf(tagSize.toLong(), available)
+        if (bodyEnd <= bodyStart) return null
+
+        var pos = bodyStart
+        if ((flags and 0x40) != 0 && pos + 4L <= bodyEnd) {
+            val extBuf = ByteArray(4)
+            raf.seek(pos)
+            raf.readFully(extBuf)
+            val extSize = if (majorVersion == 4) syncSafe32(extBuf, 0) else be32(extBuf, 0)
+            val extSkip = if (majorVersion == 4) extSize.toLong() else extSize.toLong() + 4L
+            if (extSkip !in 1L..(bodyEnd - pos)) return null
+            pos += extSkip
+        }
+
+        val acc = Id3TagAccumulator()
+        val frameHdr = ByteArray(10)
+        var frames = 0
         if (majorVersion == 2) {
-            while (offset + 6 <= body.size) {
+            while (pos + 6L <= bodyEnd && ++frames <= MAX_ID3_FRAMES) {
+                raf.seek(pos)
+                raf.readFully(frameHdr, 0, 6)
+                if (frameHdr[0] == 0.toByte()) break
+                val frameId = String(frameHdr, 0, 3, Charsets.ISO_8859_1)
+                val frameSize = ((frameHdr[3].toInt() and 0xFF) shl 16) or
+                    ((frameHdr[4].toInt() and 0xFF) shl 8) or
+                    (frameHdr[5].toInt() and 0xFF)
+                pos += 6L
+                if (frameSize <= 0 || frameSize.toLong() > bodyEnd - pos) break
+                if (frameSize <= MAX_ID3_TEXT_FRAME_BYTES && frameId in ID3_V22_TEXT_FRAMES) {
+                    val data = ByteArray(frameSize)
+                    raf.readFully(data)
+                    acc.applyV22Frame(frameId, data, 0, frameSize)
+                }
+                pos += frameSize.toLong()
+            }
+        } else {
+            while (pos + 10L <= bodyEnd && ++frames <= MAX_ID3_FRAMES) {
+                raf.seek(pos)
+                raf.readFully(frameHdr, 0, 10)
+                if (frameHdr[0] == 0.toByte()) break
+                val frameId = String(frameHdr, 0, 4, Charsets.ISO_8859_1)
+                val frameSize = if (majorVersion == 4) syncSafe32(frameHdr, 4) else be32(frameHdr, 4)
+                pos += 10L
+                if (frameSize <= 0 || frameSize.toLong() > bodyEnd - pos) break
+                if (frameSize <= MAX_ID3_TEXT_FRAME_BYTES && frameId in ID3_V23_TEXT_FRAMES) {
+                    val data = ByteArray(frameSize)
+                    raf.readFully(data)
+                    acc.applyV23Frame(frameId, data, 0, frameSize)
+                }
+                pos += frameSize.toLong()
+            }
+        }
+        return acc.toFastTagsOrNull()
+    }
+
+    private const val MAX_ID3_TEXT_FRAME_BYTES = 64 * 1024
+    private const val MAX_ID3_FRAMES = 2048
+    private val ID3_V22_TEXT_FRAMES = setOf("TT2", "TP1", "TAL", "TP2", "TRK", "TPA", "TCO", "TYE", "TOR")
+    private val ID3_V23_TEXT_FRAMES = setOf(
+        "TIT2", "TPE1", "TALB", "TPE2", "TSOT", "TSOP", "TSOA", "TSO2",
+        "TRCK", "TPOS", "TCON", "TDRC", "TYER", "TDRL", "TDOR", "TORY",
+        "TXXX", "RVA2",
+    )
+
+    private fun parseId3v2Body(
+        body: ByteArray,
+        majorVersion: Int,
+        flags: Int,
+        startOffset: Int = 0,
+        endOffset: Int = body.size,
+    ): FastTags? {
+        val limit = endOffset.coerceIn(startOffset, body.size)
+        var offset = startOffset
+        // Skip extended header if present (guard against negative/corrupt 32-bit sizes).
+        if ((flags and 0x40) != 0 && offset + 4 <= limit) {
+            val extSize = if (majorVersion == 4) syncSafe32(body, offset) else be32(body, offset)
+            val extSkip = if (majorVersion == 4) extSize.toLong() else extSize.toLong() + 4L
+            if (extSkip !in 1L..(limit - offset).toLong()) return null
+            offset += extSkip.toInt()
+        }
+
+        val acc = Id3TagAccumulator()
+        if (majorVersion == 2) {
+            while (offset + 6 <= limit) {
                 if (body[offset] == 0.toByte()) break
                 val frameId = String(body, offset, 3, Charsets.ISO_8859_1)
                 val frameSize = ((body[offset + 3].toInt() and 0xFF) shl 16) or
                     ((body[offset + 4].toInt() and 0xFF) shl 8) or
                     (body[offset + 5].toInt() and 0xFF)
                 offset += 6
-                if (frameSize <= 0 || frameSize > body.size - offset) break
-                when (frameId) {
-                    "TT2" -> decodeId3Text(body, offset, frameSize)?.let { title = it }
-                    "TP1" -> decodeId3Text(body, offset, frameSize)?.let { artist = it }
-                    "TAL" -> decodeId3Text(body, offset, frameSize)?.let { album = it }
-                    "TP2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtist = it }
-                    "TRK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
-                    "TPA" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
-                    "TCO" -> cleanId3Genre(decodeId3Text(body, offset, frameSize))?.let { genre = it }
-                    "TYE" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { primaryYear = it }
-                    "TOR" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { fallbackYear = it }
-                }
+                if (frameSize <= 0 || frameSize > limit - offset) break
+                acc.applyV22Frame(frameId, body, offset, frameSize)
                 offset += frameSize
             }
         } else {
-            while (offset + 10 <= body.size) {
+            while (offset + 10 <= limit) {
                 if (body[offset] == 0.toByte()) break // Padding reached.
                 val frameId = String(body, offset, 4, Charsets.ISO_8859_1)
                 val frameSize = if (majorVersion == 4) syncSafe32(body, offset + 4) else be32(body, offset + 4)
                 offset += 10
-                if (frameSize <= 0 || frameSize > body.size - offset) break
-
-                when (frameId) {
-                    "TIT2" -> decodeId3Text(body, offset, frameSize)?.let { title = it }
-                    "TPE1" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { artist = joinUniqueTagValue(artist, it) }
-                    "TALB" -> decodeId3Text(body, offset, frameSize)?.let { album = it }
-                    "TPE2" -> decodeId3Text(body, offset, frameSize, joinMultiValue = true)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
-                    "TSOT" -> decodeId3Text(body, offset, frameSize)?.let { titleSort = it }
-                    "TSOP" -> decodeId3Text(body, offset, frameSize)?.let { artistSort = it }
-                    "TSOA" -> decodeId3Text(body, offset, frameSize)?.let { albumSort = it }
-                    "TSO2" -> decodeId3Text(body, offset, frameSize)?.let { albumArtistSort = it }
-                    "TRCK" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { trackNumber = it }
-                    "TPOS" -> parseNumber(decodeId3Text(body, offset, frameSize))?.let { discNumber = it }
-                    "TCON" -> cleanId3Genre(decodeId3Text(body, offset, frameSize, joinMultiValue = true))?.let { genre = it }
-                    "TDRC", "TYER" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { primaryYear = it }
-                    "TDRL", "TDOR", "TORY" -> parseYear(decodeId3Text(body, offset, frameSize))?.let { fallbackYear = it }
-                    "TXXX" -> decodeId3Txxx(body, offset, frameSize)?.let { (desc, value) ->
-                        when (desc.uppercase(Locale.ROOT)) {
-                            "REPLAYGAIN_TRACK_GAIN" -> parseReplayGainDb(value)?.let { rgTrackDb = it }
-                            "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
-                            "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
-                            "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
-                            "TITLESORT" -> if (titleSort == null) titleSort = value
-                            "ARTISTSORT" -> if (artistSort == null) artistSort = value
-                            "ALBUMSORT" -> if (albumSort == null) albumSort = value
-                            "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
-                            "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASEDATE", "RELEASE_DATE" ->
-                                parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
-                        }
-                    }
-                    // RVA2 fallback (TXXX REPLAYGAIN_* always takes precedence regardless of frame order).
-                    "RVA2" -> decodeId3Rva2(body, offset, frameSize)?.let { (ident, gainDb, peak) ->
-                        when {
-                            ident.equals("album", ignoreCase = true) -> {
-                                if (rgAlbumDb == null) rgAlbumDb = gainDb
-                                if (rgAlbumPeak == null && peak != null) rgAlbumPeak = peak
-                            }
-                            ident.equals("track", ignoreCase = true) -> {
-                                if (rgTrackDb == null) rgTrackDb = gainDb
-                                if (rgTrackPeak == null && peak != null) rgTrackPeak = peak
-                            }
-                        }
-                    }
-                }
+                if (frameSize <= 0 || frameSize > limit - offset) break
+                acc.applyV23Frame(frameId, body, offset, frameSize)
                 offset += frameSize
             }
         }
 
-        val year = primaryYear ?: fallbackYear
-        if (title == null && artist == null && album == null && albumArtist == null &&
-            titleSort == null && artistSort == null && albumSort == null && albumArtistSort == null &&
-            trackNumber == null && discNumber == null && genre == null && year == null &&
-            rgTrackDb == null && rgAlbumDb == null && rgTrackPeak == null && rgAlbumPeak == null
-        ) return null
-        return FastTags(
-            title = title,
-            artist = artist,
-            album = album,
-            albumArtist = albumArtist,
-            titleSort = titleSort,
-            artistSort = artistSort,
-            albumSort = albumSort,
-            albumArtistSort = albumArtistSort,
-            trackNumber = trackNumber,
-            discNumber = discNumber,
-            genre = genre,
-            year = year,
-            replayGainTrackDb = rgTrackDb,
-            replayGainAlbumDb = rgAlbumDb,
-            replayGainTrackPeak = rgTrackPeak,
-            replayGainAlbumPeak = rgAlbumPeak,
-        )
+        return acc.toFastTagsOrNull()
     }
 
     /**

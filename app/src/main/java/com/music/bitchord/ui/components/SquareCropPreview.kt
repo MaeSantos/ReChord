@@ -39,11 +39,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import com.music.bitchord.R
 import com.music.bitchord.data.MAX_CROP_ZOOM
 import com.music.bitchord.data.SquareCropSpec
@@ -68,10 +72,19 @@ internal fun SquareCropPreview(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val density = LocalDensity.current
     val boxPx = with(density) { boxSize.toPx() }
     var srcWidth by remember(model) { mutableFloatStateOf(1f) }
     var srcHeight by remember(model) { mutableFloatStateOf(1f) }
+    val previewRequest = remember(context, model) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .size(PREVIEW_DECODE_MAX_PX, PREVIEW_DECODE_MAX_PX)
+            .scale(Scale.FIT)
+            .precision(Precision.INEXACT)
+            .build()
+    }
 
     val currentEnabled by rememberUpdatedState(enabled)
     val currentCrop by rememberUpdatedState(crop)
@@ -80,18 +93,26 @@ internal fun SquareCropPreview(
     val currentSrcWidth by rememberUpdatedState(srcWidth)
     val currentSrcHeight by rememberUpdatedState(srcHeight)
 
-    fun maxTranslations(targetBoxPx: Float, w: Float, h: Float, targetScale: Float): Pair<Float, Float> {
-        if (targetBoxPx <= 0f || w <= 0f || h <= 0f) return 0f to 0f
+    fun clampedAspectRatios(w: Float, h: Float): Pair<Float, Float> {
+        if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return 1f to 1f
         val minSide = minOf(w, h)
-        val displayW = targetBoxPx * (w / minSide) * targetScale
-        val displayH = targetBoxPx * (h / minSide) * targetScale
+        val rw = (w / minSide).coerceIn(1f, MAX_PREVIEW_ASPECT)
+        val rh = (h / minSide).coerceIn(1f, MAX_PREVIEW_ASPECT)
+        return rw to rh
+    }
+
+    fun maxTranslations(targetBoxPx: Float, w: Float, h: Float, targetScale: Float): Pair<Float, Float> {
+        if (!targetBoxPx.isFinite() || targetBoxPx <= 0f || !targetScale.isFinite()) return 0f to 0f
+        val (rw, rh) = clampedAspectRatios(w, h)
+        val displayW = targetBoxPx * rw * targetScale
+        val displayH = targetBoxPx * rh * targetScale
         return ((displayW - targetBoxPx) / 2f).coerceAtLeast(0f) to
             ((displayH - targetBoxPx) / 2f).coerceAtLeast(0f)
     }
 
-    val minSide = minOf(srcWidth, srcHeight).coerceAtLeast(1f)
-    val baseWDp = with(density) { (boxPx * (srcWidth / minSide)).toDp() }
-    val baseHDp = with(density) { (boxPx * (srcHeight / minSide)).toDp() }
+    val (ratioW, ratioH) = clampedAspectRatios(srcWidth, srcHeight)
+    val baseWDp = with(density) { (boxPx * ratioW).toDp() }
+    val baseHDp = with(density) { (boxPx * ratioH).toDp() }
     val safeScale = if (crop.scale.isFinite()) crop.scale.coerceIn(1f, MAX_CROP_ZOOM) else 1f
     val safePanX = if (crop.panX.isFinite()) crop.panX.coerceIn(-1f, 1f) else 0f
     val safePanY = if (crop.panY.isFinite()) crop.panY.coerceIn(-1f, 1f) else 0f
@@ -140,12 +161,13 @@ internal fun SquareCropPreview(
                 },
         ) {
             AsyncImage(
-                model = model,
+                model = previewRequest,
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 onSuccess = { state ->
                     val intrinsic = state.painter.intrinsicSize
-                    if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                    if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
+                        intrinsic.width > 0f && intrinsic.height > 0f &&
                         (intrinsic.width != srcWidth || intrinsic.height != srcHeight)
                     ) {
                         srcWidth = intrinsic.width
@@ -212,3 +234,6 @@ internal fun SquareCropPreview(
         }
     }
 }
+
+private const val PREVIEW_DECODE_MAX_PX = 1200
+private const val MAX_PREVIEW_ASPECT = 8f

@@ -213,7 +213,8 @@ internal class SecureDnsResolver(
         }
         return try {
             delegate.lookup(hostname)
-        } catch (_: UnknownHostException) {
+        } catch (e: UnknownHostException) {
+            if (Thread.currentThread().isInterrupted) throw e
             DebugLog.w(
                 TAG,
                 "DoH lookup failed for provider=${current.redactedProvider}; falling back to system DNS",
@@ -316,13 +317,14 @@ internal class Rfc8484DohDns(
     override fun lookup(hostname: String): List<InetAddress> {
         val types = if (includeIPv6) listOf(TYPE_A, TYPE_AAAA) else listOf(TYPE_A)
         val results = Collections.synchronizedList(mutableListOf<InetAddress>())
+        val calls = mutableListOf<Call>()
         val latch = CountDownLatch(types.size)
 
         types.forEach { qtype ->
             val wireQuery = try {
                 DnsWireCodec.encodeQuery(hostname, qtype)
             } catch (e: IllegalArgumentException) {
-                latch.countDown()
+                calls.forEach(Call::cancel)
                 throw UnknownHostException("Invalid hostname: $hostname").apply { initCause(e) }
             }
             val request = Request.Builder()
@@ -330,26 +332,41 @@ internal class Rfc8484DohDns(
                 .header("Accept", DNS_MESSAGE_MIME)
                 .post(wireQuery.toRequestBody(DNS_MESSAGE_MEDIA_TYPE))
                 .build()
-            client.newCall(request).enqueue(object : Callback {
+            val call = client.newCall(request)
+            calls.add(call)
+            call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     latch.countDown()
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    response.use { resp ->
-                        if (resp.isSuccessful) {
-                            val payload = runCatching { resp.body.bytes() }.getOrNull()
-                            if (payload != null) {
-                                results.addAll(DnsWireCodec.decodeResponse(hostname, payload))
+                    try {
+                        response.use { resp ->
+                            if (resp.isSuccessful) {
+                                val payload = readBoundedDohPayload(resp)
+                                if (payload != null) {
+                                    results.addAll(DnsWireCodec.decodeResponse(hostname, payload))
+                                }
                             }
                         }
+                    } catch (_: Throwable) {
+                        // Treat malformed or oversized DoH responses as empty for this RR type.
+                    } finally {
+                        latch.countDown()
                     }
-                    latch.countDown()
                 }
             })
         }
 
-        if (!latch.await(LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+        val completed = try {
+            latch.await(LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            calls.forEach(Call::cancel)
+            throw UnknownHostException("Interrupted resolving $hostname via DoH").apply { initCause(e) }
+        }
+        if (!completed) {
+            calls.forEach(Call::cancel)
             throw UnknownHostException("Timed out resolving $hostname via DoH")
         }
 
@@ -364,6 +381,15 @@ internal class Rfc8484DohDns(
         return filtered
     }
 
+    private fun readBoundedDohPayload(resp: Response): ByteArray? {
+        val body = resp.body
+        val contentLength = body.contentLength()
+        if (contentLength > MAX_DOH_RESPONSE_BYTES) return null
+        val source = body.source()
+        if (source.request(MAX_DOH_RESPONSE_BYTES + 1L)) return null
+        return source.readByteArray()
+    }
+
     private fun isPublicAddress(addr: InetAddress): Boolean =
         !addr.isAnyLocalAddress &&
             !addr.isLoopbackAddress &&
@@ -374,6 +400,7 @@ internal class Rfc8484DohDns(
     companion object {
         const val TYPE_A = 1
         const val TYPE_AAAA = 28
+        internal const val MAX_DOH_RESPONSE_BYTES = 64L * 1024L
         private const val LOOKUP_TIMEOUT_SECONDS = 10L
         private const val DNS_MESSAGE_MIME = "application/dns-message"
         private val DNS_MESSAGE_MEDIA_TYPE = DNS_MESSAGE_MIME.toMediaType()

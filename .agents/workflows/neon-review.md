@@ -10,7 +10,7 @@ Run reviews **immediately after coding (before compiling or emulator testing)** 
    git branch --show-current; git status --short; git diff --stat
    ```
 2. **Run 1st-pass cross-model read-only audit (`--effort medium`):** Never review with the model that wrote the code:
-   - **Gemini leads (1st pass = Claude):** `claude --model claude-sonnet-5-5 --permission-mode plan --effort medium -p "<prompt>"` (Windows fallback: `& "$env:USERPROFILE\.local\bin\claude.exe"`; never `agy` Sonnet; never `--dangerously-skip-permissions`).
+   - **Gemini leads (1st pass = Claude):** `claude --model claude-sonnet-5-6 --permission-mode plan --effort medium -p "<prompt>"` (Windows fallback: `& "$env:USERPROFILE\.local\bin\claude.exe"`; never `agy` Sonnet; never `--dangerously-skip-permissions`).
    - **Claude leads (1st pass = Gemini Neon):** `agy --model gemini-4-neon-medium --effort medium --mode plan -p "<prompt>"`.
    - **Full scope brief (mandatory):** Include a concise summary of the task's **user intent, invariants, affected screens/paths, and edge cases** alongside the diff so the reviewer understands the full scope of the work, not just isolated hunks.
    - Large diffs: split via `.agents/scripts/review-diff.sh [base] [out-dir]` (`build/review-diff/<area>.diff`) and review one area per call.

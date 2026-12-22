@@ -1146,7 +1146,7 @@ object Innertube {
         // Normally a bare top-level id; occasionally only inside the command
         // that would navigate the web client to the new page, so fall back to
         // finding it by name rather than by a path that would rot.
-        return (response["playlistId"]?.jsonPrimitive?.contentOrNull
+        return ((response["playlistId"] as? JsonPrimitive)?.contentOrNull
             ?: findString(response, "playlistId")
             ?: error("playlist created but no id came back"))
             .removePrefix("VL")
@@ -1161,12 +1161,12 @@ object Innertube {
     private fun checkPlaylistMutationResponse(response: JsonObject) {
         val errorObj = response["error"] as? JsonObject
         if (errorObj != null) {
-            val status = errorObj["status"]?.jsonPrimitive?.contentOrNull
-                ?: errorObj["message"]?.jsonPrimitive?.contentOrNull
+            val status = (errorObj["status"] as? JsonPrimitive)?.contentOrNull
+                ?: (errorObj["message"] as? JsonPrimitive)?.contentOrNull
                 ?: "ERROR"
             throw PlaylistEditRefusedException(status)
         }
-        val status = response["status"]?.jsonPrimitive?.contentOrNull
+        val status = (response["status"] as? JsonPrimitive)?.contentOrNull
         if (status != null && status != "STATUS_SUCCEEDED") {
             throw PlaylistEditRefusedException(status)
         }
@@ -1325,11 +1325,11 @@ object Innertube {
         if (trimmed.isEmpty() || trimmed.startsWith("<")) return null
         val json = runCatching { Json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
             ?: return null
-        return (json["encryptedBlobId"] ?: json["playlistScottyEncryptedBlobId"])
-            ?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+        return ((json["encryptedBlobId"] ?: json["playlistScottyEncryptedBlobId"]) as? JsonPrimitive)
+            ?.contentOrNull?.takeIf(String::isNotBlank)
             ?: (json["data"] as? JsonObject)?.let { nested ->
-                (nested["encryptedBlobId"] ?: nested["playlistScottyEncryptedBlobId"])
-                    ?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                ((nested["encryptedBlobId"] ?: nested["playlistScottyEncryptedBlobId"]) as? JsonPrimitive)
+                    ?.contentOrNull?.takeIf(String::isNotBlank)
             }
     }
 

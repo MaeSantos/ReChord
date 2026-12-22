@@ -156,10 +156,12 @@ internal fun AndroidLyricsShareSheet(
 
     // One export per look, reused by Save and Share alike.
     var exporting by remember(request) { mutableStateOf(false) }
+    var sharing by remember(request) { mutableStateOf(false) }
     var exported by remember(request) { mutableStateOf<Pair<Any, File>?>(null) }
     suspend fun videoFile(): File? {
         val look = listOf(clip, story, showLogo)
         exported?.takeIf { it.first == look && it.second.exists() }?.let { return it.second }
+        if (exporting) return null
         exporting = true
         return try {
             // The export lays its own background — the clip, or the backdrop —
@@ -329,7 +331,7 @@ internal fun AndroidLyricsShareSheet(
                     label = stringResource(R.string.save),
                     icon = Icons.Rounded.Download,
                     accent = false,
-                    enabled = image != null && !exporting && !saving,
+                    enabled = image != null && !exporting && !saving && !sharing,
                     plainFill = PlainFill,
                     modifier = Modifier.weight(1f),
                     // Once the file is in the gallery the button says so
@@ -341,7 +343,7 @@ internal fun AndroidLyricsShareSheet(
                     busyLabel = stringResource(R.string.lyrics_share_saving),
                     onClick = {
                         val drawn = image
-                        if (drawn != null) {
+                        if (drawn != null && !saving && !sharing && !exporting) {
                             haptics.play(Haptic.Tap)
                             failed = false
                             saved = false
@@ -371,13 +373,14 @@ internal fun AndroidLyricsShareSheet(
                     label = stringResource(R.string.share),
                     icon = Icons.Rounded.IosShare,
                     accent = true,
-                    enabled = image != null && !exporting && !saving,
+                    enabled = image != null && !exporting && !saving && !sharing,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val drawn = image
-                        if (drawn != null) {
+                        if (drawn != null && !saving && !sharing && !exporting) {
                             haptics.play(Haptic.Tap)
                             failed = false
+                            sharing = true
                             scope.launch {
                                 val send = try {
                                     if (isVideo) {
@@ -389,6 +392,8 @@ internal fun AndroidLyricsShareSheet(
                                     throw c
                                 } catch (_: Throwable) {
                                     null
+                                } finally {
+                                    sharing = false
                                 }
                                 if (send == null) {
                                     failed = true

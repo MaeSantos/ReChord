@@ -651,7 +651,13 @@ object PlaylistSnapshotCache {
                     if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw cancel
                     // Prior mutation cancelled; this newer mutation still runs.
                 }
-                block()
+                try {
+                    block()
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    Log.w(TAG, "Playlist snapshot mutation failed for ${key.browseId}", e)
+                }
             }
             keyMutationTails[key] = job
             job.invokeOnCompletion {

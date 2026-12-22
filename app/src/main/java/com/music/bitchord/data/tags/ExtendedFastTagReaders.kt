@@ -80,7 +80,7 @@ internal object ExtendedFastTagReaders {
                             val subId = String(listData, p, 4, Charsets.ISO_8859_1)
                             val subSz = TagIo.le32(listData, p + 4)
                             p += 8
-                            if (subSz < 0 || p + subSz > listData.size) break
+                            if (subSz < 0 || subSz > listData.size - p) break
                             val value = String(listData, p, subSz, Charsets.UTF_8)
                                 .trim { it == '\u0000' || it.isWhitespace() }
                                 .takeIf { it.isNotEmpty() }
@@ -103,9 +103,7 @@ internal object ExtendedFastTagReaders {
                     }
                 }
                 "id3 ", "ID3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    id3Tags = FastAudioTagReader.readId3v2Bytes(raw)
+                    id3Tags = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
                     hasId3 = id3Tags != null
                 }
             }
@@ -193,9 +191,7 @@ internal object ExtendedFastTagReaders {
                     if (authArtist != null) hasBasic = true
                 }
                 "ID3 ", "id3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    id3Tags = FastAudioTagReader.readId3v2Bytes(raw)
+                    id3Tags = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
                     hasId3 = id3Tags != null
                 }
             }
@@ -255,13 +251,8 @@ internal object ExtendedFastTagReaders {
         if (metadataOffset in 80L until fileLen) {
             val id3Len = fileLen - metadataOffset
             if (id3Len in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                val raw = ByteArray(id3Len.toInt())
-                raf.seek(metadataOffset)
-                raf.readFully(raw)
-                if (raw[0] == 'I'.code.toByte() && raw[1] == 'D'.code.toByte() && raw[2] == '3'.code.toByte()) {
-                    id3 = FastAudioTagReader.readId3v2Bytes(raw)
-                    hasId3 = id3 != null
-                }
+                id3 = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, metadataOffset, id3Len)
+                hasId3 = id3 != null
             }
         }
 
@@ -302,8 +293,9 @@ internal object ExtendedFastTagReaders {
             val id = String(chunkHdr, 0, 4, Charsets.ISO_8859_1)
             val size = TagIo.be64(chunkHdr, 4)
             val payloadStart = pos + 12L
-            if (size < 0L || payloadStart + size > fileLen) break
-            val nextPos = payloadStart + size + (size and 1L)
+            if (size < 0L || size > fileLen - payloadStart) break
+            val step = size + (size and 1L)
+            val nextPos = if (step > fileLen - payloadStart) fileLen else payloadStart + step
 
             when (id) {
                 "PROP" -> if (size in 4L..65_536L) {
@@ -311,11 +303,12 @@ internal object ExtendedFastTagReaders {
                     raf.readFully(buf)
                     if (String(buf, 0, 4, Charsets.ISO_8859_1) == "SND ") {
                         var p = 4
-                        while (p + 12 <= buf.size) {
+                        var subChunks = 0
+                        while (p + 12 <= buf.size && ++subChunks <= 256) {
                             val subId = String(buf, p, 4, Charsets.ISO_8859_1)
                             val subSz = TagIo.be64(buf, p + 4)
                             p += 12
-                            if (subSz < 0L || p + subSz > buf.size) break
+                            if (subSz < 0L || subSz > (buf.size - p).toLong()) break
                             when (subId) {
                                 "FS  " -> if (subSz >= 4L) {
                                     val sr = TagIo.be32(buf, p)
@@ -326,7 +319,9 @@ internal object ExtendedFastTagReaders {
                                     if (ch in 1..16) channels = ch
                                 }
                             }
-                            p += (subSz + (subSz and 1L)).toInt()
+                            val step = subSz + (subSz and 1L)
+                            if (step > (buf.size - p).toLong()) break
+                            p += step.toInt()
                         }
                     }
                 }
@@ -335,11 +330,12 @@ internal object ExtendedFastTagReaders {
                     val buf = ByteArray(size.toInt())
                     raf.readFully(buf)
                     var p = 0
-                    while (p + 12 <= buf.size) {
+                    var subChunks = 0
+                    while (p + 12 <= buf.size && ++subChunks <= 256) {
                         val subId = String(buf, p, 4, Charsets.ISO_8859_1)
                         val subSz = TagIo.be64(buf, p + 4)
                         p += 12
-                        if (subSz < 0L || p + subSz > buf.size) break
+                        if (subSz < 0L || subSz > (buf.size - p).toLong()) break
                         if ((subId == "DITI" || subId == "DIAR") && subSz >= 4L) {
                             val strLen = TagIo.be32(buf, p)
                             if (strLen in 1..(subSz - 4L).toInt()) {
@@ -350,13 +346,13 @@ internal object ExtendedFastTagReaders {
                                 }
                             }
                         }
-                        p += (subSz + (subSz and 1L)).toInt()
+                        val step = subSz + (subSz and 1L)
+                        if (step > (buf.size - p).toLong()) break
+                        p += step.toInt()
                     }
                 }
                 "ID3 ", "id3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    id3 = FastAudioTagReader.readId3v2Bytes(raw)
+                    id3 = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
                     hasId3 = id3 != null
                 }
             }
@@ -436,7 +432,7 @@ internal object ExtendedFastTagReaders {
                 if (keyEnd >= buf.size) break
                 val key = String(buf, pos, keyEnd - pos, Charsets.US_ASCII).uppercase(Locale.ROOT)
                 pos = keyEnd + 1
-                if (pos + valLen > buf.size) break
+                if (valLen > buf.size - pos) break
                 val itemType = (flags ushr 1) and 0x03
                 if (itemType == 0) { // UTF-8 text (APEv2 separates multiple values with NUL)
                     val raw = String(buf, pos, valLen, Charsets.UTF_8)

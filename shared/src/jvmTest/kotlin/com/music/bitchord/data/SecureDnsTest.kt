@@ -210,6 +210,88 @@ class SecureDnsTest {
         assertEquals(listOf("198.51.100.9"), result.map { it.hostAddress })
     }
 
+    @Test
+    fun resolver_rejectsOversizedDohResponseWithoutOom() {
+        val fakeSystemDns = Dns { host ->
+            listOf(InetAddress.getByAddress(host, byteArrayOf(198.toByte(), 51, 100, 12)))
+        }
+        val oversizedDohClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val queryBytes = Buffer().also { request.body?.writeTo(it) }.readByteArray()
+                // Valid DNS A-record response (198.51.100.99) padded past 64 KB with unknown content-length
+                // to exercise the bounded streaming guard as well as the header check.
+                val validAnswer = buildDnsAResponse(queryBytes, byteArrayOf(198.toByte(), 51, 100, 99))
+                val padded = ByteArray((Rfc8484DohDns.MAX_DOH_RESPONSE_BYTES + 1024L).toInt())
+                validAnswer.copyInto(padded)
+                val streamingBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/dns-message".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source() = Buffer().write(padded)
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_2)
+                    .code(200)
+                    .message("OK")
+                    .body(streamingBody)
+                    .build()
+            }
+            .build()
+
+        val resolver = SecureDnsResolver(
+            systemDns = fakeSystemDns,
+            bootstrapClientFactory = { oversizedDohClient },
+        )
+        resolver.configure(SecureDnsMode.CLOUDFLARE)
+
+        // Oversized DoH response must be rejected (never returning 198.51.100.99) -> falls back to system DNS.
+        val result = resolver.lookup("music.youtube.com")
+        assertEquals(listOf("198.51.100.12"), result.map { it.hostAddress })
+    }
+
+    @Test
+    fun resolver_convertsInterruptedLookupToUnknownHostWithoutSystemFallback() {
+        var systemFallbackCalled = false
+        val fakeSystemDns = Dns { host ->
+            systemFallbackCalled = true
+            listOf(InetAddress.getByAddress(host, byteArrayOf(198.toByte(), 51, 100, 15)))
+        }
+        val slowDohClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Thread.sleep(2_000L)
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_2)
+                    .code(503)
+                    .message("Slow")
+                    .body(ByteArray(0).toResponseBody("application/dns-message".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val resolver = SecureDnsResolver(
+            systemDns = fakeSystemDns,
+            bootstrapClientFactory = { slowDohClient },
+        )
+        resolver.configure(SecureDnsMode.CLOUDFLARE)
+
+        Thread.currentThread().interrupt()
+        try {
+            var caughtUnknownHost = false
+            try {
+                resolver.lookup("music.youtube.com")
+            } catch (_: java.net.UnknownHostException) {
+                caughtUnknownHost = true
+            }
+            assertTrue(caughtUnknownHost, "Interrupted DoH lookup must throw UnknownHostException")
+            assertTrue(Thread.currentThread().isInterrupted, "Interrupt flag must be preserved")
+            assertFalse(systemFallbackCalled, "Interrupted lookup must not fall back to system DNS")
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     /**
      * Builds a minimal valid RFC 1035 / RFC 8484 DNS A-record response echoing the
      * incoming question section and answering with [ipv4] (or empty for AAAA queries).

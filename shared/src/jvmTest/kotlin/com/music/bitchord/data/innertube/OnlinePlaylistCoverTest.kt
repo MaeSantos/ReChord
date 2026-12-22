@@ -31,6 +31,8 @@ class OnlinePlaylistCoverTest {
         assertNull(Innertube.parseScottyBlobId("<html>error</html>"))
         assertNull(Innertube.parseScottyBlobId("""{"status":"ok"}"""))
         assertNull(Innertube.parseScottyBlobId("{not json"))
+        assertNull(Innertube.parseScottyBlobId("""{"encryptedBlobId":{"nested":true}}"""))
+        assertNull(Innertube.parseScottyBlobId("""{"data":{"encryptedBlobId":["bad"]}}"""))
     }
 
     @Test
