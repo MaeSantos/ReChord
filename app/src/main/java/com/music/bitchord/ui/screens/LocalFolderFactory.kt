@@ -89,6 +89,7 @@ internal data class LocalFolderHostCallbacks(
     val onOpenFolderPicker: () -> Unit,
     val playSongsNext: (List<Song>) -> Unit,
     val addSongsToQueue: (List<Song>) -> Unit,
+    val onOpenDownloadsPlaylistPicker: (List<Song>) -> Unit,
     val onOpenOfflinePlaylistPicker: (List<Song>) -> Unit,
     val playFrom: (List<Song>, Int, QueueSource) -> Unit,
     val showQueueNotice: (String) -> Unit,
@@ -199,7 +200,11 @@ internal fun rememberLocalFolderConfig(
         onManageFolders = if (isDevice) callbacks.onOpenFolderPicker else null,
         onPlayNext = if (isDevice) callbacks.playSongsNext else null,
         onAddToQueue = if (isDevice) callbacks.addSongsToQueue else null,
-        onAddToPlaylist = if (isDevice) callbacks.onOpenOfflinePlaylistPicker else null,
+        onAddToPlaylist = when {
+            isDownloads -> callbacks.onOpenDownloadsPlaylistPicker
+            isDevice -> callbacks.onOpenOfflinePlaylistPicker
+            else -> null
+        },
         onFavoriteSelected = if (isDevice) {
             { sel ->
                 sel.forEach { s -> if (!OfflinePlaylists.isLiked(s)) OfflinePlaylists.toggleLike(s) }
