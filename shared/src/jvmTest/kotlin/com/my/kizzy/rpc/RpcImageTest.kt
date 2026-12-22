@@ -129,6 +129,10 @@ class RpcImageTest {
             )
             assertEquals("mp:external/hash123/https/i.ytimg.com/vi/abc/hqdefault.jpg", result)
             assertEquals(2, server.requestCount)
+            val firstReq = server.takeRequest()
+            assertEquals("Discord-Android/314013;RNA", firstReq.getHeader("User-Agent"))
+            assertNull("Native Android request must not send browser Origin", firstReq.getHeader("Origin"))
+            assertNull("Native Android request must not send browser Referer", firstReq.getHeader("Referer"))
         } finally {
             client.close()
             server.shutdown()

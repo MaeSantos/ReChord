@@ -234,32 +234,21 @@ class DiscordArtworkLookupTest {
     }
 
     @Test
-    fun superProperties_usesUnifiedChromeWebIdentity() {
-        SuperProperties.resetForTest()
-        try {
-            SuperProperties.syncFromWebViewUserAgent(
-                "Mozilla/5.0 (Linux; Android 16; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/135.0.7049.38 Mobile Safari/537.36",
-            )
-            assertEquals("135.0.7049.38", SuperProperties.chromeVersion)
-            assertTrue(SuperProperties.userAgent.contains("Chrome/135.0.7049.38"))
-            assertFalse(SuperProperties.userAgent.contains("; wv"))
-            assertFalse(SuperProperties.userAgent.contains("Discord-Android"))
+    fun superProperties_usesNativeDiscordAndroidIdentity() {
+        assertEquals("Discord-Android/314013;RNA", SuperProperties.userAgent)
 
-            val props = SuperProperties.gatewayProperties
-            assertEquals("Android", props.os)
-            assertEquals("Chrome", props.browser)
-            assertEquals("", props.device)
-            assertEquals("stable", props.releaseChannel)
-            assertEquals(SuperProperties.userAgent, props.browserUserAgent)
-            assertEquals("135.0.7049.38", props.browserVersion)
+        val props = SuperProperties.gatewayProperties
+        assertEquals("Android", props.os)
+        assertEquals("Discord Android", props.browser)
+        assertTrue(props.device.isNotBlank())
 
-            val decoded = String(java.util.Base64.getDecoder().decode(SuperProperties.superPropertiesBase64))
-            assertTrue(decoded.contains("\"browser\":\"Chrome\""))
-            assertTrue(decoded.contains("\"browser_version\":\"135.0.7049.38\""))
-            assertFalse(decoded.contains("Discord Android"))
-            assertFalse(decoded.contains("device_vendor_id"))
-        } finally {
-            SuperProperties.resetForTest()
-        }
+        val decoded = String(java.util.Base64.getDecoder().decode(SuperProperties.superPropertiesBase64))
+        assertTrue(decoded.contains("\"browser\":\"Discord Android\""))
+        assertTrue(decoded.contains("\"client_build_number\":314013"))
+        assertTrue(decoded.contains("\"release_channel\":\"googleRelease\""))
+        assertFalse(decoded.contains("\"browser\":\"Chrome\""))
+
+        // Process-cached UUIDs must stay stable across repeated reads.
+        assertEquals(SuperProperties.superPropertiesBase64, SuperProperties.superPropertiesBase64)
     }
 }

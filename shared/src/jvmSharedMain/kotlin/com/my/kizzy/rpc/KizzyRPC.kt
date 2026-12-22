@@ -47,15 +47,14 @@ class DiscordUnauthorizedException(message: String) : IOException(message)
 open class KizzyRPC(
     private val token: String,
     os: String = "Android",
-    browser: String = "Chrome",
-    device: String = "",
-    private val userAgent: String = Properties.DEFAULT_WEB_USER_AGENT,
+    browser: String = "Discord Android",
+    device: String = "Generic Android Device",
+    private val userAgent: String = Properties.DEFAULT_ANDROID_USER_AGENT,
     private val superPropertiesBase64: String? = null,
     properties: Properties? = null,
-    private val locale: String? = null,
-    private val timezone: String? = null,
     onUserReady: ((UserInfo) -> Unit)? = null,
     onAuthFailed: (() -> Unit)? = null,
+    private val onDiagnosticLog: ((String) -> Unit)? = null,
 ) {
     private val discordWebSocket = DiscordWebSocket(
         token = token,
@@ -66,6 +65,7 @@ open class KizzyRPC(
         properties = properties,
         onUserReady = onUserReady,
         onAuthFailed = onAuthFailed,
+        onDiagnosticLog = onDiagnosticLog,
     )
     private val discordConnectionPool = ConnectionPool(2, 60, TimeUnit.SECONDS)
     private val discordApiClient = HttpClient(OkHttp) {
@@ -153,9 +153,8 @@ open class KizzyRPC(
                     imageUrl = image,
                     userAgent = userAgent,
                     superPropertiesBase64 = superPropertiesBase64,
-                    locale = locale,
-                    timezone = timezone,
                     onRetry = { discordConnectionPool.evictAll() },
+                    onDiagnosticLog = onDiagnosticLog,
                 )
             }
         }
@@ -233,10 +232,8 @@ open class KizzyRPC(
 
         suspend fun getUserInfo(
             token: String,
-            userAgent: String = Properties.DEFAULT_WEB_USER_AGENT,
+            userAgent: String = Properties.DEFAULT_ANDROID_USER_AGENT,
             superPropertiesBase64: String? = null,
-            locale: String? = null,
-            timezone: String? = null,
         ): Result<UserInfo> = runCatching {
             val pool = ConnectionPool(1, 5, TimeUnit.SECONDS)
             val responseText = try {
@@ -254,16 +251,8 @@ open class KizzyRPC(
                     client.prepareGet("https://discord.com/api/v9/users/@me") {
                         header("Authorization", token)
                         header("User-Agent", userAgent)
-                        header("Origin", "https://discord.com")
-                        header("Referer", "https://discord.com/channels/@me")
                         if (superPropertiesBase64 != null) {
                             header("X-Super-Properties", superPropertiesBase64)
-                        }
-                        if (!locale.isNullOrBlank()) {
-                            header("X-Discord-Locale", locale)
-                        }
-                        if (!timezone.isNullOrBlank()) {
-                            header("X-Discord-Timezone", timezone)
                         }
                     }.execute { response ->
                         val statusCode = response.status.value

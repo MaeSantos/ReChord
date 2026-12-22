@@ -2,6 +2,7 @@ package com.music.bitchord.data.discord
 
 import android.content.Context
 import com.music.bitchord.R
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
@@ -42,15 +43,14 @@ class DiscordRPC(
 ) : KizzyRPC(
     token = token,
     os = "Android",
-    browser = "Chrome",
-    device = "",
+    browser = "Discord Android",
+    device = SuperProperties.device,
     userAgent = SuperProperties.userAgent,
     superPropertiesBase64 = SuperProperties.superPropertiesBase64,
     properties = SuperProperties.gatewayProperties,
-    locale = SuperProperties.locale,
-    timezone = SuperProperties.timezone,
     onUserReady = onUserReady,
     onAuthFailed = onAuthFailed,
+    onDiagnosticLog = { TrackLog.d("Discord", it, about = null) },
 ) {
     /**
      * Pushes [song] to Discord as the current activity.

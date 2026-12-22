@@ -150,11 +150,12 @@ class DiscordWebSocketExceptionTest {
             assertFalse(payload.contains("\"shard\""))
             assertFalse(payload.contains("\"largeThreshold\""))
             assertTrue(payload.contains("\"op\":2"))
-            assertTrue(payload.contains("\"capabilities\":30717"))
-            assertTrue(payload.contains("\"browser\":\"Chrome\""))
-            assertTrue(payload.contains("\"release_channel\":\"stable\""))
-            assertTrue(payload.contains("\"client_build_number\":"))
-            assertFalse(payload.contains("Discord Android"))
+            assertTrue(payload.contains("\"capabilities\":16381"))
+            assertTrue(payload.contains("\"browser\":\"Discord Android\""))
+            assertTrue(payload.contains("\"os\":\"Android\""))
+            assertFalse(payload.contains("\"client_build_number\""))
+            assertFalse(payload.contains("\"release_channel\""))
+            assertFalse(payload.contains("\"browser_user_agent\""))
         } finally {
             gateway.close()
         }
@@ -233,9 +234,11 @@ class DiscordWebSocketExceptionTest {
     @Test
     fun readyDispatchPopulatesUserInfoCallbackWithoutUsersMeCall() {
         val captured = AtomicReference<UserInfo?>(null)
+        val diagMessages = mutableListOf<String>()
         val gateway = DiscordWebSocket(
-            token = "test-token",
+            token = "secret-test-token-value",
             onUserReady = { captured.set(it) },
+            onDiagnosticLog = { diagMessages.add(it) },
         )
         try {
             gateway.dispatchReadyForTest(
@@ -263,6 +266,8 @@ class DiscordWebSocketExceptionTest {
             assertEquals("lonskiii", user.username)
             assertEquals("Marlon", user.name)
             assertEquals("https://cdn.discordapp.com/avatars/378553343846383617/abc123hash.png", user.avatar)
+            assertTrue(diagMessages.contains("gateway READY"))
+            assertTrue(diagMessages.none { it.contains("secret-test-token-value") || it.contains("sess-123") })
         } finally {
             gateway.close()
         }

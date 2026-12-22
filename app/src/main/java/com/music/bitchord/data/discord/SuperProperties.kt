@@ -6,96 +6,60 @@ import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
-import java.util.TimeZone
+import java.util.UUID
 
 /**
- * Single unified Chrome Mobile Web client identity shared by the in-app Discord
- * login WebView, REST requests (`/users/@me`, `/external-assets`), and the
- * Discord Gateway (`OP 2 IDENTIFY`).
+ * The `X-Super-Properties` header and client identity matching Discord's own
+ * Android client, used on OkHttp gateway and `/external-assets` calls.
  *
- * Logging in through the Chromium WebView mints a web session token. Replaying
- * that token milliseconds later under a spoofed native `Discord Android` APK
- * fingerprint (with rotating random device UUIDs and raw `Build.DEVICE`) causes
- * Discord's session-consistency checks to revoke the token immediately. Keeping
- * one consistent Chrome Mobile Web identity across login, REST, and Gateway
- * eliminates that client-type jump while matching Chromium's standard Android
- * Reduced User-Agent.
+ * Android OkHttp speaks native Android/Conscrypt TLS with no browser cookies or
+ * `Origin` header — matching Discord's native Android client transport rather
+ * than Chrome Web. Spoofing Chrome Web headers/properties over OkHttp trips
+ * Discord's anti-abuse session checks seconds after `READY`.
+ *
+ * The UUIDs are generated once per process and cached: rotating them per
+ * request is exactly what a real client never does.
  */
 object SuperProperties {
-    private const val CLIENT_BUILD_NUMBER = Properties.DEFAULT_WEB_CLIENT_BUILD_NUMBER
-    private const val RELEASE_CHANNEL = "stable"
-    private val CHROME_VERSION_REGEX = Regex("""Chrome/(\d+(?:\.\d+){1,3})""")
+    private const val CLIENT_VERSION = "314.13 - Stable"
+    private const val CLIENT_BUILD_NUMBER = 314013
+    private const val RELEASE_CHANNEL = "googleRelease"
 
-    @Volatile
-    private var detectedChromeVersion: String = Properties.DEFAULT_CHROME_VERSION
+    val device: String
+        get() = Build.DEVICE?.takeIf { it.isNotBlank() } ?: "Generic Android Device"
 
-    /** Captures the device's real Chromium WebView version when available. */
-    fun syncFromWebViewUserAgent(platformUserAgent: String?) {
-        val version = platformUserAgent
-            ?.let { CHROME_VERSION_REGEX.find(it)?.groupValues?.getOrNull(1) }
-            ?.takeIf { it.isNotBlank() }
-            ?: return
-        detectedChromeVersion = version
-    }
-
-    val chromeVersion: String
-        get() = detectedChromeVersion
-
-    val userAgent: String
-        get() = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/$chromeVersion Mobile Safari/537.36"
-
-    val locale: String
-        get() = Locale.getDefault().toLanguageTag().ifBlank { "en-US" }
-
-    val timezone: String
-        get() = TimeZone.getDefault().id.ifBlank { "UTC" }
+    const val userAgent: String = Properties.DEFAULT_ANDROID_USER_AGENT
 
     val gatewayProperties: Properties
         get() = Properties(
             os = "Android",
-            browser = "Chrome",
-            device = "",
-            systemLocale = locale,
-            browserUserAgent = userAgent,
-            browserVersion = chromeVersion,
-            osVersion = Build.VERSION.RELEASE.orEmpty(),
-            referrer = "",
-            referringDomain = "",
-            referrerCurrent = "",
-            referringDomainCurrent = "",
-            releaseChannel = RELEASE_CHANNEL,
-            clientBuildNumber = CLIENT_BUILD_NUMBER,
-            clientEventSource = null,
+            browser = "Discord Android",
+            device = device,
         )
 
-    val superProperties: JSONObject
-        get() {
-            val props = gatewayProperties
-            return JSONObject().apply {
-                put("os", props.os)
-                put("browser", props.browser)
-                put("device", props.device)
-                put("system_locale", props.systemLocale)
-                put("browser_user_agent", props.browserUserAgent)
-                put("browser_version", props.browserVersion)
-                put("os_version", props.osVersion)
-                put("referrer", props.referrer)
-                put("referring_domain", props.referringDomain)
-                put("referrer_current", props.referrerCurrent)
-                put("referring_domain_current", props.referringDomainCurrent)
-                put("release_channel", props.releaseChannel)
-                put("client_build_number", props.clientBuildNumber)
-                put("client_event_source", JSONObject.NULL)
-            }
+    // Lazy loaded properties to avoid re-generating UUIDs per request.
+    val superProperties: JSONObject by lazy {
+        JSONObject().apply {
+            put("os", "Android")
+            put("browser", "Discord Android")
+            put("device", device)
+            put("system_locale", Locale.getDefault().toString())
+            put("client_version", CLIENT_VERSION)
+            put("release_channel", RELEASE_CHANNEL)
+            put("device_vendor_id", UUID.randomUUID().toString())
+            put("client_uuid", UUID.randomUUID().toString())
+            put("client_launch_id", UUID.randomUUID().toString())
+            put("os_version", Build.VERSION.RELEASE.orEmpty())
+            put("os_sdk_version", Build.VERSION.SDK_INT.toString())
+            put("client_build_number", CLIENT_BUILD_NUMBER)
+            put("client_event_source", JSONObject.NULL)
+            put("design_id", 0)
         }
+    }
 
-    val superPropertiesBase64: String
-        get() = Base64.getEncoder().encodeToString(
+    val superPropertiesBase64: String by lazy {
+        Base64.getEncoder().encodeToString(
             superProperties.toString().toByteArray(StandardCharsets.UTF_8),
         )
-
-    internal fun resetForTest() {
-        detectedChromeVersion = Properties.DEFAULT_CHROME_VERSION
     }
 }

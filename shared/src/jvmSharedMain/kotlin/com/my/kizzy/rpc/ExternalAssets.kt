@@ -92,9 +92,8 @@ suspend fun fetchExternalAsset(
     imageUrl: String,
     userAgent: String? = null,
     superPropertiesBase64: String? = null,
-    locale: String? = null,
-    timezone: String? = null,
     onRetry: (() -> Unit)? = null,
+    onDiagnosticLog: ((String) -> Unit)? = null,
     endpointUrl: String = "https://discord.com/api/v9/applications/$applicationId/external-assets",
 ): String? {
     if (imageUrl.startsWith("mp:")) return imageUrl
@@ -109,12 +108,8 @@ suspend fun fetchExternalAsset(
             try {
                 client.preparePost(endpointUrl) {
                     header("Authorization", token)
-                    header("User-Agent", userAgent ?: Properties.DEFAULT_WEB_USER_AGENT)
-                    header("Origin", "https://discord.com")
-                    header("Referer", "https://discord.com/channels/@me")
+                    header("User-Agent", userAgent ?: Properties.DEFAULT_ANDROID_USER_AGENT)
                     if (superPropertiesBase64 != null) header("X-Super-Properties", superPropertiesBase64)
-                    if (!locale.isNullOrBlank()) header("X-Discord-Locale", locale)
-                    if (!timezone.isNullOrBlank()) header("X-Discord-Timezone", timezone)
                     header("Content-Type", "application/json")
                     setBody(payload)
                 }.execute { response ->
@@ -131,9 +126,9 @@ suspend fun fetchExternalAsset(
                             shouldRetry = code >= 500
                         }
                         val detail = extractDiscordErrorSummary(errorText)?.let { " ($it)" }.orEmpty()
-                        externalAssetLogger.warning(
-                            "external-assets HTTP $code$detail for host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS)",
-                        )
+                        val msg = "external-assets HTTP $code$detail host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS)"
+                        externalAssetLogger.warning(msg)
+                        runCatching { onDiagnosticLog?.invoke(msg) }
                         return@execute null
                     }
                     if ((response.contentLength() ?: 0L) > MAX_EXTERNAL_ASSET_BYTES) {
@@ -157,17 +152,17 @@ suspend fun fetchExternalAsset(
             } catch (e: Throwable) {
                 timedOut = false
                 shouldRetry = true
-                externalAssetLogger.warning(
-                    "external-assets error for host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS): ${e.message}",
-                )
+                val msg = "external-assets error host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS): ${e.message?.take(80).orEmpty()}"
+                externalAssetLogger.warning(msg)
+                runCatching { onDiagnosticLog?.invoke(msg) }
                 null
             }
         }
         if (result != null) return result
         if (timedOut) {
-            externalAssetLogger.warning(
-                "external-assets timed out after ${ATTEMPT_TIMEOUT_MS}ms for host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS)",
-            )
+            val msg = "external-assets timeout ${ATTEMPT_TIMEOUT_MS}ms host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS)"
+            externalAssetLogger.warning(msg)
+            runCatching { onDiagnosticLog?.invoke(msg) }
         }
         if (attempt + 1 >= MAX_ATTEMPTS || (!timedOut && !shouldRetry)) return null
         delay(retryDelayMs)

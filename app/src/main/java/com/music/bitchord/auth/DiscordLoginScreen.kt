@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.music.bitchord.data.TrackLog
-import com.music.bitchord.data.discord.SuperProperties
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.web.QuietWebChromeClient
 
@@ -299,8 +298,7 @@ fun DiscordLoginScreen(
 
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                SuperProperties.syncFromWebViewUserAgent(settings.userAgentString)
-                settings.userAgentString = SuperProperties.userAgent
+                settings.userAgentString = browserUserAgent(settings.userAgentString)
 
                 var captured = false
                 var clearedStaleStorage = false
@@ -422,9 +420,12 @@ fun DiscordLoginScreen(
                         captured = true
                         cancelPendingRetry()
                         TrackLog.d("Discord", "token captured after $attempts read(s)", about = null)
-                        // Hide before handing the token over, so the Discord
-                        // client we're sitting on doesn't flash up as the
-                        // overlay tears down.
+                        // Stop and blank the page before handing the token over so
+                        // Discord's web client closes its own gateway socket before
+                        // our native OkHttp socket connects, and doesn't flash up
+                        // while the overlay tears down.
+                        view.stopLoading()
+                        view.loadUrl("about:blank")
                         view.visibility = View.GONE
                         onTokenCaptured(token)
                         return true

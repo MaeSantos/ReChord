@@ -20,7 +20,7 @@ data class Identify(
     val token: String,
 ) {
     companion object {
-        const val DEFAULT_CAPABILITIES = 30717
+        const val DEFAULT_CAPABILITIES = 16381
 
         fun String.toIdentifyPayload(
             properties: Properties,
@@ -40,8 +40,8 @@ data class Identify(
 
         fun String.toIdentifyPayload(
             os: String = "Android",
-            browser: String = "Chrome",
-            device: String = "",
+            browser: String = "Discord Android",
+            device: String = "Generic Android Device",
             status: String = "online",
         ) = toIdentifyPayload(
             properties = Properties(
@@ -74,40 +74,14 @@ data class ClientState(
 
 @Serializable
 data class Properties(
-    @SerialName("os")
-    val os: String,
     @SerialName("browser")
     val browser: String,
     @SerialName("device")
-    val device: String = "",
-    @SerialName("system_locale")
-    val systemLocale: String = "en-US",
-    @SerialName("browser_user_agent")
-    val browserUserAgent: String = DEFAULT_WEB_USER_AGENT,
-    @SerialName("browser_version")
-    val browserVersion: String = DEFAULT_CHROME_VERSION,
-    @SerialName("os_version")
-    val osVersion: String = "",
-    @SerialName("referrer")
-    val referrer: String = "",
-    @SerialName("referring_domain")
-    val referringDomain: String = "",
-    @SerialName("referrer_current")
-    val referrerCurrent: String = "",
-    @SerialName("referring_domain_current")
-    val referringDomainCurrent: String = "",
-    @SerialName("release_channel")
-    val releaseChannel: String = "stable",
-    @SerialName("client_build_number")
-    val clientBuildNumber: Int = DEFAULT_WEB_CLIENT_BUILD_NUMBER,
-    @SerialName("client_event_source")
-    val clientEventSource: String? = null,
+    val device: String,
+    @SerialName("os")
+    val os: String,
 ) {
     companion object {
-        const val DEFAULT_CHROME_VERSION = "134.0.0.0"
-        const val DEFAULT_WEB_CLIENT_BUILD_NUMBER = 383610
-        const val DEFAULT_WEB_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/$DEFAULT_CHROME_VERSION Mobile Safari/537.36"
+        const val DEFAULT_ANDROID_USER_AGENT = "Discord-Android/314013;RNA"
     }
 }

@@ -327,6 +327,12 @@ internal class ScrobblePresence(
                     discordRpc = null
 
                     if (token == null) return@collectLatest
+                    // On a fresh sign-in (epoch > 0), let the login WebView finish
+                    // closing its own Discord web gateway socket before opening our
+                    // native OkHttp gateway socket on the same token.
+                    if (session.epoch > 0L) {
+                        delay(DISCORD_FRESH_LOGIN_SETTLE_MS)
+                    }
                     val rpc = DiscordRPC(
                         context = context,
                         token = token,
@@ -572,5 +578,6 @@ internal class ScrobblePresence(
         const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
         const val DISCORD_PUSH_DEBOUNCE_MS = 350L
         const val BUFFERING_CLEAR_DELAY_MS = 3_000L
+        const val DISCORD_FRESH_LOGIN_SETTLE_MS = 1_500L
     }
 }

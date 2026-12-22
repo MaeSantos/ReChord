@@ -2892,10 +2892,14 @@ object AppSettings {
 
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
+        val tokenChanged = value != discordToken.value
         discordToken.value = value
         discordSessionExpired.value = false
         authStore.discordToken = value.ifEmpty { null }
         discordTokenSession.value = DiscordTokenSession(value, discordReconnectCounter.incrementAndGet())
+        if (tokenChanged) {
+            setDiscordAccount("", "", null)
+        }
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {

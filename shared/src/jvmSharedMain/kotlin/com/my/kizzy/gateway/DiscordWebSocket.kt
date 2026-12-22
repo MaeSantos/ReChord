@@ -94,20 +94,26 @@ import kotlin.time.Duration.Companion.seconds
 open class DiscordWebSocket(
     private val token: String,
     private val os: String = "Android",
-    private val browser: String = "Chrome",
-    private val device: String = "",
-    private val userAgent: String = Properties.DEFAULT_WEB_USER_AGENT,
+    private val browser: String = "Discord Android",
+    private val device: String = "Generic Android Device",
+    private val userAgent: String = Properties.DEFAULT_ANDROID_USER_AGENT,
     private val properties: Properties? = null,
     private val onUserReady: ((UserInfo) -> Unit)? = null,
     private val onAuthFailed: (() -> Unit)? = null,
+    private val onDiagnosticLog: ((String) -> Unit)? = null,
 ) : CoroutineScope {
     private val effectiveProperties: Properties = properties ?: Properties(
         os = os,
         browser = browser,
         device = device,
-        browserUserAgent = userAgent,
     )
+    private val effectiveUserAgent: String =
+        userAgent.ifBlank { Properties.DEFAULT_ANDROID_USER_AGENT }
     private val logger = Logger.getLogger(DiscordWebSocket::class.java.name)
+
+    private fun diag(message: String) {
+        runCatching { onDiagnosticLog?.invoke(message) }
+    }
     private val gatewayUrl = "wss://gateway.discord.gg/?v=9&encoding=json"
     @Volatile
     private var websocket: DefaultWebSocketSession? = null
@@ -267,10 +273,10 @@ open class DiscordWebSocket(
             var closeCode: Int? = null
             try {
                 logger.info("Connecting to Discord Gateway at $url")
+                diag(if (resumeGatewayUrl != null) "gateway connecting (resume)" else "gateway connecting")
                 val session = client.webSocketSession(url) {
-                    header("Origin", "https://discord.com")
-                    header("User-Agent", effectiveProperties.browserUserAgent)
-                    header("Accept-Language", "${effectiveProperties.systemLocale},en;q=0.9")
+                    header("User-Agent", effectiveUserAgent)
+                    header("Accept-Language", "en-US")
                     header("Cache-Control", "no-cache")
                     header("Pragma", "no-cache")
                 }
@@ -278,6 +284,7 @@ open class DiscordWebSocket(
                 connected = true
                 backoff = INITIAL_RECONNECT_DELAY.inWholeMilliseconds
                 logger.info("Successfully connected to Discord Gateway.")
+                diag("gateway connected")
                 // Runs until the socket closes or errors, which is the only way
                 // out of an attempt — including the heartbeat watchdog's, which
                 // works by cancelling the session underneath this.
@@ -299,11 +306,13 @@ open class DiscordWebSocket(
                 logger.warning(
                     "Gateway closed with code: ${reason?.code}, reason: ${reason?.message}",
                 )
+                diag("gateway closed code=${reason?.code} reason=${reason?.message?.take(80).orEmpty()}")
             } catch (cancellation: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 logger.warning("Gateway socket cancelled; reconnecting: ${cancellation.message}")
             } catch (e: Exception) {
                 logger.warning("Gateway connection error: ${e.message}")
+                diag("gateway error: ${e.javaClass.simpleName}: ${e.message?.take(80).orEmpty()}")
             } finally {
                 teardownSocket()
             }
@@ -312,6 +321,7 @@ open class DiscordWebSocket(
 
             if (closeCode != null && isFatalCloseCode(closeCode)) {
                 logger.warning("Gateway closed with fatal code $closeCode; stopping reconnect loop")
+                diag("gateway fatal close code=$closeCode")
                 forgetSession()
                 closed = true
                 if (closeCode == CLOSE_CODE_AUTH_FAILED) {
@@ -403,6 +413,7 @@ open class DiscordWebSocket(
                     "Gateway READY: resume_gateway_url updated to $resumeGatewayUrl, " +
                         "session_id updated to $sessionId",
                 )
+                diag("gateway READY")
                 ready.user?.toUserInfo()?.let { user ->
                     runCatching { onUserReady?.invoke(user) }
                         .onFailure { logger.warning("Gateway READY user callback failed: ${it.message}") }
@@ -413,6 +424,7 @@ open class DiscordWebSocket(
 
             "RESUMED" -> {
                 logger.info("Gateway: Session Resumed")
+                diag("gateway RESUMED")
                 onSessionReady()
             }
 
@@ -444,6 +456,7 @@ open class DiscordWebSocket(
 
     private suspend fun handleInvalidSession() {
         logger.warning("Gateway: Handling Invalid Session. Sending Identify after ${INVALID_SESSION_DELAY_MS}ms")
+        diag("gateway invalid session")
         // Cleared first: the session these named is the one Discord has just
         // told us is gone, and keeping them would resume against it again.
         forgetSession()
