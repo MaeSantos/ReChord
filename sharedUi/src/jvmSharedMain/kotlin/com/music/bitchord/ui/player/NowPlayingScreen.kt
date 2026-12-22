@@ -244,7 +244,6 @@ internal const val SEEK_SETTLE_TIMEOUT_MS = 4_000L
 
 private val THUMB_SIZE = 54.dp
 private val HEADER_HEIGHT = 60.dp
-private val ART_TITLE_GAP = 20.dp
 
 /** How much lower the sleeve's foot (stats, Best Part) sits over full-screen art than on the card. */
 private val BANNER_FOOT_DROP = 26.dp
@@ -297,11 +296,13 @@ private val VERSION_PILL_ART_INSET = 12.dp
 /**
  * Share of the motion-artwork banner's height given over to its dissolve.
  *
- * Generous on purpose: the banner has no card edge to stop at, so anything
- * short enough to still be reading as artwork where it ends reads as a picture
- * that was cut off rather than one that ran out.
+ * Kept to the lower seventh so almost the whole cover stays crisp and readable
+ * while its foot still feathers into the backdrop instead of ending on a hard cut.
  */
-private const val HERO_FADE_FRACTION = 0.42f
+internal const val HERO_FADE_FRACTION = 0.14f
+
+/** [HERO_FADE_FRACTION] on a short portrait window, where the banner is smaller. */
+internal const val COMPACT_HERO_FADE_FRACTION = 0.12f
 
 /** How far the sleeve shrinks back while paused: the Apple Music touch. */
 private const val PAUSED_ART_SCALE = 0.86f
@@ -1343,7 +1344,6 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val hideSongStatus by PlayerSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
-    val smartFadeEnabled by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val spotifyCanvasAutoHide by PlayerSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
     val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     val savedFullBleed by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
@@ -1362,11 +1362,7 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
     val nerdLineHeight = with(density) {
         MaterialTheme.typography.labelSmall.lineHeight.takeIf { it.isSp }?.toDp() ?: 16.dp
     }
-    val artTitleGap = when {
-        !showNerdStats -> if (compactPortrait) 8.dp else ART_TITLE_GAP
-        smartFadeEnabled -> maxOf(if (compactPortrait) 38.dp else 48.dp, nerdLineHeight * 2 + 14.dp)
-        else -> maxOf(if (compactPortrait) 24.dp else 34.dp, nerdLineHeight + 14.dp)
-    }
+    val artTitleGap = if (compactPortrait) 8.dp else 12.dp
     val portraitOriginHeight = if (hideSongStatus) 0.dp else maxOf(18.dp, nerdLineHeight + 2.dp)
 
     return NowPlayingPrefs(
@@ -1385,13 +1381,13 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
         mixing = mixing,
         sideways = sideways,
         compactPortrait = compactPortrait,
-        heroFadeFraction = if (compactPortrait) 0.30f else HERO_FADE_FRACTION,
+        heroFadeFraction = if (compactPortrait) COMPACT_HERO_FADE_FRACTION else HERO_FADE_FRACTION,
         artTitleGap = artTitleGap,
         artBoxBottomPadding = if (compactPortrait) 2.dp else 4.dp,
-        deckBottomPadding = if (compactPortrait) 6.dp else 18.dp,
-        transportTopGap = if (compactPortrait) 4.dp else 8.dp,
-        transportBottomGap = if (compactPortrait) 6.dp else 12.dp,
-        volumeBottomGap = if (compactPortrait) 3.dp else 6.dp,
+        deckBottomPadding = if (compactPortrait) 4.dp else 8.dp,
+        transportTopGap = if (compactPortrait) 2.dp else 4.dp,
+        transportBottomGap = if (compactPortrait) 2.dp else 6.dp,
+        volumeBottomGap = if (compactPortrait) 1.dp else 2.dp,
         portraitHeaderHeight = portraitHeaderHeight,
         portraitOriginHeight = portraitOriginHeight,
         fullBleedArt = args.previewFullBleedArtwork ?: savedFullBleed,
@@ -2061,6 +2057,12 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     val collapseAlmostDone by remember { derivedStateOf { p() >= 0.999f } }
     val collapseDone by remember { derivedStateOf { p() >= 1f } }
     val queueShowing by remember { derivedStateOf { queueSlide.floatValue > 0.01f } }
+    // Only while these credits are the screen. Collapsed into a header over the
+    // queue or the lyrics they are a label on a list, and a label that crawls
+    // pulls the eye off whatever is being read below it.
+    val creditsScrolls: () -> Boolean = {
+        !(lyricsOpen || queueOpen || queueDragging) && !collapsePastSettling
+    }
 
     // Whether the sleeve has finished getting out of the way, and how far the
     // panel that replaces it has faded up since.
@@ -2337,6 +2339,23 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             onOpenPlaybackSource()
         }
     }
+    // Bundled once here rather than at the deck's call site: the deck's content
+    // lambda is a large method and the DEX register budget is easy to overshoot.
+    val deckCreditsCall = DefaultDeckCreditsCall(
+        args = args,
+        prefs = prefs,
+        media = media,
+        infoTransition = infoTransition,
+        showRevertCue = { showRevertCue },
+        openPlaybackOrigin = openPlaybackOrigin,
+        overlayOpen = { overlayOpen.value },
+        scrolls = creditsScrolls,
+        show = { !collapseDone },
+        showActions = { !collapsePastHalf },
+        collapse = p,
+        canvasDeck = { if (spotifyCanvasPresentation) playerDeckReveal.value else 1f },
+        onBandBottom = { dismissBandBottom = it },
+    )
 
     // Horizontal fling skips tracks. The portrait player hangs it on the whole
     // screen, the landscape one on the sleeve alone — the right column there is
@@ -4089,12 +4108,17 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         } else {
                             maxWidth
                         }
+                        // The expanded credits (title/artist, like/menu, "Playing from")
+                        // now live in the bottom deck, so the artwork gets the whole box
+                        // above it rather than reserving a header row under the sleeve.
+                        // The collapsed header still uses [portraitExpandedHeaderHeight]
+                        // for Spotify's compact title placement below.
                         val expandedLayout = computePortraitExpandedLayout(
                             maxHeight = maxHeight,
                             roomy = roomy,
                             maxArtWidth = maxArtWidth,
                             artTitleGap = artTitleGap,
-                            expandedHeaderHeight = portraitExpandedHeaderHeight,
+                            expandedHeaderHeight = 0.dp,
                             topLift = framedLift,
                         )
                         val fullArt = expandedLayout.fullArt
@@ -4138,8 +4162,12 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         if (!compactPortrait && !lyricsOpen && !queueOpen && !queueDragging &&
                             collapseAtRest && controlDeckIsMeasured
                         ) {
+                            // The title/artist credits moved into the deck, so the
+                            // space they used to reserve under the artwork is no longer
+                            // slack for the transport gaps: keep it in the cover.
+                            val spreadSlack = (slack - portraitExpandedHeaderHeight).coerceAtLeast(0.dp)
                             val target = with(density) {
-                                val half = slack
+                                val half = spreadSlack
                                     .coerceAtMost(CONTROL_GAP_SPREAD_MAX * 2)
                                     .toPx()
                                     .div(2f)
@@ -4801,9 +4829,9 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Only the Best Part pill stays on the sleeve's bottom centre;
-                            // Stats for Nerds + Automix sit outside the artwork right above
-                            // the Title row so they never overlap the cover.
+                            // The Best Part pill sits on the sleeve's bottom centre;
+                            // stats for nerds now overlay the artwork foot (see below)
+                            // without taking any of the space above the deck.
                             if (!videoMode) {
                                 WhileShown({ !collapsePastHalf }) {
                                     Box(
@@ -4837,19 +4865,19 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             }
                         }
 
+                        // Stats for Nerds rides over the foot of the artwork without
+                        // taking layout height: the old band under the cover is now
+                        // part of the cover, so the credits live in the deck instead.
                         if (showNerdStats) {
-                            WhileShown({ !collapsePastHalf }) {
+                            WhileShown({ !collapsePastHalf && !lyricsOpen && !queueOpen }) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(artTitleGap)
-                                        .offset {
-                                            IntOffset(0, (currentTitleTop() - artTitleGap).roundToPx())
-                                        }
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = artTitleGap + 4.dp)
                                         .graphicsLayer {
                                             alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
                                         },
-                                    contentAlignment = Alignment.Center,
                                 ) {
                                     NerdAndAutomixStats(
                                         song = song,
@@ -4900,10 +4928,28 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             }
                         }
 
-                        // ---- Title + menu ----
+                        // ---- Title + menu (collapsed header only) ----
+                        // While the player is open the same credits live in the bottom
+                        // deck (see SlidingPlayerDeck); here they belong to the header
+                        // over the lyrics/queue, next to the collapsed thumbnail. For
+                        // Spotify's compact Canvas state the deck can stand down while
+                        // the title stays at the bottom, so this row still carries it.
+                        WhileShown({
+                            collapsePastHalf ||
+                                (spotifyCanvasPresentation && !spotifyCanvasControlsOpen)
+                        }) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .graphicsLayer {
+                                    val collapseIn = ((p() - 0.5f) * 2f).coerceIn(0f, 1f)
+                                    val canvasIn = if (spotifyCanvasPresentation) {
+                                        (1f - playerDeckReveal.value).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    alpha = maxOf(collapseIn, canvasIn)
+                                }
                                 // Collapsed, this row shares the header with the sleeve
                                 // rather than sitting under it, and the two are not the
                                 // same height — centring the credits in the taller of
@@ -5090,27 +5136,6 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 )
                             }
                         }
-
-                        if (!hideSongStatus) {
-                            WhileShown({ !collapsePastHalf }) {
-                                PlaybackOriginCaption(
-                                    text = playbackOriginText(song, playedBy),
-                                    onClick = openPlaybackOrigin,
-                                    textAlign = TextAlign.Start,
-                                    contentPadding = PaddingValues(top = 2.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .offset {
-                                            IntOffset(
-                                                x = 0,
-                                                y = (currentTitleTop() + portraitHeaderHeight).roundToPx(),
-                                            )
-                                        }
-                                        .graphicsLayer {
-                                            alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
-                                        },
-                                )
-                            }
                         }
 
                         // [lyricsOpen] asked first: a close has already hidden the
@@ -5351,6 +5376,14 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             .fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                    // Title, artist, like/menu, stats and "Playing from" belong with
+                    // the controls while the player is open, rather than between the
+                    // cover and the deck. Faded with the collapse and removed once the
+                    // sleeve has settled into the header for the lyrics or the queue —
+                    // the header carries the same credits from there, and removing the
+                    // block only then keeps the box above it the size the collapse
+                    // animation was computed against.
+                    DefaultDeckCreditsSection(deckCreditsCall)
                     // Current lyric, one line, directly above the scrubber. It stays in
                     // the layout — and stays fully visible — whether or not the queue
                     // is open: dropping it would shorten this block and the controls
@@ -5501,6 +5534,169 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     }
     }
     }
+    }
+}
+
+/**
+ * Everything [DefaultDeckCreditsSection] reads, bundled so the deck's content
+ * lambda only hands over one reference.
+ */
+private class DefaultDeckCreditsCall(
+    val args: NowPlayingArgs,
+    val prefs: NowPlayingPrefs,
+    val media: NowPlayingMediaState,
+    val infoTransition: SongInfoTransition,
+    val showRevertCue: () -> Boolean,
+    val openPlaybackOrigin: () -> Unit,
+    val overlayOpen: () -> Boolean,
+    val scrolls: () -> Boolean,
+    val show: () -> Boolean,
+    val showActions: () -> Boolean,
+    val collapse: () -> Float,
+    val canvasDeck: () -> Float,
+    val onBandBottom: (Float) -> Unit,
+)
+
+/**
+ * The expanded Default player's credits block at the head of the bottom deck:
+ * title, artist, like/menu, stats for nerds and the "Playing from" caption.
+ */
+@Composable
+private fun DefaultDeckCreditsSection(call: DefaultDeckCreditsCall) = with(call) {
+    with(args) {
+        with(prefs) {
+            WhileShown(show) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { onBandBottom(it.boundsInRoot().bottom) }
+                        .graphicsLayer {
+                            alpha = (1f - collapse() * 2f).coerceIn(0f, 1f) *
+                                canvasDeck().coerceIn(0f, 1f)
+                        },
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        DefaultDeckCreditsRow(
+                            args = args,
+                            infoTransition = infoTransition,
+                            showRevertCue = showRevertCue(),
+                            playerHaze = media.playerHaze,
+                            overlayOpen = overlayOpen,
+                            scrolls = scrolls,
+                            showActions = showActions,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(portraitHeaderHeight),
+                        )
+                        if (!hideSongStatus) {
+                            PlaybackOriginCaption(
+                                text = playbackOriginText(song, playedBy),
+                                onClick = openPlaybackOrigin,
+                                textAlign = TextAlign.Start,
+                                contentPadding = PaddingValues(top = 2.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The expanded Default player's title/artist row and its like/menu discs,
+ * drawn at the head of the bottom deck above the lyrics and controls.
+ */
+@Composable
+private fun DefaultDeckCreditsRow(
+    args: NowPlayingArgs,
+    infoTransition: SongInfoTransition,
+    showRevertCue: Boolean,
+    playerHaze: HazeState,
+    overlayOpen: () -> Boolean,
+    scrolls: () -> Boolean,
+    showActions: () -> Boolean,
+    modifier: Modifier = Modifier,
+) = with(args) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            SlidingSongInfo(
+                song = song,
+                transition = infoTransition,
+                modifier = Modifier,
+            ) { infoSong ->
+                val song = infoSong
+                var titleOverflowing by remember { mutableStateOf(false) }
+                val scrolling = scrolls()
+                val artistColor = LocalPlayerAccent.current.copy(alpha = 0.72f)
+                Column {
+                    MarqueeText(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), 4f),
+                        ),
+                        color = LocalPlayerAccent.current,
+                        enabled = scrolling,
+                        leading = if (song.isExplicit == true) {
+                            { ExplicitBadge(color = artistColor) }
+                        } else {
+                            null
+                        },
+                        onOverflowChange = { titleOverflowing = it },
+                        modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
+                    )
+                    ArtistCreditsMarquee(
+                        text = song.artist,
+                        credits = remember(song.artist, song.artists, song.artistId) {
+                            artistCredits(song.artist, song.artists, song.artistId)
+                        },
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.W500,
+                            fontSize = 20.sp,
+                            shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), 4f),
+                        ),
+                        color = artistColor,
+                        enabled = scrolling,
+                        startDelayMillis = if (titleOverflowing) MARQUEE_ARTIST_STAGGER_MS else 0L,
+                        onOpenArtist = onOpenArtist,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        WhileShown(showActions) {
+            GlassDiscPair(
+                hazeState = playerHaze,
+                overlayOpen = overlayOpen,
+            ) {
+                if (canLike) {
+                    val liked = likeStatus == LikeStatus.LIKE
+                    CircleGlyph(
+                        icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                        contentDescription = stringResource(
+                            if (liked) Res.string.remove_from_liked else Res.string.like,
+                        ),
+                        onClick = onToggleLike,
+                        active = liked,
+                        haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                CircleGlyph(
+                    icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(Res.string.more),
+                    onClick = onOpenMenu,
+                    haptic = Haptic.Tap,
+                    modifier = Modifier.menuAnchor(),
+                )
+            }
+        }
     }
 }
 
