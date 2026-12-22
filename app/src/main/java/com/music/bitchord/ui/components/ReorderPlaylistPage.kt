@@ -44,7 +44,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,6 +82,18 @@ internal data class ReorderEntry(
     val key: String,
     val song: Song,
 )
+
+/** Only move entries if the visible layout still describes the working order. */
+internal fun MutableList<ReorderEntry>.moveVisibleEntry(
+    from: Int,
+    fromKey: String,
+    to: Int,
+    toKey: Any,
+): Boolean {
+    if (from == to || getOrNull(from)?.key != fromKey || getOrNull(to)?.key != toKey) return false
+    add(to, removeAt(from))
+    return true
+}
 
 private fun reorderEntryBaseKey(song: Song): String =
     song.setVideoId?.takeIf(String::isNotBlank) ?: song.videoId
@@ -310,11 +326,8 @@ fun ReorderPlaylistPage(
  * The drag itself, over a lazy list so a playlist of hundreds of tracks
  * doesn't compose all of them at once.
  *
- * The held row keeps two numbers: which entry it is ([held], by [reorderEntryKey])
- * and how far it is drawn from its own slot ([offset]). Each time its centre
- * crosses into a neighbour the two trade places in [order], and the offset is
- * reduced by exactly the distance its slot just moved, so the row stays under
- * the finger rather than jumping with the swap.
+ * The held row's center stays in list coordinates. A swap or a scroll moves
+ * its slot under it without changing where the finger is holding it.
  */
 @Composable
 private fun ReorderableSongList(
@@ -326,8 +339,12 @@ private fun ReorderableSongList(
 ) {
     val listState = rememberLazyListState()
     var held by remember { mutableStateOf<String?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
+    var heldCenter by remember { mutableFloatStateOf(0f) }
+    var originalCenter by remember { mutableFloatStateOf(0f) }
+    var pointerAnchor by remember { mutableStateOf<Pair<PointerId, Float>?>(null) }
+    val pointerSamples = remember { mutableMapOf<PointerId, PlaylistPointerSample>() }
     var autoScroll by remember { mutableFloatStateOf(0f) }
+    var dropPending by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val edgeZone = with(density) { 56.dp.toPx() }
     val edgeSpeed = with(density) { 900.dp.toPx() }
@@ -336,31 +353,40 @@ private fun ReorderableSongList(
         val key = held ?: return
         val items = listState.layoutInfo.visibleItemsInfo
         val dragged = items.firstOrNull { it.key == key } ?: return
-        val top = dragged.offset + offset
-        val center = top + dragged.size / 2f
+        // Pointer events can arrive before the previous move has been measured.
+        // Keep accumulating finger movement, but wait for the new slot geometry.
+        if (order.getOrNull(dragged.index)?.key != key) return
+        val top = heldCenter - dragged.size / 2f
+        // A fast drag can go past the first or last row in a single event.
+        // The first and last song still represent a valid drop at that end.
+        val firstSong = items.firstOrNull { it.index == 0 }
+        val lastSong = items.firstOrNull { it.index == order.lastIndex }
+        val center = heldCenter
+            .coerceAtLeast(firstSong?.let { it.offset + it.size / 2f } ?: Float.NEGATIVE_INFINITY)
+            .coerceAtMost(lastSong?.let { it.offset + it.size / 2f } ?: Float.POSITIVE_INFINITY)
         // Songs only: the footer after the last row is a list item too, and
         // carrying a row onto it would move it to an index past the end.
         val target = items.firstOrNull { item ->
             item.key != key && item.index < order.size &&
-                center >= item.offset && center <= item.offset + item.size
+                center >= item.offset && center < item.offset + item.size
         }
         if (target != null) {
             val from = dragged.index
             val to = target.index
-            if (from !in order.indices) return
             // LazyColumn holds its place by the key of the first visible row;
             // moving that row would drag the whole list along with it, so the
             // current position is pinned explicitly across the swap.
             val first = listState.firstVisibleItemIndex
             val firstOffset = listState.firstVisibleItemScrollOffset
-            order.add(to, order.removeAt(from))
-            if (from == first || to == first) listState.requestScrollToItem(first, firstOffset)
-            offset -= (target.offset - dragged.offset).toFloat()
+            if (order.moveVisibleEntry(from, key, to, target.key)) {
+                if (from == first || to == first) listState.requestScrollToItem(first, firstOffset)
+            }
         }
         // Near either edge the list scrolls under the held row, so a track
         // can be carried further than one screen.
         val viewport = listState.layoutInfo
         autoScroll = when {
+            dropPending -> 0f
             top < viewport.viewportStartOffset + edgeZone && listState.canScrollBackward -> -edgeSpeed
             top + dragged.size > viewport.viewportEndOffset - edgeZone && listState.canScrollForward -> edgeSpeed
             else -> 0f
@@ -369,9 +395,27 @@ private fun ReorderableSongList(
 
     fun end() {
         held = null
-        offset = 0f
         autoScroll = 0f
+        dropPending = false
+        pointerAnchor = null
         onDraggingChange(false)
+    }
+
+    LaunchedEffect(held, order, edgeZone, edgeSpeed) {
+        if (held == null) return@LaunchedEffect
+        // Apply any movement received before the preceding swap was measured,
+        // even if the finger is now stationary away from the scroll edges.
+        snapshotFlow { listState.layoutInfo }.collect { settle() }
+    }
+
+    LaunchedEffect(held, dropPending) {
+        if (!dropPending) return@LaunchedEffect
+        // Give a preceding swap's layout time to catch up with the final
+        // pointer sample, which can arrive immediately before release.
+        withFrameNanos { }
+        withFrameNanos { }
+        settle()
+        end()
     }
 
     LaunchedEffect(autoScroll != 0f) {
@@ -382,27 +426,64 @@ private fun ReorderableSongList(
             val seconds = ((now - previous) / 1_000_000_000f).coerceAtMost(1f / 30f)
             previous = now
             val scrolled = listState.scrollBy(autoScroll * seconds)
-            if (scrolled == 0f) break
-            // The list moved and the finger didn't: the row's slot went with
-            // the list, so the row is drawn that much further from it.
-            offset += scrolled
             settle()
+            if (scrolled == 0f &&
+                !(if (autoScroll < 0f) listState.canScrollBackward else listState.canScrollForward)
+            ) {
+                autoScroll = 0f
+            }
         }
     }
 
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val trackPointer = Modifier.pointerInput(pointerSamples) {
+        awaitPointerEventScope {
+            while (true) {
+                // Observe in the stationary list before the row detector runs.
+                // Never consume here: ordinary scrolling still belongs to LazyColumn.
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { change ->
+                    val sample = pointerSamples[change.id]
+                    if (sample == null || !change.previousPressed) {
+                        pointerSamples[change.id] = PlaylistPointerSample(change.position.y)
+                    } else {
+                        sample.y = change.position.y
+                    }
+                }
+                awaitPointerEvent(PointerEventPass.Final)
+                event.changes.forEach { if (!it.pressed) pointerSamples.remove(it.id) }
+            }
+        }
+    }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(trackPointer), contentPadding = contentPadding) {
         itemsIndexed(order, key = { _, entry -> entry.key }) { _, entry ->
             val key = entry.key
             val song = entry.song
             val dragging = held == key
-            val start: () -> Unit = {
+            val start: () -> Unit = start@{
+                if (held != null) return@start
+                val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return@start
+                originalCenter = item.offset + item.size / 2f
+                heldCenter = originalCenter
                 held = key
-                offset = 0f
                 onDraggingChange(true)
             }
-            val drag: (Float) -> Unit = { delta ->
-                offset += delta
-                settle()
+            val drag: (PointerId) -> Unit = { pointerId ->
+                if (held == key) {
+                    pointerSamples[pointerId]?.let { sample ->
+                        val anchor = pointerAnchor
+                        val anchorY = when {
+                            anchor == null -> sample.downY
+                            anchor.first == pointerId -> anchor.second
+                            else -> {
+                                originalCenter = heldCenter
+                                sample.y
+                            }
+                        }
+                        if (anchor?.first != pointerId) pointerAnchor = pointerId to anchorY
+                        heldCenter = originalCenter + sample.y - anchorY
+                        settle()
+                    }
+                }
             }
             ReorderRow(
                 song = song,
@@ -411,10 +492,28 @@ private fun ReorderableSongList(
                 enabled = enabled,
                 onDragStart = start,
                 onDrag = drag,
-                onDragEnd = ::end,
+                onDragEnd = {
+                    if (held == key) {
+                        autoScroll = 0f
+                        dropPending = true
+                    }
+                },
+                onDragCancel = { if (held == key) end() },
                 modifier = Modifier
                     .zIndex(if (dragging) 1f else 0f)
-                    .graphicsLayer { translationY = if (dragging) offset else 0f }
+                    .graphicsLayer {
+                        translationY = 0f
+                        if (dragging) {
+                            val layout = listState.layoutInfo
+                            layout.visibleItemsInfo.firstOrNull { it.key == key }?.let { slot ->
+                                val minTop = layout.viewportStartOffset.toFloat()
+                                val maxTop = (layout.viewportEndOffset - layout.afterContentPadding - slot.size)
+                                    .toFloat().coerceAtLeast(minTop)
+                                val top = (heldCenter - slot.size / 2f).coerceIn(minTop, maxTop)
+                                translationY = top - slot.offset
+                            }
+                        }
+                    }
                     .then(if (dragging) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)),
             )
         }
@@ -429,25 +528,15 @@ private fun ReorderRow(
     lifted: Boolean,
     enabled: Boolean,
     onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
+    onDrag: (PointerId) -> Unit,
     onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Holding anywhere on the row picks it up too, not only the handle — the
     // handle is a small target, and a long press is what lists elsewhere on
     // the phone teach people to try first.
-    val gestures = Modifier.pointerInput(enabled) {
-        if (!enabled) return@pointerInput
-        detectDragGesturesAfterLongPress(
-            onDragStart = { onDragStart() },
-            onDragEnd = onDragEnd,
-            onDragCancel = onDragEnd,
-            onDrag = { change, amount ->
-                change.consume()
-                onDrag(amount.y)
-            },
-        )
-    }
+    val gestures = playlistDragGesture(enabled, true, onDragStart, onDrag, onDragEnd, onDragCancel)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -488,18 +577,38 @@ private fun ReorderRow(
             modifier = Modifier
                 .size(48.dp)
                 .padding(12.dp)
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    detectDragGestures(
-                        onDragStart = { onDragStart() },
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragEnd,
-                        onDrag = { change, amount ->
-                            change.consume()
-                            onDrag(amount.y)
-                        },
-                    )
-                },
+                .then(playlistDragGesture(enabled, false, onDragStart, onDrag, onDragEnd, onDragCancel)),
         )
     }
 }
+
+@Composable
+private fun playlistDragGesture(
+    enabled: Boolean,
+    longPress: Boolean,
+    onStart: () -> Unit,
+    onDrag: (PointerId) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+): Modifier {
+    val start by rememberUpdatedState(onStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onEnd)
+    val cancel by rememberUpdatedState(onCancel)
+    return Modifier.pointerInput(enabled, longPress) {
+        if (!enabled) return@pointerInput
+        if (longPress) {
+            detectDragGesturesAfterLongPress({ start() }, { end() }, { cancel() }) { change, _ ->
+                change.consume()
+                drag(change.id)
+            }
+        } else {
+            detectDragGestures({ start() }, { end() }, { cancel() }) { change, _ ->
+                change.consume()
+                drag(change.id)
+            }
+        }
+    }
+}
+
+private class PlaylistPointerSample(val downY: Float, var y: Float = downY)
