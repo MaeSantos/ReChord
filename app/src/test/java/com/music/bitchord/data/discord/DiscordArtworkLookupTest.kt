@@ -164,4 +164,102 @@ class DiscordArtworkLookupTest {
         assertNull(DiscordRPC.watchUrl(smbSong))
         assertNull(DiscordRPC.watchUrl(webDavSong))
     }
+
+    @Test
+    fun discordRpc_sanitizesFieldsAndClampsButtonLabels() {
+        val longTitle = "A".repeat(160)
+        assertEquals(128, DiscordRPC.sanitizePresenceField(longTitle)?.length)
+        assertEquals("X\u200B", DiscordRPC.sanitizePresenceField("X"))
+        assertNull(DiscordRPC.sanitizePresenceField("   "))
+
+        val longButton = "Listen to a very long song title on YouTube Music"
+        val clamped = DiscordRPC.sanitizeButtonLabel(longButton, DiscordRPC.DEFAULT_BUTTON_1)
+        assertTrue(clamped.length <= 32)
+        assertEquals(DiscordRPC.DEFAULT_BUTTON_1, DiscordRPC.sanitizeButtonLabel("   ", DiscordRPC.DEFAULT_BUTTON_1))
+    }
+
+    @Test
+    fun discordRpc_computeTimestampsHandlesUnknownDurationAndPlaybackSpeed() {
+        val now = 1_000_000L
+        val (startUnknown, endUnknown) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 15_000L,
+            durationMs = 0L,
+            songDurationMs = 0L,
+            playbackSpeed = 1.0f,
+        )
+        assertEquals(now - 15_000L, startUnknown)
+        assertNull(endUnknown)
+
+        val (startFallback, endFallback) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 30_000L,
+            durationMs = 0L,
+            songDurationMs = 180_000L,
+            playbackSpeed = 1.5f,
+        )
+        assertEquals(now - 20_000L, startFallback)
+        assertEquals(now + 100_000L, endFallback)
+
+        val (startBadSpeed, endBadSpeed) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 10_000L,
+            durationMs = 60_000L,
+            songDurationMs = 0L,
+            playbackSpeed = 0f,
+        )
+        assertEquals(now - 10_000L, startBadSpeed)
+        assertEquals(now + 50_000L, endBadSpeed)
+    }
+
+    @Test
+    fun discordRpc_publicHttpUrlAndWebpNormalization() {
+        assertTrue(DiscordRPC.isPublicHttpUrl("https://lh3.googleusercontent.com/cover=w480-h480"))
+        assertTrue(DiscordRPC.isPublicHttpUrl("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://192.168.1.50:4533/rest/getCoverArt"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://10.0.0.8/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://172.16.5.2/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://127.0.0.1:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://localhost:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://nas.local/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[::1]:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[fe80::1]/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[fd00::1]/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("content://media/external/audio/albumart/1"))
+
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            DiscordRPC.normalizeArtworkUrlForDiscord("https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/hq720.webp?sqp=abc"),
+        )
+    }
+
+    @Test
+    fun superProperties_usesUnifiedChromeWebIdentity() {
+        SuperProperties.resetForTest()
+        try {
+            SuperProperties.syncFromWebViewUserAgent(
+                "Mozilla/5.0 (Linux; Android 16; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/135.0.7049.38 Mobile Safari/537.36",
+            )
+            assertEquals("135.0.7049.38", SuperProperties.chromeVersion)
+            assertTrue(SuperProperties.userAgent.contains("Chrome/135.0.7049.38"))
+            assertFalse(SuperProperties.userAgent.contains("; wv"))
+            assertFalse(SuperProperties.userAgent.contains("Discord-Android"))
+
+            val props = SuperProperties.gatewayProperties
+            assertEquals("Android", props.os)
+            assertEquals("Chrome", props.browser)
+            assertEquals("", props.device)
+            assertEquals("stable", props.releaseChannel)
+            assertEquals(SuperProperties.userAgent, props.browserUserAgent)
+            assertEquals("135.0.7049.38", props.browserVersion)
+
+            val decoded = String(java.util.Base64.getDecoder().decode(SuperProperties.superPropertiesBase64))
+            assertTrue(decoded.contains("\"browser\":\"Chrome\""))
+            assertTrue(decoded.contains("\"browser_version\":\"135.0.7049.38\""))
+            assertFalse(decoded.contains("Discord Android"))
+            assertFalse(decoded.contains("device_vendor_id"))
+        } finally {
+            SuperProperties.resetForTest()
+        }
+    }
 }

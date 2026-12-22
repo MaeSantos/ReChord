@@ -730,6 +730,7 @@ private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
                 DiscordLoginScreen(
                     onTokenCaptured = { token ->
                         AppSettings.setDiscordToken(token)
+                        AppSettings.setDiscordRpcEnabled(true)
                         modals.showDiscordLogin = false
                     },
                 )

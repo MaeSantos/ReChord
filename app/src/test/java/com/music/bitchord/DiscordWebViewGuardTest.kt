@@ -1,6 +1,8 @@
 package com.music.bitchord
 
+import com.music.bitchord.auth.extractDiscordTokenCandidates
 import com.music.bitchord.auth.isAllowedDiscordWebUrl
+import com.music.bitchord.auth.isDiscordLoginUrl
 import com.music.bitchord.auth.isDiscordTokenShape
 import com.music.bitchord.auth.isSignedInDiscordUrl
 import com.music.bitchord.auth.normalizeDiscordToken
@@ -49,5 +51,20 @@ class DiscordWebViewGuardTest {
         assertFalse(isDiscordTokenShape("mfa." + "a".repeat(20) + "." + "b".repeat(30)))
         assertFalse(isDiscordTokenShape("a..b" + "c".repeat(60)))
         assertFalse(isDiscordTokenShape("token with spaces " + "x".repeat(50)))
+    }
+
+    @Test
+    fun `extracts distinct token candidates and identifies login routes`() {
+        val standard = "MTA" + "x".repeat(40) + ".Gaaa." + "y".repeat(40)
+        val mfaToken = "mfa." + "z".repeat(84)
+        val payload = "  \"$standard\" \nnull\nnot-a-token\n$mfaToken\n$standard\n"
+        assertEquals(listOf(standard, mfaToken), extractDiscordTokenCandidates(payload))
+        assertTrue(extractDiscordTokenCandidates("undefined\n\nhello").isEmpty())
+
+        assertTrue(isDiscordLoginUrl("https://discord.com/login"))
+        assertTrue(isDiscordLoginUrl("https://discord.com/login?redirect_to=%2Fapp"))
+        assertFalse(isDiscordLoginUrl("https://discord.com/channels/@me"))
+        assertFalse(isDiscordLoginUrl("https://discord.com/mfa"))
+        assertFalse(isDiscordLoginUrl("https://evil.example/login"))
     }
 }

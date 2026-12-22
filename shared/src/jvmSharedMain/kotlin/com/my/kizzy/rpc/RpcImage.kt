@@ -38,4 +38,31 @@ sealed class RpcImage {
             }
         }
     }
+
+    /**
+     * Resolves external artwork from an ordered list of candidate URLs, only
+     * invoking [lazyFallbacks] if every eager candidate fails to mirror onto
+     * Discord's media proxy.
+     */
+    class FallbackExternalImages(
+        val candidates: List<String>,
+        private val lazyFallbacks: suspend () -> List<String> = { emptyList() },
+    ) : RpcImage() {
+        override suspend fun resolveImage(resolveExternalImage: suspend (String) -> String?): String? {
+            val tried = LinkedHashSet<String>()
+            suspend fun tryCandidates(urls: List<String>): String? {
+                for (raw in urls) {
+                    val url = raw.trim()
+                    if (url.isEmpty() || !tried.add(url)) continue
+                    val asset = ArtworkCache.getOrFetch(url) { resolveExternalImage(url) }
+                    if (asset != null) {
+                        return if (asset.startsWith("http") || asset.startsWith("mp:")) asset else "mp:$asset"
+                    }
+                }
+                return null
+            }
+            tryCandidates(candidates)?.let { return it }
+            return tryCandidates(lazyFallbacks())
+        }
+    }
 }

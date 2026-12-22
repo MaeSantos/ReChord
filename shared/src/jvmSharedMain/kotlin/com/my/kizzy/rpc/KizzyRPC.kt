@@ -13,6 +13,7 @@
 package com.my.kizzy.rpc
 
 import com.my.kizzy.gateway.DiscordWebSocket
+import com.my.kizzy.gateway.entities.Properties
 import com.my.kizzy.gateway.entities.presence.Activity
 import com.my.kizzy.gateway.entities.presence.Assets
 import com.my.kizzy.gateway.entities.presence.Metadata
@@ -33,7 +34,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import com.music.bitchord.data.SecureDns
 import okhttp3.ConnectionPool
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
+
+/** Thrown when Discord explicitly rejects a user token with HTTP 401. */
+class DiscordUnauthorizedException(message: String) : IOException(message)
 
 /**
  * Modified by Zion Huang
@@ -41,12 +47,26 @@ import java.util.concurrent.TimeUnit
 open class KizzyRPC(
     private val token: String,
     os: String = "Android",
-    browser: String = "Discord Android",
-    device: String = "Generic Android Device",
-    private val userAgent: String = "Discord-Android/314013;RNA",
+    browser: String = "Chrome",
+    device: String = "",
+    private val userAgent: String = Properties.DEFAULT_WEB_USER_AGENT,
     private val superPropertiesBase64: String? = null,
+    properties: Properties? = null,
+    private val locale: String? = null,
+    private val timezone: String? = null,
+    onUserReady: ((UserInfo) -> Unit)? = null,
+    onAuthFailed: (() -> Unit)? = null,
 ) {
-    private val discordWebSocket = DiscordWebSocket(token, os, browser, device)
+    private val discordWebSocket = DiscordWebSocket(
+        token = token,
+        os = os,
+        browser = browser,
+        device = device,
+        userAgent = userAgent,
+        properties = properties,
+        onUserReady = onUserReady,
+        onAuthFailed = onAuthFailed,
+    )
     private val discordConnectionPool = ConnectionPool(2, 60, TimeUnit.SECONDS)
     private val discordApiClient = HttpClient(OkHttp) {
         engine {
@@ -55,7 +75,7 @@ open class KizzyRPC(
                 dns(SecureDns)
                 connectionPool(discordConnectionPool)
                 connectTimeout(5, TimeUnit.SECONDS)
-                readTimeout(5, TimeUnit.SECONDS)
+                readTimeout(10, TimeUnit.SECONDS)
                 writeTimeout(5, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)
             }
@@ -92,8 +112,8 @@ open class KizzyRPC(
      * last *song* stays queued, and a socket that dropped while paused comes
      * back advertising a track that stopped minutes ago.
      */
-    open suspend fun close() {
-        discordWebSocket.clearActivity()
+    open suspend fun close(status: String = "online") {
+        discordWebSocket.clearActivity(status)
     }
 
     suspend fun setActivity(
@@ -133,9 +153,35 @@ open class KizzyRPC(
                     imageUrl = image,
                     userAgent = userAgent,
                     superPropertiesBase64 = superPropertiesBase64,
+                    locale = locale,
+                    timezone = timezone,
                     onRetry = { discordConnectionPool.evictAll() },
                 )
             }
+        }
+
+        val resolvedLargeImage = largeImage?.resolveImage(resolveExternal)
+        val resolvedSmallImage = smallImage?.resolveImage(resolveExternal)
+        val assets = if (
+            resolvedLargeImage != null ||
+            resolvedSmallImage != null ||
+            largeText != null ||
+            smallText != null
+        ) {
+            Assets(
+                largeImage = resolvedLargeImage,
+                smallImage = resolvedSmallImage,
+                largeText = largeText,
+                smallText = smallText,
+            )
+        } else {
+            null
+        }
+        val cleanButtons = buttons?.takeIf { it.isNotEmpty() }
+        val timestamps = if (startTime != null || endTime != null) {
+            Timestamps(startTime, endTime)
+        } else {
+            null
         }
 
         val presence = Presence(
@@ -148,16 +194,11 @@ open class KizzyRPC(
                     detailsUrl = detailsUrl,
                     type = type.value,
                     statusDisplayType = statusDisplayType.value,
-                    timestamps = Timestamps(startTime, endTime),
-                    assets = Assets(
-                        largeImage = largeImage?.resolveImage(resolveExternal),
-                        smallImage = smallImage?.resolveImage(resolveExternal),
-                        largeText = largeText,
-                        smallText = smallText,
-                    ),
-                    buttons = buttons?.map { it.first },
-                    metadata = Metadata(buttonUrls = buttons?.map { it.second }),
-                    applicationId = applicationId.takeIf { !buttons.isNullOrEmpty() },
+                    timestamps = timestamps,
+                    assets = assets,
+                    buttons = cleanButtons?.map { it.first },
+                    metadata = cleanButtons?.let { Metadata(buttonUrls = it.map { b -> b.second }) },
+                    applicationId = applicationId?.takeIf { it.isNotBlank() },
                     url = streamUrl,
                 ),
             ),
@@ -187,12 +228,15 @@ open class KizzyRPC(
             ArtworkCache.clear()
         }
 
+        private val logger = Logger.getLogger(KizzyRPC::class.java.name)
         private const val MAX_USER_INFO_BYTES = 64L * 1024L
 
         suspend fun getUserInfo(
             token: String,
-            userAgent: String = "Discord-Android/314013;RNA",
+            userAgent: String = Properties.DEFAULT_WEB_USER_AGENT,
             superPropertiesBase64: String? = null,
+            locale: String? = null,
+            timezone: String? = null,
         ): Result<UserInfo> = runCatching {
             val pool = ConnectionPool(1, 5, TimeUnit.SECONDS)
             val responseText = try {
@@ -210,12 +254,29 @@ open class KizzyRPC(
                     client.prepareGet("https://discord.com/api/v9/users/@me") {
                         header("Authorization", token)
                         header("User-Agent", userAgent)
+                        header("Origin", "https://discord.com")
+                        header("Referer", "https://discord.com/channels/@me")
                         if (superPropertiesBase64 != null) {
                             header("X-Super-Properties", superPropertiesBase64)
                         }
+                        if (!locale.isNullOrBlank()) {
+                            header("X-Discord-Locale", locale)
+                        }
+                        if (!timezone.isNullOrBlank()) {
+                            header("X-Discord-Timezone", timezone)
+                        }
                     }.execute { response ->
-                        if (response.status.value !in 200..299) {
-                            error("Discord refused user info (HTTP ${response.status.value})")
+                        val statusCode = response.status.value
+                        if (statusCode !in 200..299) {
+                            val errBody = runCatching {
+                                response.bodyAsChannel().readRemaining(4_096L).readByteArray().decodeToString()
+                            }.getOrNull()
+                            val detail = extractDiscordErrorSummary(errBody)?.let { " ($it)" }.orEmpty()
+                            logger.warning("Discord users/@me HTTP $statusCode$detail")
+                            if (statusCode == 401) {
+                                throw DiscordUnauthorizedException("Discord refused user info (HTTP 401$detail)")
+                            }
+                            error("Discord refused user info (HTTP $statusCode$detail)")
                         }
                         if ((response.contentLength() ?: 0L) > MAX_USER_INFO_BYTES) {
                             error("Discord user info response too large")

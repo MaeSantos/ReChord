@@ -53,6 +53,7 @@ fun AccountAndScrobblingScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by AppSettings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
     val discordToken by AppSettings.discordToken.collectAsStateWithLifecycle()
+    val discordSessionExpired by AppSettings.discordSessionExpired.collectAsStateWithLifecycle()
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
@@ -129,6 +130,7 @@ fun AccountAndScrobblingScreen(
                 title = "Discord",
                 subtitle = when {
                     discordToken.isEmpty() -> stringResource(R.string.tap_to_connect)
+                    discordSessionExpired -> stringResource(R.string.discord_session_expired)
                     !discordRpcEnabled -> stringResource(R.string.connected_presence_off)
                     discordUsername.isNotEmpty() -> stringResource(R.string.sharing_as, discordUsername)
                     else -> stringResource(R.string.sharing_listens)

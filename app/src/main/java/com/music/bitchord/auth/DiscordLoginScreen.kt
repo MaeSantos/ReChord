@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,11 +20,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.discord.SuperProperties
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.web.QuietWebChromeClient
 
 /**
+ * Clears leftover `token` / `tokens` keys from `localStorage` on Discord's
+ * `/login` page before the user signs in, since Android WebView's
+ * [WebStorage.deleteOrigin] does not reliably wipe HTML5 `localStorage`.
+ */
+private const val CLEAR_STALE_TOKEN_SNIPPET = """
+    (function () {
+      try {
+        var host = document.body || document.documentElement;
+        if (!host) return 'no-host';
+        var frame = document.createElement('iframe');
+        host.appendChild(frame);
+        var store = frame.contentWindow.localStorage;
+        store.removeItem('token');
+        store.removeItem('tokens');
+        host.removeChild(frame);
+        return 'ok';
+      } catch (e) {
+        return 'err';
+      }
+    })()
+"""
+
+/**
  * Reads the token out of a completed login by dropping an iframe into the page
- * and alerting `localStorage.token` from it.
+ * and alerting `localStorage.token` (and multi-account `localStorage.tokens`)
+ * from it.
  *
  * The iframe is not decoration: Discord takes `localStorage` away from the
  * top-level window once the app boots, specifically so a snippet like this
@@ -40,10 +67,31 @@ private const val TOKEN_SNIPPET = """
       try {
         var frame = document.createElement('iframe');
         document.body.appendChild(frame);
-        var raw = frame.contentWindow.localStorage.token;
+        var store = frame.contentWindow.localStorage;
+        var out = [];
+        function pushToken(v) {
+          if (!v) return;
+          var s = String(v).replace(/^"|"$/g, '').trim();
+          if (s && out.indexOf(s) === -1) out.push(s);
+        }
+        pushToken(store.getItem('token'));
+        var rawTokens = store.getItem('tokens');
+        if (rawTokens) {
+          try {
+            var map = JSON.parse(rawTokens);
+            var uidRaw = store.getItem('user_id_cache');
+            var uid = uidRaw ? String(uidRaw).replace(/^"|"$/g, '').trim() : '';
+            if (uid && map && map[uid]) pushToken(map[uid]);
+            if (map) {
+              var keys = Object.keys(map);
+              for (var i = keys.length - 1; i >= 0; i--) {
+                pushToken(map[keys[i]]);
+              }
+            }
+          } catch (e2) {}
+        }
         document.body.removeChild(frame);
-        var cleaned = raw ? String(raw).replace(/^"|"$/g, '').trim() : '';
-        alert(cleaned);
+        alert(out.join('\n'));
       } catch (e) {
         alert('');
       }
@@ -123,6 +171,21 @@ internal fun isDiscordTokenShape(token: String): Boolean {
     return parts.size == 3 && parts.all { it.isNotEmpty() }
 }
 
+/** Extracts distinct token-shaped candidates from the newline-delimited alert payload. */
+internal fun extractDiscordTokenCandidates(message: String): List<String> =
+    message.lineSequence()
+        .map(::normalizeDiscordToken)
+        .filter { it.isNotBlank() && it != "null" && it != "undefined" && isDiscordTokenShape(it) }
+        .distinct()
+        .toList()
+
+/** True on Discord's pre-auth `/login` route where stale `localStorage` tokens may be wiped safely. */
+internal fun isDiscordLoginUrl(url: String?): Boolean {
+    if (!isAllowedDiscordWebUrl(url)) return false
+    val path = runCatching { java.net.URI(url ?: return false).path?.lowercase() }.getOrNull() ?: return false
+    return path == "/login" || path.startsWith("/login/")
+}
+
 private val WEBVIEW_VERSION_TOKEN = Regex("""Version/\d+(\.\d+)*\s*""")
 
 /**
@@ -197,6 +260,23 @@ fun DiscordLoginScreen(
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
+    val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var cancelRetryCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val staleExpiredToken = remember {
+        if (AppSettings.discordSessionExpired.value) {
+            AppSettings.discordToken.value.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed.set(true)
+            cancelRetryCallback?.invoke()
+            cancelRetryCallback = null
+        }
+    }
 
     AndroidView(
         modifier = modifier.fillMaxSize(),
@@ -219,9 +299,11 @@ fun DiscordLoginScreen(
 
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.userAgentString = browserUserAgent(settings.userAgentString)
+                SuperProperties.syncFromWebViewUserAgent(settings.userAgentString)
+                settings.userAgentString = SuperProperties.userAgent
 
                 var captured = false
+                var clearedStaleStorage = false
                 var attempts = 0
                 var pendingRetry: Runnable? = null
                 var inSignedInRoute = false
@@ -230,14 +312,15 @@ fun DiscordLoginScreen(
                     pendingRetry?.let(::removeCallbacks)
                     pendingRetry = null
                 }
+                cancelRetryCallback = ::cancelPendingRetry
 
                 fun harvestToken() {
-                    if (captured) return
+                    if (captured || disposed.get()) return
                     cancelPendingRetry()
                     if (attempts >= MAX_TOKEN_ATTEMPTS) {
                         TrackLog.w(
                             "Discord",
-                            "no token in localStorage after $attempts tries",
+                            "no fresh token in localStorage after $attempts tries",
                             about = null,
                         )
                         return
@@ -247,7 +330,7 @@ fun DiscordLoginScreen(
                 }
 
                 fun scheduleRetry() {
-                    if (captured || attempts >= MAX_TOKEN_ATTEMPTS) return
+                    if (captured || disposed.get() || attempts >= MAX_TOKEN_ATTEMPTS) return
                     cancelPendingRetry()
                     val task = Runnable {
                         pendingRetry = null
@@ -257,7 +340,19 @@ fun DiscordLoginScreen(
                     postDelayed(task, TOKEN_RETRY_MS)
                 }
 
+                fun clearStaleLocalStorageIfNeeded(url: String?) {
+                    if (disposed.get() || clearedStaleStorage || !isDiscordLoginUrl(url)) return
+                    // Android WebView's WebStorage.deleteOrigin() does not reliably
+                    // wipe HTML5 localStorage. Remove any stale expired token once
+                    // /login has finished loading so post-2FA harvesting cannot grab
+                    // an old dead token before Discord writes the fresh one.
+                    evaluateJavascript(CLEAR_STALE_TOKEN_SNIPPET) { result ->
+                        if (result == "\"ok\"") clearedStaleStorage = true
+                    }
+                }
+
                 fun onNavigated(url: String?) {
+                    if (disposed.get()) return
                     val signedIn = isSignedInDiscordUrl(url)
                     if (!signedIn) {
                         inSignedInRoute = false
@@ -297,6 +392,7 @@ fun DiscordLoginScreen(
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         canGoBack = view?.canGoBack() == true
+                        clearStaleLocalStorageIfNeeded(url)
                         onNavigated(url)
                     }
                 }
@@ -309,20 +405,16 @@ fun DiscordLoginScreen(
                         result: JsResult,
                     ): Boolean {
                         result.confirm()
-                        if (captured) return true
-                        val normalized = normalizeDiscordToken(message)
+                        if (captured || disposed.get()) return true
                         // Any page can call alert(). Only a Discord page, and
-                        // only a token-shaped payload, may be captured.
-                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(normalized)) {
-                            if (isSignedInDiscordUrl(view.url)) scheduleRetry()
-                            return true
-                        }
-
-                        val token = normalized.takeUnless {
-                            it.isBlank() || it == "null" || it == "undefined"
-                        }
+                        // only token-shaped payloads, may be captured. Never call
+                        // REST /users/@me from OkHttp here — Discord's anti-hijack
+                        // checks flag raw HTTP /users/@me probes and revoke the
+                        // session; Gateway READY populates the profile instead.
+                        if (!isAllowedDiscordWebUrl(view.url)) return true
+                        val token = extractDiscordTokenCandidates(message)
+                            .firstOrNull { it != staleExpiredToken }
                         if (token == null) {
-                            // Client still booting — the key isn't written yet.
                             if (isSignedInDiscordUrl(view.url)) scheduleRetry()
                             return true
                         }
@@ -342,6 +434,17 @@ fun DiscordLoginScreen(
                 webView = this
                 loadUrl("https://discord.com/login")
             }
+        },
+        onRelease = { view ->
+            disposed.set(true)
+            cancelRetryCallback?.invoke()
+            cancelRetryCallback = null
+            view.stopLoading()
+            view.webChromeClient = WebChromeClient()
+            view.webViewClient = WebViewClient()
+            view.removeAllViews()
+            view.destroy()
+            if (webView === view) webView = null
         },
     )
 

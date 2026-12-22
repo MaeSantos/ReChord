@@ -1,8 +1,14 @@
 package com.my.kizzy.rpc
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -63,5 +69,69 @@ class RpcImageTest {
         }
         assertEquals("mp:external/v2", afterClear)
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun fallbackExternalImages_usesSecondaryAndLazyFallbackOnlyWhenEarlierFail() = runBlocking {
+        var lazyCalled = false
+        val primarySuccess = RpcImage.FallbackExternalImages(
+            candidates = listOf("https://cdn.example/1.jpg", "https://cdn.example/2.jpg"),
+            lazyFallbacks = {
+                lazyCalled = true
+                listOf("https://cdn.example/3.jpg")
+            },
+        ).resolveImage { url -> if (url.endsWith("1.jpg")) "mp:external/first" else null }
+        assertEquals("mp:external/first", primarySuccess)
+        assertFalse(lazyCalled)
+
+        val lazySuccess = RpcImage.FallbackExternalImages(
+            candidates = listOf("https://cdn.example/fail1.jpg"),
+            lazyFallbacks = {
+                lazyCalled = true
+                listOf("https://cdn.example/fallback.jpg")
+            },
+        ).resolveImage { url -> if (url.endsWith("fallback.jpg")) "mp:external/lazy" else null }
+        assertEquals("mp:external/lazy", lazySuccess)
+        assertTrue(lazyCalled)
+    }
+
+    @Test
+    fun normalizeExternalAssetPath_avoidsDoublePrefixAndRejectsHttpUrls() {
+        assertEquals("mp:external/abc/https/example.com/a.jpg", normalizeExternalAssetPath("external/abc/https/example.com/a.jpg"))
+        assertEquals("mp:external/abc/https/example.com/a.jpg", normalizeExternalAssetPath("mp:external/abc/https/example.com/a.jpg"))
+        assertNull(normalizeExternalAssetPath("https://example.com/raw.jpg"))
+        assertNull(normalizeExternalAssetPath("   "))
+    }
+
+    @Test
+    fun fetchExternalAsset_retriesAfterHttp429AndReturnsAsset() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(429)
+                .addHeader("Retry-After", "0.1")
+                .setBody("""{"retry_after":0.1}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"external_asset_path":"external/hash123/https/i.ytimg.com/vi/abc/hqdefault.jpg"}]"""),
+        )
+        server.start()
+        val client = HttpClient(OkHttp)
+        try {
+            val result = fetchExternalAsset(
+                client = client,
+                applicationId = "1581905664471732328",
+                token = "test-token",
+                imageUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                endpointUrl = server.url("/external-assets").toString(),
+            )
+            assertEquals("mp:external/hash123/https/i.ytimg.com/vi/abc/hqdefault.jpg", result)
+            assertEquals(2, server.requestCount)
+        } finally {
+            client.close()
+            server.shutdown()
+        }
     }
 }

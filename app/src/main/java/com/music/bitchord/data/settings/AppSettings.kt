@@ -1088,7 +1088,25 @@ object AppSettings {
      * Only the mirror is here — the persisted copy is encrypted, because unlike
      * a scrobbler key this one is the account itself.
      */
+    data class DiscordTokenSession(val token: String, val epoch: Long)
+
     val discordToken = MutableStateFlow("")
+
+    /**
+     * Ephemeral runtime flag raised when Discord explicitly rejects the saved
+     * token (gateway close 4004 or HTTP 401). Cleared when a token is saved,
+     * cleared, or confirmed by gateway `READY`. Never persisted.
+     */
+    val discordSessionExpired = MutableStateFlow(false)
+
+    /**
+     * Atomic `(token, epoch)` state observed by [ScrobblePresence] so saving or
+     * re-authenticating emits once (avoiding a double gateway rebuild) and
+     * still reconnects after a fatal close (e.g. 4004) even if the token string
+     * did not change.
+     */
+    private val discordReconnectCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    val discordTokenSession = MutableStateFlow(DiscordTokenSession("", 0L))
 
     /**
      * Who the token belongs to, cached at login. Kept so the settings screen
@@ -1670,7 +1688,9 @@ object AppSettings {
             webdavPassword.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
-        discordToken.value = authStore.discordToken.orEmpty()
+        val initialDiscordToken = authStore.discordToken.orEmpty()
+        discordToken.value = initialDiscordToken
+        discordTokenSession.value = DiscordTokenSession(initialDiscordToken, discordReconnectCounter.get())
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
         discordAvatar.value = prefs.getString(KEY_DISCORD_AVATAR, "").orEmpty()
@@ -2873,7 +2893,9 @@ object AppSettings {
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
         discordToken.value = value
+        discordSessionExpired.value = false
         authStore.discordToken = value.ifEmpty { null }
+        discordTokenSession.value = DiscordTokenSession(value, discordReconnectCounter.incrementAndGet())
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {

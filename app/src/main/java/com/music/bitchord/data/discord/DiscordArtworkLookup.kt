@@ -161,31 +161,23 @@ object DiscordArtworkLookup {
         var hadTransientError = false
         val useAlbum = album.isNotBlank()
         val query = buildQuery(artist, album, title)
-        for (provider in order) {
-            val outcome = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-                withContext(Dispatchers.IO) {
-                    when (provider) {
-                        DiscordArtworkSource.APPLE_MUSIC ->
-                            lookupItunes(query, useAlbum, artist, album, title)
-                        DiscordArtworkSource.DEEZER ->
-                            lookupDeezer(query, useAlbum, artist, album, title)
-                        DiscordArtworkSource.YOUTUBE_MUSIC ->
-                            lookupYouTubeMusic(query, useAlbum, artist, album, title)
-                        else -> Outcome.Miss
-                    }
-                }
-            } ?: Outcome.TransientError
+        val (primaryHit, primaryTransient) = runProviders(order, query, useAlbum, artist, album, title)
+        if (primaryHit != null) {
+            synchronized(cacheLock) { cache[key] = primaryHit }
+            return primaryHit
+        }
+        hadTransientError = hadTransientError || primaryTransient
 
-            when (outcome) {
-                is Outcome.Hit -> {
-                    if (isSafeHttpsUrl(outcome.url)) {
-                        synchronized(cacheLock) { cache[key] = outcome.url }
-                        return outcome.url
-                    }
-                }
-                Outcome.TransientError -> hadTransientError = true
-                Outcome.Miss -> Unit
+        // If album tags (e.g., folder names, compilations, regional titles) miss
+        // online catalogs, retry by track title before falling back or caching a miss.
+        if (useAlbum && title.isNotBlank() && normalize(title) != normalize(album)) {
+            val trackQuery = buildQuery(artist, "", title)
+            val (trackHit, trackTransient) = runProviders(order, trackQuery, false, artist, "", title)
+            if (trackHit != null) {
+                synchronized(cacheLock) { cache[key] = trackHit }
+                return trackHit
             }
+            hadTransientError = hadTransientError || trackTransient
         }
 
         // Downloaded YouTube tracks with local file:// covers can always fall back
@@ -211,6 +203,41 @@ object DiscordArtworkLookup {
             }
         }
         return null
+    }
+
+    private suspend fun runProviders(
+        order: List<DiscordArtworkSource>,
+        query: String,
+        albumMode: Boolean,
+        artist: String,
+        album: String,
+        title: String,
+    ): Pair<String?, Boolean> {
+        var hadTransientError = false
+        for (provider in order) {
+            val outcome = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    when (provider) {
+                        DiscordArtworkSource.APPLE_MUSIC ->
+                            lookupItunes(query, albumMode, artist, album, title)
+                        DiscordArtworkSource.DEEZER ->
+                            lookupDeezer(query, albumMode, artist, album, title)
+                        DiscordArtworkSource.YOUTUBE_MUSIC ->
+                            lookupYouTubeMusic(query, albumMode, artist, album, title)
+                        else -> Outcome.Miss
+                    }
+                }
+            } ?: Outcome.TransientError
+
+            when (outcome) {
+                is Outcome.Hit -> {
+                    if (isSafeHttpsUrl(outcome.url)) return outcome.url to hadTransientError
+                }
+                Outcome.TransientError -> hadTransientError = true
+                Outcome.Miss -> Unit
+            }
+        }
+        return null to hadTransientError
     }
 
     private suspend fun lookupItunes(

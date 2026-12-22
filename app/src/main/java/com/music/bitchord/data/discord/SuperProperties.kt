@@ -1,56 +1,101 @@
 package com.music.bitchord.data.discord
 
 import android.os.Build
-import android.util.Base64
+import com.my.kizzy.gateway.entities.Properties
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.Locale
-import java.util.UUID
+import java.util.TimeZone
 
 /**
- * The `X-Super-Properties` header Discord's own Android client sends on every
- * request, reproduced field for field.
+ * Single unified Chrome Mobile Web client identity shared by the in-app Discord
+ * login WebView, REST requests (`/users/@me`, `/external-assets`), and the
+ * Discord Gateway (`OP 2 IDENTIFY`).
  *
- * The gateway will accept a presence without it, but the REST endpoint that
- * proxies external artwork (see
- * [fetchExternalAsset][com.my.kizzy.rpc.fetchExternalAsset]) treats a request
- * with no client fingerprint as suspicious and starts returning 401s — so the
- * cover art silently stops appearing while the rest of the presence keeps
- * working. Sending this makes the call look like what it is impersonating.
- *
- * The UUIDs are generated once per process and cached: rotating them per
- * request is exactly what a real client never does.
+ * Logging in through the Chromium WebView mints a web session token. Replaying
+ * that token milliseconds later under a spoofed native `Discord Android` APK
+ * fingerprint (with rotating random device UUIDs and raw `Build.DEVICE`) causes
+ * Discord's session-consistency checks to revoke the token immediately. Keeping
+ * one consistent Chrome Mobile Web identity across login, REST, and Gateway
+ * eliminates that client-type jump while matching Chromium's standard Android
+ * Reduced User-Agent.
  */
 object SuperProperties {
-    // Constants from research for Discord Android 314.13
-    private const val CLIENT_VERSION = "314.13 - Stable"
-    private const val CLIENT_BUILD_NUMBER = 314013
-    private const val RELEASE_CHANNEL = "googleRelease"
+    private const val CLIENT_BUILD_NUMBER = Properties.DEFAULT_WEB_CLIENT_BUILD_NUMBER
+    private const val RELEASE_CHANNEL = "stable"
+    private val CHROME_VERSION_REGEX = Regex("""Chrome/(\d+(?:\.\d+){1,3})""")
 
-    // Lazy loaded properties to avoid re-generating UUIDs
-    val superProperties: JSONObject by lazy {
-        JSONObject().apply {
-            put("os", "Android")
-            put("browser", "Discord Android")
-            put("device", Build.DEVICE)
-            put("system_locale", Locale.getDefault().toString())
-            put("client_version", CLIENT_VERSION)
-            put("release_channel", RELEASE_CHANNEL)
-            put("device_vendor_id", UUID.randomUUID().toString())
-            put("client_uuid", UUID.randomUUID().toString())
-            put("client_launch_id", UUID.randomUUID().toString())
-            put("os_version", Build.VERSION.RELEASE)
-            put("os_sdk_version", Build.VERSION.SDK_INT.toString())
-            put("client_build_number", CLIENT_BUILD_NUMBER)
-            put("client_event_source", JSONObject.NULL)
-            put("design_id", 0)
+    @Volatile
+    private var detectedChromeVersion: String = Properties.DEFAULT_CHROME_VERSION
+
+    /** Captures the device's real Chromium WebView version when available. */
+    fun syncFromWebViewUserAgent(platformUserAgent: String?) {
+        val version = platformUserAgent
+            ?.let { CHROME_VERSION_REGEX.find(it)?.groupValues?.getOrNull(1) }
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        detectedChromeVersion = version
+    }
+
+    val chromeVersion: String
+        get() = detectedChromeVersion
+
+    val userAgent: String
+        get() = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/$chromeVersion Mobile Safari/537.36"
+
+    val locale: String
+        get() = Locale.getDefault().toLanguageTag().ifBlank { "en-US" }
+
+    val timezone: String
+        get() = TimeZone.getDefault().id.ifBlank { "UTC" }
+
+    val gatewayProperties: Properties
+        get() = Properties(
+            os = "Android",
+            browser = "Chrome",
+            device = "",
+            systemLocale = locale,
+            browserUserAgent = userAgent,
+            browserVersion = chromeVersion,
+            osVersion = Build.VERSION.RELEASE.orEmpty(),
+            referrer = "",
+            referringDomain = "",
+            referrerCurrent = "",
+            referringDomainCurrent = "",
+            releaseChannel = RELEASE_CHANNEL,
+            clientBuildNumber = CLIENT_BUILD_NUMBER,
+            clientEventSource = null,
+        )
+
+    val superProperties: JSONObject
+        get() {
+            val props = gatewayProperties
+            return JSONObject().apply {
+                put("os", props.os)
+                put("browser", props.browser)
+                put("device", props.device)
+                put("system_locale", props.systemLocale)
+                put("browser_user_agent", props.browserUserAgent)
+                put("browser_version", props.browserVersion)
+                put("os_version", props.osVersion)
+                put("referrer", props.referrer)
+                put("referring_domain", props.referringDomain)
+                put("referrer_current", props.referrerCurrent)
+                put("referring_domain_current", props.referringDomainCurrent)
+                put("release_channel", props.releaseChannel)
+                put("client_build_number", props.clientBuildNumber)
+                put("client_event_source", JSONObject.NULL)
+            }
         }
-    }
 
-    val superPropertiesBase64: String by lazy {
-        Base64.encodeToString(superProperties.toString().toByteArray(), Base64.NO_WRAP)
-    }
+    val superPropertiesBase64: String
+        get() = Base64.getEncoder().encodeToString(
+            superProperties.toString().toByteArray(StandardCharsets.UTF_8),
+        )
 
-    val userAgent: String by lazy {
-        "Discord-Android/$CLIENT_BUILD_NUMBER;RNA"
+    internal fun resetForTest() {
+        detectedChromeVersion = Properties.DEFAULT_CHROME_VERSION
     }
 }
