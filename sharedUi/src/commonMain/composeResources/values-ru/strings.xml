@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Винил</string>
     <string name="layout_poster">Постер</string>
     <string name="layout_tape_deck">Магнитофон</string>
+    <string name="layout_speaker">Динамик</string>
+    <string name="speaker_cone_finish">Материал диффузора</string>
+    <string name="speaker_finish_paper">Бумага</string>
+    <string name="speaker_finish_woven">Тканый</string>
+    <string name="speaker_color">Цвет динамика</string>
+    <string name="speaker_color_graphite">Графит</string>
     <string name="apply_layout">Применить</string>
     <string name="video_mode">Режим видео</string>
     <string name="video_searching">Поиск клипа…</string>

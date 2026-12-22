@@ -1959,6 +1959,11 @@
     <string name="radio">ラジオ</string>
     <string name="remove_from_queue">再生キューから削除</string>
     <string name="tape_deck_appearance">テープデッキの外観</string>
+    <string name="speaker_appearance">スピーカーの外観</string>
+    <string name="speaker_move_with_music">音楽に合わせて動く</string>
+    <string name="speaker_move_with_music_subtitle">低音に合わせてコーンが脈打ちます</string>
+    <string name="speaker_show_whole">スピーカー全体を表示</string>
+    <string name="speaker_show_whole_subtitle">クローズアップではなく全体を画面に収めます</string>
     <string name="tape_deck_whole_reels">横向きでリール全体を表示</string>
     <string name="tape_deck_whole_reels_subtitle">横向きのとき、画面の端で切らずに2つのリール全体を表示します</string>
     <string name="tape_deck_reels_level">リールを横一列に並べる</string>

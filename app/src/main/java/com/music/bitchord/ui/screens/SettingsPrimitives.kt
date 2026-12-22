@@ -1349,8 +1349,10 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     VINYL_LAYOUT_SETTINGS(R.string.now_playing_layout),
     POSTER_LAYOUT_SETTINGS(R.string.now_playing_layout),
     TAPE_DECK_LAYOUT_SETTINGS(R.string.now_playing_layout),
+    SPEAKER_LAYOUT_SETTINGS(R.string.now_playing_layout),
     VINYL_APPEARANCE(R.string.vinyl_appearance),
     TAPE_DECK_APPEARANCE(R.string.tape_deck_appearance),
+    SPEAKER_APPEARANCE(R.string.speaker_appearance),
     LYRICS_STYLE(R.string.lyrics_style),
     SECURE_DNS(R.string.secure_dns),
 }

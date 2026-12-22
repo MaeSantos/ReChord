@@ -184,6 +184,12 @@
     <string name="layout_vinyl">תקליט</string>
     <string name="layout_poster">כרזה</string>
     <string name="layout_tape_deck">טייפ</string>
+    <string name="layout_speaker">רמקול</string>
+    <string name="speaker_cone_finish">גימור הקונוס</string>
+    <string name="speaker_finish_paper">נייר</string>
+    <string name="speaker_finish_woven">אריג</string>
+    <string name="speaker_color">צבע הרמקול</string>
+    <string name="speaker_color_graphite">גרפיט</string>
     <string name="apply_layout">החלה</string>
     <string name="video_mode">מצב וידאו</string>
     <string name="video_searching">מחפש קליפ…</string>

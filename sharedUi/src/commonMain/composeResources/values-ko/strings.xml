@@ -264,6 +264,12 @@
     <string name="layout_vinyl">바이닐</string>
     <string name="layout_poster">포스터</string>
     <string name="layout_tape_deck">테이프 데크</string>
+    <string name="layout_speaker">스피커</string>
+    <string name="speaker_cone_finish">콘 마감</string>
+    <string name="speaker_finish_paper">종이</string>
+    <string name="speaker_finish_woven">직조</string>
+    <string name="speaker_color">스피커 색상</string>
+    <string name="speaker_color_graphite">흑연</string>
     <string name="apply_layout">적용</string>
     <string name="video_mode">동영상 모드</string>
     <string name="video_searching">뮤직비디오 검색 중…</string>

@@ -392,12 +392,14 @@ private class AlternateNowPlayingArgs(
     val posterCanvas: CanvasArtwork?,
 ) {
     val liveTapeDeck: Boolean get() = layout == NowPlayingLayout.TAPE_DECK && !preview
+    val liveSpeaker: Boolean get() = layout == NowPlayingLayout.SPEAKER && !preview
 }
 
 @Composable
 private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(args) {
     // Tape Deck is the Vinyl layout with a tape in place of the record: same frame, gestures and swaps.
-    val vinyl = layout == NowPlayingLayout.VINYL || layout == NowPlayingLayout.TAPE_DECK
+    // Speaker is the same frame again, with a speaker driver.
+    val vinyl = isDeck(layout)
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val platformContext = coil3.compose.LocalPlatformContext.current
@@ -457,7 +459,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val backdropTarget = when {
         stalePrevAccent -> knownTrackAccents[song.swipeIdentity] ?: resolvedCurrentAccent ?: Color(0xFF3E4147)
         else -> resolvedCurrentAccent ?: knownTrackAccents[song.swipeIdentity] ?: Color(0xFF3E4147)
-    }
+    }.let { if (liveSpeaker) speakerColorHold.tone(it, song.swipeIdentity) else it }
     val backdropAnim = remember { androidx.compose.animation.Animatable(backdropTarget) }
     LaunchedEffect(backdropTarget, song.swipeIdentity, reduceAnimation) {
         // When a swipe just committed, drawRect(toward) already blended to the incoming
@@ -465,7 +467,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
         if (reduceAnimation || swipe.consumeLastTrackSwipeCommitted(song.swipeIdentity)) {
             backdropAnim.snapTo(backdropTarget)
         } else {
-            backdropAnim.animateTo(backdropTarget, tween(260, easing = FastOutSlowInEasing))
+            backdropAnim.animateTo(backdropTarget, tween(if (liveSpeaker) SpeakerSwap.COLOR_MS else 260, easing = FastOutSlowInEasing))
         }
     }
     val smoothBackdrop by backdropAnim.asState()
@@ -525,7 +527,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
         androidx.compose.runtime.derivedStateOf { abs(swipe.artworkOffset(song)) > 0.001f }
     }
     LaunchedEffect(vinyl, openSettled, vinylStyle, previousSong?.swipeIdentity, nextSong?.swipeIdentity, prevColor, nextColor, prevArt, nextArt) {
-        if (!vinyl || !openSettled || layout == NowPlayingLayout.TAPE_DECK) return@LaunchedEffect
+        if (layout != NowPlayingLayout.VINYL || !openSettled) return@LaunchedEffect
         kotlinx.coroutines.delay(150L)
         val prev = previousSong
         val next = nextSong
@@ -609,7 +611,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     )
                 }
             }
-            val currentTone = if (swipe.isSwipeCommittedPending(song.swipeIdentity)) backdropTarget else smoothBackdrop
+            val currentTone = if (!liveSpeaker && swipe.isSwipeCommittedPending(song.swipeIdentity)) backdropTarget else smoothBackdrop
             val current = colors(currentTone)
             val previous = colors(if (prevColor == Color.Unspecified && !prevAnalysis.unavailable) currentTone else prevColor)
             val next = colors(if (nextColor == Color.Unspecified && !nextAnalysis.unavailable) currentTone else nextColor)
@@ -620,6 +622,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     return@onDrawBehind
                 }
                 drawRect(current)
+                // The speaker doesn't slide with a swipe; its song change brings the new colour in.
+                if (liveSpeaker) return@onDrawBehind
                 val offset = swipe.artworkOffset(song)
                 val toward = if (offset > 0f) previous else next
                 val strength = kotlin.math.abs(offset)
@@ -838,7 +842,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                         Box(Modifier.fillMaxSize().then(gesture).then(artHold)) {
                                             for ((slot, track) in tracks) {
                                                 val current = slot == 0
-                                                if (!current && !swipingNow) continue
+                                                if (!current && (!swipingNow || deckHoldsStill(layout))) continue
                                                 key(track.swipeIdentity) {
                                                     val request = when (slot) {
                                                         -1 -> prevCoverModel
@@ -856,7 +860,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         if (current) shown else ({ 0f }),
                                                         { current && seekingArm },
                                                         Modifier.fillMaxSize().graphicsLayer {
-                                                            translationX = (slot + if (layout == NowPlayingLayout.TAPE_DECK) 0f else swipe.artworkOffset(song)) * landscapeVinylTravelPx
+                                                            translationX = (slot + if (deckHoldsStill(layout)) 0f else swipe.artworkOffset(song)) * landscapeVinylTravelPx
                                                         },
                                                         albumKey = track.videoId,
                                                         labelPlacement = if (pane == PlayerPane.Main && current) ({ coordinates, angle ->
@@ -874,6 +878,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             { swipe.neighborDropElevation(song) }
                                                         },
                                                         tapeDeck = if (layout == NowPlayingLayout.TAPE_DECK) track else null,
+                                                        speaker = layout == NowPlayingLayout.SPEAKER,
+                                                        speakerTone = if (current && liveSpeaker) ({ backdropAnim.value }) else null,
                                                         tapeDeckCurrent = current && !preview,
                                                     )
                                                 }
@@ -889,6 +895,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                 wholeDisc = vinylLandscapeFullDisc,
                                                 recordLanded = vinylRecordLanded,
                                                 tapeDeck = layout == NowPlayingLayout.TAPE_DECK,
+                                                speaker = layout == NowPlayingLayout.SPEAKER,
                                                 onNeedleSeated = { tonearmSeated = it },
                                             )
                                         }
@@ -1126,7 +1133,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                         
                                         for ((slot, track) in tracks) {
                                             val current = slot == 0
-                                            if (!current && !swipingNow) continue
+                                            if (!current && (!swipingNow || deckHoldsStill(layout))) continue
                                             key(track.swipeIdentity) {
                                                 val request = when (slot) {
                                                     -1 -> prevCoverModel
@@ -1144,7 +1151,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                     if (current) shown else ({ 0f }),
                                                     { current && seekingArm },
                                                     Modifier.fillMaxSize().graphicsLayer {
-                                                        translationX = (slot + if (layout == NowPlayingLayout.TAPE_DECK) 0f else swipe.artworkOffset(song)) * size.width * artworkStride
+                                                        translationX = (slot + if (deckHoldsStill(layout)) 0f else swipe.artworkOffset(song)) * size.width * artworkStride
                                                     },
                                                     albumKey = track.videoId,
                                                     labelPlacement = if (vinylMain && current) ({ coordinates, angle ->
@@ -1162,6 +1169,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         { swipe.neighborDropElevation(song) }
                                                     },
                                                     tapeDeck = if (layout == NowPlayingLayout.TAPE_DECK) track else null,
+                                                    speaker = layout == NowPlayingLayout.SPEAKER,
+                                                    speakerTone = if (current && liveSpeaker) ({ backdropAnim.value }) else null,
                                                     tapeDeckCurrent = current && !preview,
                                                 )
                                             }
@@ -1177,6 +1186,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                             isPlaying = isPlaying,
                                             recordLanded = vinylRecordLanded,
                                             tapeDeck = layout == NowPlayingLayout.TAPE_DECK,
+                                            speaker = layout == NowPlayingLayout.SPEAKER,
                                             onNeedleSeated = { tonearmSeated = it },
                                         )
                                         if (statusScrimAlpha > 0f) {

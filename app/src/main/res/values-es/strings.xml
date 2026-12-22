@@ -1963,6 +1963,11 @@
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Quitar de la cola</string>
     <string name="tape_deck_appearance">Apariencia del magnetófono</string>
+    <string name="speaker_appearance">Apariencia del altavoz</string>
+    <string name="speaker_move_with_music">Moverse con la música</string>
+    <string name="speaker_move_with_music_subtitle">El cono vibra con los graves</string>
+    <string name="speaker_show_whole">Mostrar el altavoz completo</string>
+    <string name="speaker_show_whole_subtitle">Ajusta todo en pantalla en lugar de un primer plano</string>
     <string name="tape_deck_whole_reels">Bobinas completas en horizontal</string>
     <string name="tape_deck_whole_reels_subtitle">En horizontal, muestra las dos bobinas completas en lugar de recortadas por los bordes de la pantalla</string>
     <string name="tape_deck_reels_level">Alinear las bobinas</string>

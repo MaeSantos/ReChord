@@ -2049,6 +2049,11 @@
     <string name="radio">Radio</string>
     <string name="remove_from_queue">Usuń z kolejki</string>
     <string name="tape_deck_appearance">Wygląd magnetofonu</string>
+    <string name="speaker_appearance">Wygląd głośnika</string>
+    <string name="speaker_move_with_music">Poruszaj się z muzyką</string>
+    <string name="speaker_move_with_music_subtitle">Membrana pulsuje z basem</string>
+    <string name="speaker_show_whole">Pokaż cały głośnik</string>
+    <string name="speaker_show_whole_subtitle">Zmieść wszystko na ekranie zamiast zbliżenia</string>
     <string name="tape_deck_whole_reels">Całe szpule w poziomie</string>
     <string name="tape_deck_whole_reels_subtitle">W poziomie pokazuje obie szpule w całości zamiast przyciętych przez krawędzie ekranu</string>
     <string name="tape_deck_reels_level">Ustaw szpule obok siebie</string>

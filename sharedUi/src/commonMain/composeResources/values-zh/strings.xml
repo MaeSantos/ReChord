@@ -184,6 +184,12 @@
     <string name="layout_vinyl">黑胶</string>
     <string name="layout_poster">海报</string>
     <string name="layout_tape_deck">磁带机</string>
+    <string name="layout_speaker">音箱</string>
+    <string name="speaker_cone_finish">纸盆材质</string>
+    <string name="speaker_finish_paper">纸</string>
+    <string name="speaker_finish_woven">编织</string>
+    <string name="speaker_color">音箱颜色</string>
+    <string name="speaker_color_graphite">石墨灰</string>
     <string name="apply_layout">应用</string>
     <string name="video_mode">视频模式</string>
     <string name="video_searching">正在查找音乐视频…</string>

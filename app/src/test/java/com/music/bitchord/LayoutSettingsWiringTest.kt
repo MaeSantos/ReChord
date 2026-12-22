@@ -97,11 +97,12 @@ class LayoutSettingsWiringTest {
     }
 
     @Test
-    fun `tape deck volume preference persists independently of vinyl`() {
+    fun `tape deck volume preference persists independently of vinyl and speaker`() {
         val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
         val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
         val previousTapeDeck = AppSettings.hideTapeDeckVolumeBar.value
         val previousVinyl = AppSettings.hideVinylVolumeBar.value
+        val previousSpeaker = AppSettings.hideSpeakerVolumeBar.value
         val previousLayout = AppSettings.nowPlayingLayout.value
         val previousDefault = AppSettings.hideVolumeBar.value
         val previousPoster = AppSettings.hidePosterVolumeBar.value
@@ -142,10 +143,27 @@ class LayoutSettingsWiringTest {
             assertTrue(AppSettings.hideTapeDeckVolumeBar.value)
             assertTrue(AppSettings.hideVinylVolumeBar.value)
             assertTrue(prefs.getBoolean("hide_tape_deck_volume_bar", false))
+            assertFalse(AppSettings.hideSpeakerVolumeBar.value)
+
+            AppSettings.applyNowPlayingLayoutSettings(
+                layout = NowPlayingLayout.SPEAKER,
+                defaultHideVolume = false,
+                vinylHideVolume = false,
+                posterHideVolume = false,
+                fullBleed = false,
+                theme = PlayerTheme.DEFAULT,
+                coverOverCellular = false,
+                canvasAutoHide = false,
+                speakerHideVolume = true,
+            )
+            assertTrue(AppSettings.hideSpeakerVolumeBar.value)
+            assertFalse(AppSettings.hideVinylVolumeBar.value)
+            assertTrue(prefs.getBoolean("hide_speaker_volume_bar", false))
         } finally {
             if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
             AppSettings.hideTapeDeckVolumeBar.value = previousTapeDeck
             AppSettings.hideVinylVolumeBar.value = previousVinyl
+            AppSettings.hideSpeakerVolumeBar.value = previousSpeaker
             AppSettings.nowPlayingLayout.value = previousLayout
             AppSettings.hideVolumeBar.value = previousDefault
             AppSettings.hidePosterVolumeBar.value = previousPoster

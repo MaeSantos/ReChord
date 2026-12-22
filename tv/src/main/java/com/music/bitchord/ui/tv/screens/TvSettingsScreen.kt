@@ -123,6 +123,7 @@ fun TvSettingsScreen(
     val vinylFullDisc by TvSettings.tvVinylFullDisc.collectAsState()
     val tapeDeckWholeReels by TvSettings.tvTapeDeckWholeReels.collectAsState()
     val tapeDeckReelsLevel by TvSettings.tvTapeDeckReelsLevel.collectAsState()
+    val speakerFull by TvSettings.tvSpeakerFull.collectAsState()
     val uiScale by TvSettings.tvUiScale.collectAsState()
     val refreshRate by TvRefreshRateController.preference.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
@@ -302,8 +303,9 @@ fun TvSettingsScreen(
                         vinylFullDisc,
                         tapeDeckWholeReels,
                         tapeDeckReelsLevel,
+                        speakerFull,
                     ),
-                    onFocused = { blurb = "Choose Default, Vinyl turntable, Poster artwork, or Tape deck layout for Now Playing." },
+                    onFocused = { blurb = "Choose Default, Vinyl turntable, Poster artwork, Tape deck, or Speaker layout for Now Playing." },
                     onClick = { sheet = SettingsSheet.PlayerLayout },
                 )
             }

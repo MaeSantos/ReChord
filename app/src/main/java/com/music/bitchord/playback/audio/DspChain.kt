@@ -91,7 +91,6 @@ class DspChain(
             echoEngaged = transition.isEchoing,
         )
         loudness.process(block)
-        PosterSpectrumTap.observe(block, currentSampleRate)
     }
 
     @Suppress("DEPRECATION")

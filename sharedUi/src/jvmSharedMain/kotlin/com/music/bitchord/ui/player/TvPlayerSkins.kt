@@ -23,6 +23,7 @@ import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.playback.PlaybackPosition
@@ -194,6 +195,106 @@ fun TvTapeDeckStage(
         levelOverride = reelsLevel,
         activeDeckOverride = true,
     )
+}
+
+/**
+ * Speaker stage for Android TV landscape Now Playing: the cover on the screen of a speaker whose cone moves with the
+ * music, with the song's progress round its frame. Scrubbing stays on the native TV transport.
+ */
+@Composable
+fun TvSpeakerStage(
+    song: Song,
+    artworkUrl: String?,
+    style: SpeakerAppearance,
+    palette: Color,
+    isPlaying: Boolean,
+    position: PlaybackPosition,
+    durationMs: Long,
+    scrubTargetMs: Long?,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val platformContext = LocalPlatformContext.current
+    val coverModel = remember(platformContext, artworkUrl) {
+        val sized = artworkUrl?.artworkAt(720)
+        if (sized != null) {
+            playerCoverRequest(platformContext, sized, 720).crossfade(false).build()
+        } else {
+            null
+        }
+    }
+    val frame = remember { mutableLongStateOf(0L) }
+    val foreground = rememberIsForeground()
+    // Opening the player shows the speaker as it is; only a song change after that switches its screen off and on.
+    var readyForSwap by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        readyForSwap = true
+    }
+    LaunchedEffect(isPlaying, foreground, reduceMotion, durationMs) {
+        if (isPlaying && foreground && !reduceMotion && durationMs > 0L) {
+            while (true) withFrameNanos { frame.longValue = it }
+        }
+    }
+    val shown: () -> Float = {
+        if (durationMs <= 0L) {
+            0f
+        } else {
+            val ms = scrubTargetMs ?: carriedPlaybackMs(position, isPlaying, frame.longValue, durationMs)
+            (ms.toFloat() / durationMs).coerceIn(0f, 1f)
+        }
+    }
+
+    CompositionLocalProvider(LocalPlayerAccent provides palette) {
+        Box(modifier) {
+            SpeakerDriver(
+                artwork = coverModel,
+                trackKey = song.swipeIdentity,
+                palette = palette,
+                spin = isPlaying,
+                modifier = Modifier.fillMaxSize(),
+                labelPlacement = null,
+                coverAlpha = { 1f },
+                mountTopInset = 0,
+                maxDiscBottom = null,
+                landscape = true,
+                dropElevation = { if (readyForSwap) 1f else 0f },
+                whole = false,
+                current = true,
+                appearance = style,
+            )
+            SpeakerScrubber(
+                shown = shown,
+                onScrub = null,
+                onFinish = {},
+                onCancel = {},
+                onSeeking = {},
+                reduced = reduceMotion,
+                modifier = Modifier.fillMaxSize(),
+                durationMs = durationMs,
+                mountTopInset = 0,
+                maxDiscBottom = null,
+                landscape = true,
+                recordLanded = true,
+                onNeedleSeated = {},
+                whole = false,
+                appearance = style,
+            )
+        }
+    }
+}
+
+/**
+ * The accent for TV's Speaker layout. [resolved] is the current song's own accent, or null while its cover is still
+ * being read. The old song's stays until the speaker's screen comes back on, so the speaker, the background and the
+ * lyrics change colour with the cover.
+ */
+@Composable
+fun rememberTvSpeakerAccent(song: Song, resolved: Color?, unavailable: Boolean, fallback: Color): Color {
+    val last = remember { arrayOfNulls<Color>(1) }
+    val target = resolved ?: if (unavailable) fallback else last[0] ?: fallback
+    if (resolved != null || unavailable) last[0] = target
+    return speakerColorHold.tone(target, song.swipeIdentity)
 }
 
 /**

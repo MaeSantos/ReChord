@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinil</string>
     <string name="layout_poster">Poster</string>
     <string name="layout_tape_deck">Tape deck</string>
+    <string name="layout_speaker">Speaker</string>
+    <string name="speaker_cone_finish">Finis kerucut</string>
+    <string name="speaker_finish_paper">Kertas</string>
+    <string name="speaker_finish_woven">Anyaman</string>
+    <string name="speaker_color">Warna speaker</string>
+    <string name="speaker_color_graphite">Grafit</string>
     <string name="apply_layout">Terapkan</string>
     <string name="video_mode">Mode video</string>
     <string name="video_searching">Mencari video musik…</string>

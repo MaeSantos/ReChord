@@ -184,6 +184,12 @@
     <string name="layout_vinyl">レコード</string>
     <string name="layout_poster">ポスター</string>
     <string name="layout_tape_deck">テープデッキ</string>
+    <string name="layout_speaker">スピーカー</string>
+    <string name="speaker_cone_finish">コーン素材</string>
+    <string name="speaker_finish_paper">紙</string>
+    <string name="speaker_finish_woven">織物</string>
+    <string name="speaker_color">スピーカーの色</string>
+    <string name="speaker_color_graphite">グラファイト</string>
     <string name="apply_layout">適用</string>
     <string name="video_mode">ビデオモード</string>
     <string name="video_searching">ミュージックビデオを検索中…</string>

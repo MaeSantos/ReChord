@@ -476,6 +476,7 @@ internal fun SettingsAppearanceSection(
                         )
                     }
                     TapeDeckSearchRows(onOpenChoice)
+                    SpeakerSearchRows(onOpenChoice)
                     val posterInteractiveLyricsTitle = stringResource(R.string.poster_interactive_lyrics)
                     row(posterInteractiveLyricsTitle, "poster", "interactive", "lyrics", "animated", "spotlight") {
                         SettingsRow(
@@ -794,6 +795,7 @@ private fun SettingsGroupScope.HideVolumeBarSearchRows(
         NowPlayingLayout.VINYL to SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
         NowPlayingLayout.POSTER to SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
         NowPlayingLayout.TAPE_DECK to SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
+        NowPlayingLayout.SPEAKER to SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
     )) {
         key(layout) {
             val skin = nowPlayingLayoutLabel(layout)
@@ -810,6 +812,27 @@ private fun SettingsGroupScope.HideVolumeBarSearchRows(
                     title = label,
                     subtitle = skin,
                     onClick = { onOpenChoice(page) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupScope.SpeakerSearchRows(onOpenChoice: (SettingsChoiceKind) -> Unit) {
+    val speakerLabel = nowPlayingLayoutLabel(NowPlayingLayout.SPEAKER)
+    for (titleRes in listOf(R.string.speaker_appearance, R.string.speaker_show_whole, R.string.speaker_move_with_music)) {
+        key(titleRes) {
+            val title = stringResource(titleRes)
+            row(
+                title, "speaker", "cone", "woofer", "bass", "beat", "driver", "whole", "full", "screen",
+                key = "speaker_opt_$titleRes",
+            ) {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = title,
+                    subtitle = speakerLabel,
+                    onClick = { onOpenChoice(SettingsChoiceKind.SPEAKER_APPEARANCE) },
                 )
             }
         }
