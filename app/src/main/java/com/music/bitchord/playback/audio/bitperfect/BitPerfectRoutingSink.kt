@@ -105,6 +105,7 @@ internal class BitPerfectRoutingSink(
         throwDeferredNormalError()
         if (!advanceConfiguration()) return false
         if (active === bitPerfect) {
+            PhoneVolume.scalable = false
             try {
                 return bitPerfect.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             } catch (error: AudioSink.InitializationException) {
@@ -144,6 +145,7 @@ internal class BitPerfectRoutingSink(
         // Android must reclaim the USB interface before normal output starts,
         // including the first buffer after an exclusive transport fails.
         if (bitPerfect.holdsNormalOutput()) return false
+        PhoneVolume.scalable = true
         syncReduction()
         if (reportNormalConfig) {
             reportNormalConfig = false
@@ -322,14 +324,16 @@ internal class BitPerfectRoutingSink(
         both { it.setOutputStreamOffsetUs(outputStreamOffsetUs) }
     override fun setVolume(volume: Float) {
         requestedVolume = volume
-        appliedReduction = bitPerfect.normalReductionGain()
+        appliedReduction = reductionGain()
         normal.setVolume(volume * appliedReduction)
         bitPerfect.setVolume(volume)
     }
 
+    private fun reductionGain() = bitPerfect.normalReductionGain() * PhoneVolume.gain
+
     /** Keeps normal output at the reduction in force, before more audio reaches it. */
     private fun syncReduction() {
-        val reduction = bitPerfect.normalReductionGain()
+        val reduction = reductionGain()
         if (reduction == appliedReduction) return
         appliedReduction = reduction
         normal.setVolume(requestedVolume * reduction)

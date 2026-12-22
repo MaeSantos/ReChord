@@ -63,6 +63,17 @@ android {
     }
 
     signingConfigs {
+        // The phone's persistent Preview certificate, under the same switch: the
+        // watch build inside a Preview APK has to be signed as the phone's is.
+        if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+            getByName("debug") {
+                storeFile = rootProject.file("ci-debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+
         // The phone's keystore, found the same way app/build.gradle.kts finds it.
         val store = signing.getProperty("storeFile")?.let { rootProject.file(it) }
         if (store != null && store.exists()) {
@@ -106,8 +117,14 @@ android {
                 "proguard-rules.pro",
             )
             // Null without a keystore, like the phone: an unsigned APK rather
-            // than a build failure.
+            // than a build failure. And like the phone, a Preview build falls
+            // back to the Preview certificate.
             signingConfig = signingConfigs.findByName("release")
+                ?: if (providers.gradleProperty("bitchordArm64Only").orNull == "true") {
+                    signingConfigs.getByName("debug")
+                } else {
+                    null
+                }
         }
     }
 
@@ -152,8 +169,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     // AmbientLifecycleObserver: the always-on player.
     implementation("androidx.wear:wear:1.4.0")
-    // NowPlayingListener: our icon on the watch face, opening our player.
-    implementation("androidx.wear:wear-ongoing:1.1.0")
 
     // The watch as the speaker: a player reading from the phone, in a session
     // so it plays on with the screen off. Same Media3 as the phone app.
@@ -167,4 +182,6 @@ dependencies {
     // Lets a sideloaded install use the baseline profiles Compose ships with,
     // instead of starting every screen interpreted.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

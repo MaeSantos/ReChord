@@ -111,7 +111,7 @@ jobs:
           STATS_API_URL: ${{ vars.STATS_API_URL }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true -Pbitchord.bundleWear=false \
+          ./gradlew :app:assembleDevRelease -PbitchordArm64Only=true \
             -Pbitchord.buildNumber="${GITHUB_RUN_NUMBER}" \
             --build-cache --parallel --max-workers=4 --stacktrace
 
@@ -147,6 +147,19 @@ jobs:
             echo "::error::Preview APK version does not match Gradle ($expected_version)"
             exit 1
           fi
+          # The watch app rides inside, and only pairs when signed as the phone app is.
+          watch_dir=$(mktemp -d)
+          unzip -q "${apks[0]}" assets/wear/BitChordWear.apk -d "$watch_dir"
+          watch="$watch_dir/assets/wear/BitChordWear.apk"
+          watch_signer=$("$TOOLS/apksigner" verify --print-certs "$watch" |
+            sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p' |
+            head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')
+          if [ -z "$watch_signer" ] || [ "$watch_signer" != "$expected" ]; then
+            echo "::error::Watch app signer does not match the Preview APK"
+            exit 1
+          fi
+          watch_info=$("$TOOLS/aapt" dump badging "$watch")
+          grep -q "package: name='com.rechord.preview' " <<< "$watch_info"
           build_date=$(date -u +%Y%m%d)
           mkdir -p preview-assets
           apk_out="preview-assets/ReChord-Preview-v${expected_version}-b${GITHUB_RUN_NUMBER}-${build_date}-arm64.apk"
