@@ -233,7 +233,8 @@ fun TvSpeakerStage(
     }
     LaunchedEffect(isPlaying, foreground, reduceMotion, durationMs) {
         if (isPlaying && foreground && !reduceMotion && durationMs > 0L) {
-            while (true) withFrameNanos { frame.longValue = it }
+            // The arc creeps along by a few pixels a second; the cone keeps its own, faster clock.
+            while (true) withFrameNanos { if (it - frame.longValue >= 100_000_000L) frame.longValue = it }
         }
     }
     val shown: () -> Float = {
