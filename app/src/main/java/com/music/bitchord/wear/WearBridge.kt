@@ -114,7 +114,7 @@ object WearBridge {
     private const val QUEUE_ART_ROWS = 12
 
     /** Rows of Up Next sent at all. */
-    private const val QUEUE_AHEAD = 40
+    private const val QUEUE_AHEAD = 50
 
     private class Playing(
         val snapshot: MediaWidgetSnapshot,
