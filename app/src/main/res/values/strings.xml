@@ -525,6 +525,8 @@
     <string name="discord_presence_footer">The card updates when the track, position or playback state changes. It clears when playback stops.</string>
     <string name="discord_show_audio_quality">Show audio quality</string>
     <string name="discord_show_audio_quality_subtitle">Hi-Res, lossless and Dolby specs on the presence card</string>
+    <string name="discord_show_output_device">Show output device</string>
+    <string name="discord_show_output_device_subtitle">Connected USB DAC or Bluetooth device on the card</string>
     <string name="discord_artwork_source">Album artwork source</string>
     <string name="discord_artwork_source_subtitle">Online catalog used for local track covers</string>
     <string name="discord_artwork_source_dialog_message">Choose which online catalog looks up album covers when playing local or network files.</string>
@@ -542,6 +544,11 @@
     <string name="discord_token_description">Paste your Discord account token. It stays encrypted on this device and is sent only to Discord.</string>
     <string name="discord_token_rejected">Discord rejected that token.</string>
     <string name="discord_session_expired">Session expired — tap to sign in again</string>
+    <string name="discord_connecting">Connecting to Discord…</string>
+    <string name="discord_upgrade_oauth_title">Reconnect with Discord</string>
+    <string name="discord_upgrade_oauth_subtitle">Switch to official Discord sign-in so album art displays reliably</string>
+    <string name="discord_oauth_error_no_browser">No browser app found to open Discord sign-in</string>
+    <string name="discord_oauth_error_failed">Discord sign-in could not be completed. Please try again.</string>
     <string name="discord_token_warning">Discord does not offer an API that lets apps set your presence, so this feature signs in as your account and uses Discord\'s protocol. Your token stays encrypted on this device and is sent only to Discord. It grants access to your full account, and account automation violates Discord\'s terms. Use it only if you accept that risk.</string>
     <string name="dislike">Dislike</string>
     <string name="done">Done</string>

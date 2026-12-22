@@ -2,6 +2,13 @@ package com.music.bitchord.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.security.MessageDigest
+
+data class DiscordOAuthPending(
+    val codeVerifier: String,
+    val state: String,
+    val createdAtMs: Long,
+)
 
 /**
  * Encrypted-at-rest storage for credentials.
@@ -124,10 +131,110 @@ class AuthStore(context: Context) {
     val isSignedIn: Boolean
         get() = activeSession?.cookie?.let { hasApiSid(it) } == true
 
-    /** The Discord account's bearer token. See DiscordRPC for why a user token. */
+    /** The Discord account's legacy user token. See DiscordRPC. */
     var discordToken: String?
         get() = prefs.getString(KEY_DISCORD_TOKEN, null)
         set(value) = prefs.edit().putString(KEY_DISCORD_TOKEN, value).apply()
+
+    /** Official Discord Social SDK OAuth2 Bearer access token. */
+    var discordOAuthAccessToken: String?
+        get() = prefs.getString(KEY_DISCORD_OAUTH_ACCESS_TOKEN, null)
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrEmpty()) remove(KEY_DISCORD_OAUTH_ACCESS_TOKEN)
+            else putString(KEY_DISCORD_OAUTH_ACCESS_TOKEN, value)
+        }.apply()
+
+    /** Official Discord Social SDK OAuth2 rotating refresh token. */
+    var discordOAuthRefreshToken: String?
+        get() = prefs.getString(KEY_DISCORD_OAUTH_REFRESH_TOKEN, null)
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrEmpty()) remove(KEY_DISCORD_OAUTH_REFRESH_TOKEN)
+            else putString(KEY_DISCORD_OAUTH_REFRESH_TOKEN, value)
+        }.apply()
+
+    /** Wall-clock epoch millis when [discordOAuthAccessToken] expires (0 if unknown). */
+    var discordOAuthExpiresAtMs: Long
+        get() = prefs.getLong(KEY_DISCORD_OAUTH_EXPIRES_AT_MS, 0L)
+        set(value) = prefs.edit().apply {
+            if (value <= 0L) remove(KEY_DISCORD_OAUTH_EXPIRES_AT_MS)
+            else putLong(KEY_DISCORD_OAUTH_EXPIRES_AT_MS, value)
+        }.apply()
+
+    fun saveDiscordOAuthSession(accessToken: String, refreshToken: String?, expiresAtMs: Long) {
+        // Synchronous commit(): Discord rotates single-use refresh tokens on every
+        // refresh response, so the new token must reach disk before returning.
+        prefs.edit().apply {
+            putString(KEY_DISCORD_OAUTH_ACCESS_TOKEN, accessToken)
+            if (refreshToken.isNullOrEmpty()) remove(KEY_DISCORD_OAUTH_REFRESH_TOKEN)
+            else putString(KEY_DISCORD_OAUTH_REFRESH_TOKEN, refreshToken)
+            if (expiresAtMs <= 0L) remove(KEY_DISCORD_OAUTH_EXPIRES_AT_MS)
+            else putLong(KEY_DISCORD_OAUTH_EXPIRES_AT_MS, expiresAtMs)
+        }.commit()
+    }
+
+    fun clearDiscordOAuth() {
+        prefs.edit()
+            .remove(KEY_DISCORD_OAUTH_ACCESS_TOKEN)
+            .remove(KEY_DISCORD_OAUTH_REFRESH_TOKEN)
+            .remove(KEY_DISCORD_OAUTH_EXPIRES_AT_MS)
+            .remove(KEY_DISCORD_OAUTH_PENDING_VERIFIER)
+            .remove(KEY_DISCORD_OAUTH_PENDING_STATE)
+            .remove(KEY_DISCORD_OAUTH_PENDING_CREATED_AT)
+            .commit()
+    }
+
+    fun saveDiscordOAuthPending(codeVerifier: String, state: String, createdAtMs: Long) {
+        prefs.edit()
+            .putString(KEY_DISCORD_OAUTH_PENDING_VERIFIER, codeVerifier)
+            .putString(KEY_DISCORD_OAUTH_PENDING_STATE, state)
+            .putLong(KEY_DISCORD_OAUTH_PENDING_CREATED_AT, createdAtMs)
+            .apply()
+    }
+
+    fun clearDiscordOAuthPending() {
+        prefs.edit()
+            .remove(KEY_DISCORD_OAUTH_PENDING_VERIFIER)
+            .remove(KEY_DISCORD_OAUTH_PENDING_STATE)
+            .remove(KEY_DISCORD_OAUTH_PENDING_CREATED_AT)
+            .apply()
+    }
+
+    /**
+     * Validates [returnedState] in constant time against the pending PKCE
+     * session and consumes it atomically when valid and within [ttlMs].
+     * A mismatched state leaves a fresh pending session intact so a stray
+     * deep-link cannot cancel an in-flight login.
+     */
+    @Synchronized
+    fun consumeDiscordOAuthPendingIfStateMatches(
+        returnedState: String,
+        nowMs: Long,
+        ttlMs: Long,
+    ): DiscordOAuthPending? {
+        val verifier = prefs.getString(KEY_DISCORD_OAUTH_PENDING_VERIFIER, null)
+        val expectedState = prefs.getString(KEY_DISCORD_OAUTH_PENDING_STATE, null)
+        val createdAt = prefs.getLong(KEY_DISCORD_OAUTH_PENDING_CREATED_AT, 0L)
+        if (verifier.isNullOrBlank() || expectedState.isNullOrBlank() || createdAt <= 0L) {
+            clearDiscordOAuthPending()
+            return null
+        }
+        val ageMs = nowMs - createdAt
+        if (ageMs < 0L || ageMs > ttlMs) {
+            clearDiscordOAuthPending()
+            return null
+        }
+        val matches = MessageDigest.isEqual(
+            expectedState.toByteArray(Charsets.UTF_8),
+            returnedState.toByteArray(Charsets.UTF_8),
+        )
+        if (!matches) return null
+        clearDiscordOAuthPending()
+        return DiscordOAuthPending(
+            codeVerifier = verifier,
+            state = expectedState,
+            createdAtMs = createdAt,
+        )
+    }
 
     /**
      * A credential that belongs to a setting: a scrobbler session key, the
@@ -295,6 +402,12 @@ class AuthStore(context: Context) {
         private const val KEY_PENDING_TRANSITION_TO = "pending_transition_to"
         private const val KEY_TRANSITION_STARTED_AT = "transition_started_at"
         private const val KEY_DISCORD_TOKEN = "discord_token"
+        private const val KEY_DISCORD_OAUTH_ACCESS_TOKEN = "discord_oauth_access_token"
+        private const val KEY_DISCORD_OAUTH_REFRESH_TOKEN = "discord_oauth_refresh_token"
+        private const val KEY_DISCORD_OAUTH_EXPIRES_AT_MS = "discord_oauth_expires_at_ms"
+        private const val KEY_DISCORD_OAUTH_PENDING_VERIFIER = "discord_oauth_pending_verifier"
+        private const val KEY_DISCORD_OAUTH_PENDING_STATE = "discord_oauth_pending_state"
+        private const val KEY_DISCORD_OAUTH_PENDING_CREATED_AT = "discord_oauth_pending_created_at"
         private const val KEY_WEBDAV_PASSWORD = "webdav_password"
         private const val KEY_SMB_PASSWORD = "smb_password"
         private const val SETTING_PREFIX = "setting."

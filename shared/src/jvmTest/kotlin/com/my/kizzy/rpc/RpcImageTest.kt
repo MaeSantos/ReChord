@@ -101,6 +101,11 @@ class RpcImageTest {
         assertEquals("mp:external/abc/https/example.com/a.jpg", normalizeExternalAssetPath("mp:external/abc/https/example.com/a.jpg"))
         assertNull(normalizeExternalAssetPath("https://example.com/raw.jpg"))
         assertNull(normalizeExternalAssetPath("   "))
+        assertNull(normalizeExternalAssetPath("mp:" + "a".repeat(MAX_ASSET_IMAGE_LENGTH)))
+        assertEquals(
+            "mp:" + "a".repeat(MAX_ASSET_IMAGE_LENGTH - 3),
+            normalizeExternalAssetPath("mp:" + "a".repeat(MAX_ASSET_IMAGE_LENGTH - 3)),
+        )
     }
 
     @Test
@@ -133,6 +138,51 @@ class RpcImageTest {
             assertEquals("Discord-Android/314013;RNA", firstReq.getHeader("User-Agent"))
             assertNull("Native Android request must not send browser Origin", firstReq.getHeader("Origin"))
             assertNull("Native Android request must not send browser Referer", firstReq.getHeader("Referer"))
+        } finally {
+            client.close()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun fetchExternalAsset_bearerModeSendsJsonAndRefreshesOnceOnHttp401() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"code":0,"message":"401: Unauthorized"}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""[{"external_asset_path":"external/fresh999/https/is1-ssl.mzstatic.com/art.jpg"}]"""),
+        )
+        server.start()
+        val client = HttpClient(OkHttp)
+        var refreshCalledWith: String? = null
+        try {
+            val result = fetchExternalAsset(
+                client = client,
+                applicationId = "1581905664471732328",
+                token = "expired-oauth-token",
+                imageUrl = "https://is1-ssl.mzstatic.com/art.jpg",
+                isBearerToken = true,
+                onUnauthorizedRefresh = { failed ->
+                    refreshCalledWith = failed
+                    DiscordTokenRefreshResult.Refreshed("fresh-oauth-token")
+                },
+                endpointUrl = server.url("/external-assets").toString(),
+            )
+            assertEquals("mp:external/fresh999/https/is1-ssl.mzstatic.com/art.jpg", result)
+            assertEquals("expired-oauth-token", refreshCalledWith)
+            assertEquals(2, server.requestCount)
+
+            val firstReq = server.takeRequest()
+            assertEquals("Bearer expired-oauth-token", firstReq.getHeader("Authorization"))
+            assertTrue(firstReq.getHeader("Content-Type").orEmpty().startsWith("application/json"))
+
+            val secondReq = server.takeRequest()
+            assertEquals("Bearer fresh-oauth-token", secondReq.getHeader("Authorization"))
         } finally {
             client.close()
             server.shutdown()

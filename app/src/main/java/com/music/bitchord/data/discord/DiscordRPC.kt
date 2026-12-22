@@ -6,6 +6,8 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
+import com.my.kizzy.gateway.entities.Properties
+import com.my.kizzy.rpc.DiscordTokenRefreshResult
 import com.my.kizzy.rpc.KizzyRPC
 import com.my.kizzy.rpc.RpcImage
 import com.my.kizzy.rpc.UserInfo
@@ -38,16 +40,30 @@ import java.util.Locale
 class DiscordRPC(
     val context: Context,
     token: String,
+    useOAuthBearer: Boolean = false,
+    tokenProvider: (suspend () -> String)? = null,
+    onRefreshToken: (suspend (failedToken: String) -> DiscordTokenRefreshResult)? = null,
     onUserReady: ((UserInfo) -> Unit)? = null,
     onAuthFailed: (() -> Unit)? = null,
 ) : KizzyRPC(
     token = token,
     os = "Android",
     browser = "Discord Android",
-    device = SuperProperties.device,
+    device = if (useOAuthBearer) DiscordApplication.ID else SuperProperties.device,
     userAgent = SuperProperties.userAgent,
-    superPropertiesBase64 = SuperProperties.superPropertiesBase64,
-    properties = SuperProperties.gatewayProperties,
+    superPropertiesBase64 = if (useOAuthBearer) null else SuperProperties.superPropertiesBase64,
+    properties = if (useOAuthBearer) {
+        Properties(
+            os = "Android",
+            browser = "Discord Android",
+            device = DiscordApplication.ID,
+        )
+    } else {
+        SuperProperties.gatewayProperties
+    },
+    useOAuthBearer = useOAuthBearer,
+    tokenProvider = tokenProvider,
+    onRefreshToken = onRefreshToken,
     onUserReady = onUserReady,
     onAuthFailed = onAuthFailed,
     onDiagnosticLog = { TrackLog.d("Discord", it, about = null) },

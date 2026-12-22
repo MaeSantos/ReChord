@@ -6,6 +6,8 @@ import io.ktor.client.request.header
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
+import io.ktor.http.content.TextContent
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
@@ -44,14 +46,16 @@ private const val RETRY_DELAY_MS = 300L
 private const val MAX_RETRY_AFTER_MS = 3_500L
 private const val MAX_ATTEMPTS = 2
 private const val MAX_EXTERNAL_ASSET_BYTES = 64L * 1024L
+internal const val MAX_ASSET_IMAGE_LENGTH = 313
 
 internal fun normalizeExternalAssetPath(rawPath: String?): String? {
     val cleaned = rawPath?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    return when {
+    val normalized = when {
         cleaned.startsWith("mp:") -> cleaned
         cleaned.startsWith("http://") || cleaned.startsWith("https://") -> null
         else -> "mp:$cleaned"
-    }
+    } ?: return null
+    return normalized.takeIf { it.length <= MAX_ASSET_IMAGE_LENGTH }
 }
 
 private fun parseRetryAfterMs(headerValue: String?, bodyText: String?): Long {
@@ -92,26 +96,36 @@ suspend fun fetchExternalAsset(
     imageUrl: String,
     userAgent: String? = null,
     superPropertiesBase64: String? = null,
+    isBearerToken: Boolean = false,
+    onUnauthorizedRefresh: (suspend (failedToken: String) -> DiscordTokenRefreshResult)? = null,
     onRetry: (() -> Unit)? = null,
     onDiagnosticLog: ((String) -> Unit)? = null,
     endpointUrl: String = "https://discord.com/api/v9/applications/$applicationId/external-assets",
 ): String? {
-    if (imageUrl.startsWith("mp:")) return imageUrl
+    if (imageUrl.startsWith("mp:")) return normalizeExternalAssetPath(imageUrl)
     val payload = externalAssetJson.encodeToString(ExternalAssetRequest(urls = listOf(imageUrl)))
     val host = safeHost(imageUrl)
+    var activeToken = token
+    var refreshedAuth = false
+    var attempt = 0
 
-    for (attempt in 0 until MAX_ATTEMPTS) {
+    while (attempt < MAX_ATTEMPTS) {
         var shouldRetry = false
+        var unauthorized = false
         var retryDelayMs = RETRY_DELAY_MS
         var timedOut = true
+        val authHeader = if (isBearerToken && !activeToken.startsWith("Bearer ")) {
+            "Bearer $activeToken"
+        } else {
+            activeToken
+        }
         val result = withTimeoutOrNull(ATTEMPT_TIMEOUT_MS) {
             try {
                 client.preparePost(endpointUrl) {
-                    header("Authorization", token)
+                    header("Authorization", authHeader)
                     header("User-Agent", userAgent ?: Properties.DEFAULT_ANDROID_USER_AGENT)
                     if (superPropertiesBase64 != null) header("X-Super-Properties", superPropertiesBase64)
-                    header("Content-Type", "application/json")
-                    setBody(payload)
+                    setBody(TextContent(payload, ContentType.Application.Json))
                 }.execute { response ->
                     val code = response.status.value
                     if (code !in 200..299) {
@@ -119,7 +133,9 @@ suspend fun fetchExternalAsset(
                         val errorText = runCatching {
                             response.bodyAsChannel().readRemaining(4_096L).readByteArray().decodeToString()
                         }.getOrNull()
-                        if (code == 429) {
+                        if (code == 401) {
+                            unauthorized = true
+                        } else if (code == 429) {
                             shouldRetry = true
                             retryDelayMs = parseRetryAfterMs(response.headers["Retry-After"], errorText)
                         } else {
@@ -141,9 +157,17 @@ suspend fun fetchExternalAsset(
                     if (bytes.size.toLong() > MAX_EXTERNAL_ASSET_BYTES) return@execute null
                     val text = bytes.decodeToString()
                     val list = externalAssetJson.decodeFromString<List<ExternalAssetResponse>>(text)
-                    val asset = normalizeExternalAssetPath(list.firstOrNull()?.externalAssetPath)
+                    val rawPath = list.firstOrNull()?.externalAssetPath
+                    val asset = normalizeExternalAssetPath(rawPath)
                     if (asset == null) {
-                        externalAssetLogger.warning("external-assets returned empty path for host=$host")
+                        val reason = if (rawPath != null && rawPath.trim().length > MAX_ASSET_IMAGE_LENGTH - 3) {
+                            "oversized path (${rawPath.trim().length} chars)"
+                        } else {
+                            "empty path"
+                        }
+                        val msg = "external-assets returned $reason for host=$host"
+                        externalAssetLogger.warning(msg)
+                        runCatching { onDiagnosticLog?.invoke(msg) }
                     }
                     asset
                 }
@@ -159,12 +183,35 @@ suspend fun fetchExternalAsset(
             }
         }
         if (result != null) return result
+        if (unauthorized && isBearerToken && !refreshedAuth && onUnauthorizedRefresh != null) {
+            refreshedAuth = true
+            val refreshResult = try {
+                onUnauthorizedRefresh.invoke(activeToken)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val msg = "external-assets OAuth refresh error: ${e.javaClass.simpleName}"
+                externalAssetLogger.warning(msg)
+                runCatching { onDiagnosticLog?.invoke(msg) }
+                DiscordTokenRefreshResult.TransientFailure
+            }
+            val refreshed = (refreshResult as? DiscordTokenRefreshResult.Refreshed)
+                ?.accessToken
+                ?.takeIf { it.isNotBlank() }
+            if (refreshed != null) {
+                activeToken = refreshed
+                onRetry?.invoke()
+                continue
+            }
+            return null
+        }
         if (timedOut) {
             val msg = "external-assets timeout ${ATTEMPT_TIMEOUT_MS}ms host=$host (attempt ${attempt + 1}/$MAX_ATTEMPTS)"
             externalAssetLogger.warning(msg)
             runCatching { onDiagnosticLog?.invoke(msg) }
         }
-        if (attempt + 1 >= MAX_ATTEMPTS || (!timedOut && !shouldRetry)) return null
+        attempt += 1
+        if (attempt >= MAX_ATTEMPTS || (!timedOut && !shouldRetry)) return null
         delay(retryDelayMs)
         onRetry?.invoke()
     }

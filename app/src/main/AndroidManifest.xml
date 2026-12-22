@@ -279,6 +279,17 @@
                 <data android:scheme="bitchord" android:host="party" />
             </intent-filter>
 
+            <!-- Official Discord Social SDK OAuth2 PKCE callback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="rechord-auth"
+                    android:host="discord"
+                    android:path="/callback" />
+            </intent-filter>
+
             <!--
               Share → ReChord, from YT Music's own share sheet or from
               anywhere a link can be sent. The text is whatever the sending app

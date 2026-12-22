@@ -162,6 +162,29 @@ class DiscordWebSocketExceptionTest {
     }
 
     @Test
+    fun oauthIdentifyUsesBearerTokenZeroIntentsAndAppIdDevice() {
+        val gateway = DiscordWebSocket(
+            token = "oauth-access-token",
+            device = "1581905664471732328",
+            useOAuthBearer = true,
+        )
+        try {
+            val payload = gateway.encodeIdentifyForTest()
+            assertTrue(payload.contains("\"op\":2"))
+            assertTrue(payload.contains("\"token\":\"Bearer oauth-access-token\""))
+            assertTrue(payload.contains("\"intents\":0"))
+            assertTrue(payload.contains("\"compress\":false"))
+            assertTrue(payload.contains("\"device\":\"1581905664471732328\""))
+            assertTrue(payload.contains("\"browser\":\"Discord Android\""))
+            assertTrue(payload.contains("\"os\":\"Android\""))
+            assertFalse(payload.contains("\"capabilities\""))
+            assertFalse(payload.contains("\"client_state\""))
+        } finally {
+            gateway.close()
+        }
+    }
+
+    @Test
     fun presenceUpdateKeepsApplicationIdWithoutButtonsAndOmitsNullFields() {
         val gateway = DiscordWebSocket(token = "test-token")
         try {
@@ -206,6 +229,10 @@ class DiscordWebSocketExceptionTest {
         assertEquals(
             "wss://gateway-us-east1-c.discord.gg/?v=9&encoding=json",
             DiscordWebSocket.normalizeResumeGatewayUrl("wss://gateway-us-east1-c.discord.gg"),
+        )
+        assertEquals(
+            "wss://gateway-us-east1-c.discord.gg/?v=10&encoding=json",
+            DiscordWebSocket.normalizeResumeGatewayUrl("wss://gateway-us-east1-c.discord.gg/", version = 10),
         )
         assertTrue(DiscordWebSocket.isFatalCloseCode(4004))
         assertFalse(DiscordWebSocket.isFatalCloseCode(1006))

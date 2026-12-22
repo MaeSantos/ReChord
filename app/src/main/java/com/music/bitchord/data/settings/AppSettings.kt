@@ -1088,9 +1088,17 @@ object AppSettings {
      * Only the mirror is here — the persisted copy is encrypted, because unlike
      * a scrobbler key this one is the account itself.
      */
-    data class DiscordTokenSession(val token: String, val epoch: Long)
+    enum class DiscordAuthKind { NONE, OAUTH, LEGACY_TOKEN }
+
+    data class DiscordTokenSession(
+        val token: String,
+        val epoch: Long,
+        val authKind: DiscordAuthKind = DiscordAuthKind.NONE,
+    )
 
     val discordToken = MutableStateFlow("")
+    val discordAuthKind = MutableStateFlow(DiscordAuthKind.NONE)
+    val discordOAuthExpiresAtMs = MutableStateFlow(0L)
 
     /**
      * Ephemeral runtime flag raised when Discord explicitly rejects the saved
@@ -1106,6 +1114,7 @@ object AppSettings {
      * did not change.
      */
     private val discordReconnectCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private val discordAuthLock = Any()
     val discordTokenSession = MutableStateFlow(DiscordTokenSession("", 0L))
 
     /**
@@ -1124,6 +1133,9 @@ object AppSettings {
 
     /** Show measured Hi-Res, Lossless, or Dolby specs on the presence card. */
     val discordShowAudioQuality = MutableStateFlow(true)
+
+    /** Show active USB DAC or Bluetooth output device on the presence card. */
+    val discordShowOutputDevice = MutableStateFlow(true)
 
     /** Online catalog used to look up album covers for local tracks on Discord. */
     val discordArtworkSource = MutableStateFlow("auto")
@@ -1688,15 +1700,49 @@ object AppSettings {
             webdavPassword.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
-        val initialDiscordToken = authStore.discordToken.orEmpty()
-        discordToken.value = initialDiscordToken
-        discordTokenSession.value = DiscordTokenSession(initialDiscordToken, discordReconnectCounter.get())
+        val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
+        val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
+        val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
+        val initialLegacyToken = authStore.discordToken.orEmpty()
+        when {
+            initialOAuthAccess.isNotEmpty() || initialOAuthRefresh.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.OAUTH
+                discordOAuthExpiresAtMs.value = initialOAuthExpires
+                discordToken.value = initialOAuthAccess
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialOAuthAccess,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.OAUTH,
+                )
+            }
+            initialLegacyToken.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.LEGACY_TOKEN
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = initialLegacyToken
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialLegacyToken,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.LEGACY_TOKEN,
+                )
+            }
+            else -> {
+                discordAuthKind.value = DiscordAuthKind.NONE
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = ""
+                discordTokenSession.value = DiscordTokenSession(
+                    token = "",
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.NONE,
+                )
+            }
+        }
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
         discordAvatar.value = prefs.getString(KEY_DISCORD_AVATAR, "").orEmpty()
         discordRpcEnabled.value = prefs.getBoolean(KEY_DISCORD_RPC_ENABLED, true)
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
+        discordShowOutputDevice.value = prefs.getBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, true)
         discordArtworkSource.value = prefs.getString(KEY_DISCORD_ARTWORK_SOURCE, "auto").orEmpty()
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
@@ -2890,16 +2936,92 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
     }
 
-    /** Writes through to the encrypted store; pass "" to disconnect. */
+    /** Writes a legacy raw user token through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
-        val tokenChanged = value != discordToken.value
-        discordToken.value = value
-        discordSessionExpired.value = false
-        authStore.discordToken = value.ifEmpty { null }
-        discordTokenSession.value = DiscordTokenSession(value, discordReconnectCounter.incrementAndGet())
+        val tokenChanged = synchronized(discordAuthLock) {
+            val nextKind = if (value.isNotEmpty()) DiscordAuthKind.LEGACY_TOKEN else DiscordAuthKind.NONE
+            val changed = value != discordToken.value || discordAuthKind.value != nextKind
+            discordToken.value = value
+            discordAuthKind.value = nextKind
+            discordOAuthExpiresAtMs.value = 0L
+            discordSessionExpired.value = false
+            authStore.clearDiscordOAuth()
+            authStore.discordToken = value.ifEmpty { null }
+            discordTokenSession.value = DiscordTokenSession(
+                token = value,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = nextKind,
+            )
+            changed
+        }
         if (tokenChanged) {
             setDiscordAccount("", "", null)
         }
+    }
+
+    /** Saves a fresh official Discord Social SDK OAuth2 session and reconnects the gateway. */
+    fun setDiscordOAuthSession(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ) {
+        val kindChanged = synchronized(discordAuthLock) {
+            val prevKind = discordAuthKind.value
+            discordToken.value = accessToken
+            discordAuthKind.value = DiscordAuthKind.OAUTH
+            discordOAuthExpiresAtMs.value = expiresAtMs
+            discordSessionExpired.value = false
+            authStore.discordToken = null
+            authStore.saveDiscordOAuthSession(accessToken, refreshToken, expiresAtMs)
+            discordTokenSession.value = DiscordTokenSession(
+                token = accessToken,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = DiscordAuthKind.OAUTH,
+            )
+            prevKind != DiscordAuthKind.OAUTH
+        }
+        if (kindChanged) {
+            setDiscordAccount("", "", null)
+        }
+    }
+
+    /**
+     * Rotates OAuth2 tokens in place during routine background refresh without
+     * bumping [discordTokenSession], so an active gateway session is not torn
+     * down mid-request. Serialized with [discordAuthLock] so a concurrent
+     * disconnect cannot interleave and have OAuth tokens resurrected on disk.
+     */
+    fun updateDiscordOAuthTokensInPlace(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ): Boolean = synchronized(discordAuthLock) {
+        if (discordAuthKind.value != DiscordAuthKind.OAUTH) return@synchronized false
+        val effectiveRefresh = refreshToken?.takeIf { it.isNotBlank() }
+            ?: authStore.discordOAuthRefreshToken
+        discordToken.value = accessToken
+        discordOAuthExpiresAtMs.value = expiresAtMs
+        discordSessionExpired.value = false
+        authStore.saveDiscordOAuthSession(accessToken, effectiveRefresh, expiresAtMs)
+        true
+    }
+
+    fun getDiscordOAuthRefreshToken(): String? = synchronized(discordAuthLock) {
+        if (discordAuthKind.value == DiscordAuthKind.OAUTH) authStore.discordOAuthRefreshToken else null
+    }
+
+    fun saveDiscordOAuthPending(codeVerifier: String, state: String, createdAtMs: Long) {
+        authStore.saveDiscordOAuthPending(codeVerifier, state, createdAtMs)
+    }
+
+    fun consumeDiscordOAuthPendingIfStateMatches(
+        returnedState: String,
+        nowMs: Long,
+        ttlMs: Long,
+    ) = authStore.consumeDiscordOAuthPendingIfStateMatches(returnedState, nowMs, ttlMs)
+
+    fun clearDiscordOAuthPending() {
+        authStore.clearDiscordOAuthPending()
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {
@@ -2926,6 +3048,11 @@ object AppSettings {
     fun setDiscordShowAudioQuality(value: Boolean) {
         discordShowAudioQuality.value = value
         prefs.edit().putBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value).apply()
+    }
+
+    fun setDiscordShowOutputDevice(value: Boolean) {
+        discordShowOutputDevice.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, value).apply()
     }
 
     fun setDiscordArtworkSource(value: String) {
@@ -3829,6 +3956,7 @@ object AppSettings {
     private const val KEY_DISCORD_RPC_ENABLED = "discord_rpc_enabled"
     private const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
     private const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
+    private const val KEY_DISCORD_SHOW_OUTPUT_DEVICE = "discord_show_output_device"
     private const val KEY_DISCORD_ARTWORK_SOURCE = "discord_artwork_source"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"

@@ -4,15 +4,18 @@ import android.content.Context
 import androidx.media3.common.Player
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.discord.DiscordRPC
-import com.music.bitchord.data.discord.discordAudioQualityLine
+import com.music.bitchord.data.discord.discordPresenceBottomLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.CrossfadeController
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -290,7 +293,12 @@ internal class ScrobblePresence(
                 AppSettings.discordTokenSession,
                 AppSettings.discordRpcEnabled,
             ) { session, enabled ->
-                session.takeIf { enabled && it.token.isNotBlank() }
+                session.takeIf {
+                    enabled && (
+                        it.token.isNotBlank() ||
+                            it.authKind == AppSettings.DiscordAuthKind.OAUTH
+                        )
+                }
             }
                 .distinctUntilChanged()
                 .collectLatest { session ->
@@ -326,16 +334,29 @@ internal class ScrobblePresence(
                     }
                     discordRpc = null
 
-                    if (token == null) return@collectLatest
-                    // On a fresh sign-in (epoch > 0), let the login WebView finish
-                    // closing its own Discord web gateway socket before opening our
-                    // native OkHttp gateway socket on the same token.
-                    if (session.epoch > 0L) {
+                    if (session == null || token == null) return@collectLatest
+                    val isOAuth = session.authKind == AppSettings.DiscordAuthKind.OAUTH
+                    // On a fresh legacy WebView sign-in (epoch > 0), let the login WebView
+                    // finish closing its own Discord web gateway socket before opening our
+                    // native OkHttp gateway socket on the same token. Official OAuth2 runs
+                    // in the system browser without a competing WebView gateway.
+                    if (!isOAuth && session.epoch > 0L) {
                         delay(DISCORD_FRESH_LOGIN_SETTLE_MS)
                     }
                     val rpc = DiscordRPC(
                         context = context,
                         token = token,
+                        useOAuthBearer = isOAuth,
+                        tokenProvider = if (isOAuth) {
+                            { DiscordOAuthFlow.ensureFreshAccessToken() ?: AppSettings.discordToken.value }
+                        } else {
+                            null
+                        },
+                        onRefreshToken = if (isOAuth) {
+                            { failed -> DiscordOAuthFlow.refreshAccessToken(failed) }
+                        } else {
+                            null
+                        },
                         onUserReady = { user ->
                             if (AppSettings.discordTokenSession.value != session) return@DiscordRPC
                             AppSettings.discordSessionExpired.value = false
@@ -392,16 +413,25 @@ internal class ScrobblePresence(
         }
 
         // The first track push usually happens before Media3 has configured
-        // its decoder, so measured quality arrives just afterwards. Re-send
-        // only when the rendered premium line changes; the periodic stats
-        // sampler creates fresh snapshots, but must not generate a Discord
-        // network update every time when their visible values are identical.
+        // its decoder, and USB DAC / Bluetooth routes can attach or detach mid-
+        // track. Re-send only when the rendered bottom line actually changes;
+        // periodic stats or telemetry snapshots with identical visible output
+        // are dropped by distinctUntilChanged().
         scope.launch {
             combine(
                 NerdStats.current,
                 AppSettings.discordShowAudioQuality,
-            ) { stats, enabled ->
-                discordAudioQualityLine(stats).takeIf { enabled }
+                AudioOutputStatus.current,
+                BitPerfectOutput.status,
+                AppSettings.discordShowOutputDevice,
+            ) { stats, showQuality, outputStatus, bitPerfectStatus, showDevice ->
+                discordPresenceBottomLine(
+                    stats = stats,
+                    showAudioQuality = showQuality,
+                    outputStatus = outputStatus,
+                    bitPerfectStatus = bitPerfectStatus,
+                    showOutputDevice = showDevice,
+                )
             }
                 .distinctUntilChanged()
                 .drop(1)
@@ -465,8 +495,13 @@ internal class ScrobblePresence(
         // The setting is what the track plays at for all but the handoff, so
         // it is both the honest tag and the right divisor for the countdown.
         val speed = AppSettings.playbackSpeed.value
-        val audioQuality = discordAudioQualityLine(NerdStats.current.value)
-            .takeIf { AppSettings.discordShowAudioQuality.value }
+        val audioQuality = discordPresenceBottomLine(
+            stats = NerdStats.current.value,
+            showAudioQuality = AppSettings.discordShowAudioQuality.value,
+            outputStatus = AudioOutputStatus.current.value,
+            bitPerfectStatus = BitPerfectOutput.status.value,
+            showOutputDevice = AppSettings.discordShowOutputDevice.value,
+        )
         val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: song.durationMillis()
         val capturedAtMs = System.currentTimeMillis()
 

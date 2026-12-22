@@ -54,6 +54,36 @@ data class Identify(
     }
 }
 
+/**
+ * Gateway v10 IDENTIFY payload for Discord Social SDK OAuth2 Bearer tokens
+ * (`openid sdk.social_layer_presence`). Uses `intents = 0` and `"Bearer <token>"`.
+ */
+@Serializable
+data class OAuthIdentify(
+    @SerialName("token")
+    val token: String,
+    @SerialName("intents")
+    val intents: Int = 0,
+    @SerialName("properties")
+    val properties: Properties,
+    @SerialName("compress")
+    val compress: Boolean = false,
+) {
+    companion object {
+        fun String.toOAuthIdentifyPayload(
+            properties: Properties,
+        ): OAuthIdentify {
+            val bearerToken = if (startsWith("Bearer ")) this else "Bearer $this"
+            return OAuthIdentify(
+                token = bearerToken,
+                intents = 0,
+                properties = properties,
+                compress = false,
+            )
+        }
+    }
+}
+
 @Serializable
 data class ClientState(
     @SerialName("guild_versions")

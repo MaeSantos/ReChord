@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -1332,7 +1333,7 @@ internal fun SettingsAndIntegrationRoute(
                 song = player.song,
                 positionMs = player.position.positionMs,
                 durationMs = player.durationMs,
-                onOpenLogin = { showDiscordLogin = true },
+                onOpenLogin = { DiscordOAuthFlow.startLogin(context) },
                 onOpenDialog = { discordDialog = it },
                 contentPadding = contentPadding,
             )

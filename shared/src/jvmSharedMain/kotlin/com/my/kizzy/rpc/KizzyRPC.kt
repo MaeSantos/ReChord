@@ -52,6 +52,9 @@ open class KizzyRPC(
     private val userAgent: String = Properties.DEFAULT_ANDROID_USER_AGENT,
     private val superPropertiesBase64: String? = null,
     properties: Properties? = null,
+    private val useOAuthBearer: Boolean = false,
+    private val tokenProvider: (suspend () -> String)? = null,
+    private val onRefreshToken: (suspend (failedToken: String) -> DiscordTokenRefreshResult)? = null,
     onUserReady: ((UserInfo) -> Unit)? = null,
     onAuthFailed: (() -> Unit)? = null,
     private val onDiagnosticLog: ((String) -> Unit)? = null,
@@ -63,6 +66,9 @@ open class KizzyRPC(
         device = device,
         userAgent = userAgent,
         properties = properties,
+        useOAuthBearer = useOAuthBearer,
+        tokenProvider = tokenProvider,
+        onRefreshToken = onRefreshToken,
         onUserReady = onUserReady,
         onAuthFailed = onAuthFailed,
         onDiagnosticLog = onDiagnosticLog,
@@ -146,13 +152,26 @@ open class KizzyRPC(
             if (applicationId.isNullOrBlank()) {
                 null
             } else {
+                val activeToken = if (useOAuthBearer && tokenProvider != null) {
+                    try {
+                        tokenProvider.invoke()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }?.takeIf { it.isNotBlank() } ?: token
+                } else {
+                    token
+                }
                 fetchExternalAsset(
                     client = discordApiClient,
                     applicationId = applicationId,
-                    token = token,
+                    token = activeToken,
                     imageUrl = image,
                     userAgent = userAgent,
-                    superPropertiesBase64 = superPropertiesBase64,
+                    superPropertiesBase64 = if (useOAuthBearer) null else superPropertiesBase64,
+                    isBearerToken = useOAuthBearer,
+                    onUnauthorizedRefresh = if (useOAuthBearer) onRefreshToken else null,
                     onRetry = { discordConnectionPool.evictAll() },
                     onDiagnosticLog = onDiagnosticLog,
                 )
