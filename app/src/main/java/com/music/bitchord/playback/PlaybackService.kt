@@ -1395,6 +1395,7 @@ class PlaybackService : MediaLibraryService() {
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
+        setListener(createForegroundServiceGuardListener())
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(CHANNEL_ID)

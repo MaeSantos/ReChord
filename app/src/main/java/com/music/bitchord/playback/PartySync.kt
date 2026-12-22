@@ -823,14 +823,15 @@ class PartySync(
             .map { exo.getMediaItemAt(it) }
             .filterNot { it.mediaId.startsWith("content://") || it.mediaId.startsWith("file://") }
 
+        val shareAutoplay = party.playback.autoplayEnabled
         val rawTrackIndex = rawLocalItems.indexOfFirst { it.mediaId == track.videoId }
         val localItems = if (rawTrackIndex >= 0) {
             val pastAndCurrent = rawLocalItems.subList(0, rawTrackIndex + 1)
             val upcoming = rawLocalItems.subList(rawTrackIndex + 1, rawLocalItems.size)
-                .filter { it.isSharedInParty() }
+                .filter { it.isSharedInParty(shareAutoplay) }
             pastAndCurrent + upcoming
         } else {
-            rawLocalItems.filter { it.isSharedInParty() }
+            rawLocalItems.filter { it.isSharedInParty(shareAutoplay) }
         }
 
         val localIds = localItems.map { it.mediaId }
@@ -965,7 +966,7 @@ class PartySync(
         if (currentIndex >= 0 && currentIndex + 1 < exo.mediaItemCount) {
             val toKeep = (currentIndex + 1 until exo.mediaItemCount)
                 .map { exo.getMediaItemAt(it) }
-                .filter { it.isSharedInParty() }
+                .filter { it.isSharedInParty(party.playback.autoplayEnabled) }
             if (toKeep.size != exo.mediaItemCount - (currentIndex + 1)) {
                 exo.replaceMediaItems(currentIndex + 1, exo.mediaItemCount, toKeep)
             }
@@ -1012,10 +1013,12 @@ class PartySync(
         val partyIndex = partyQueueIndexOf(party.queue, party.playback, currentMediaId)
         if (partyIndex < 0) return
 
-        // A party queue holds what people added on purpose. Suggested songs from
-        // an older client are not brought onto this device.
+        // Keep host-supplied AutoPlay tracks while the party's AutoPlay switch is on;
+        // drop them once party AutoPlay is turned off.
         val desiredUpcoming = partyQueue.subList(partyIndex + 1, partyQueue.size)
-            .filterNot { it.fromAutoplay }
+            .let { upcoming ->
+                if (party.playback.autoplayEnabled) upcoming else upcoming.filterNot { it.fromAutoplay }
+            }
             .take(MAX_PARTY_UPCOMING_QUEUE)
         val desiredUpcomingIds = desiredUpcoming.map { it.videoId }
 
@@ -1286,11 +1289,16 @@ internal fun detectSingleMove(
 }
 
 /**
- * Only a song somebody queued on purpose goes to the party. The rest of the
- * playlist or album being played, and AutoPlay's suggestions, are one
- * device's guesses and stay out of the shared queue.
+ * Songs queued on purpose (`USER_QUEUE`) are always shared with the party.
+ * Personal album/playlist context tails (`CONTEXT`) stay out of the party queue.
+ * Host-supplied `AUTOPLAY` suggestions are shared while party AutoPlay is enabled.
  */
-private fun MediaItem.isSharedInParty(): Boolean = queueTier.isSharedInParty()
+private fun MediaItem.isSharedInParty(partyAutoplayEnabled: Boolean = false): Boolean =
+    queueTier.isSharedInParty(partyAutoplayEnabled)
 
-internal fun QueueTier.isSharedInParty(): Boolean =
-    this != QueueTier.CONTEXT && this != QueueTier.AUTOPLAY
+internal fun QueueTier.isSharedInParty(partyAutoplayEnabled: Boolean = false): Boolean =
+    when (this) {
+        QueueTier.USER_QUEUE, QueueTier.APPEND_QUEUE -> true
+        QueueTier.AUTOPLAY -> partyAutoplayEnabled
+        QueueTier.CONTEXT -> false
+    }

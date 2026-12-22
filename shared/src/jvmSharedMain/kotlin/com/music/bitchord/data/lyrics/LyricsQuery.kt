@@ -45,7 +45,90 @@ fun String.forLyricsSearch(): String {
 fun String.artistForLyricsSearch(): String =
     removeSuffix(" - Topic").trim().ifBlank { trim() }
 
+/**
+ * True when a YouTube upload title explicitly identifies a karaoke / backing
+ * track (e.g. `"Song (Karaoke Version)"`, `"Artist - Song - Karaoke"`,
+ * `"[Minus One]"`). Used only as a secondary lyrics fallback when exact-title
+ * lookup returns nothing.
+ */
+fun isKaraokeTitle(title: String): Boolean = KARAOKE_INDICATOR.containsMatchIn(title)
+
+/**
+ * Fallback `(title, artist)` pairs for YouTube karaoke uploads whose channel
+ * name is a karaoke producer (e.g. Sing King, KaraFun, CoversPH) and whose
+ * title carries karaoke packaging that strict recording matching rejects.
+ *
+ * Returns an empty list for non-karaoke titles so regular tracks never loosen
+ * matching.
+ */
+fun karaokeFallbackQueries(title: String, artist: String): List<Pair<String, String>> {
+    if (!isKaraokeTitle(title)) return emptyList()
+
+    val styleArtist = STYLE_OF_ARTIST.find(title)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+    var stripped = title
+    KARAOKE_STRIP.forEach { pattern -> stripped = pattern.replace(stripped, " ") }
+    stripped = stripped.forLyricsSearch()
+        .replace(TRAILING_SEPARATORS, "")
+        .replace(WHITESPACE, " ")
+        .trim()
+    if (stripped.isBlank()) return emptyList()
+
+    val cleanArtist = artist.artistForLyricsSearch()
+    val uploaderIsKaraoke = cleanArtist.isBlank() || KARAOKE_UPLOADER.containsMatchIn(cleanArtist)
+    val results = LinkedHashSet<Pair<String, String>>()
+
+    if (styleArtist != null) {
+        results += stripped to styleArtist
+    }
+
+    val split = stripped.split(TITLE_ARTIST_DASH, limit = 2).map(String::trim).filter(String::isNotEmpty)
+    if (split.size == 2 && uploaderIsKaraoke) {
+        // Covers both "Artist - Song (Karaoke)" (Sing King / KaraFun) and
+        // "Song - Artist (Karaoke)" (CoversPH / regional karaoke channels).
+        results += split[1] to split[0]
+        results += split[0] to split[1]
+    }
+
+    if (!uploaderIsKaraoke && cleanArtist.isNotBlank()) {
+        results += stripped to cleanArtist
+    } else if (results.isEmpty()) {
+        results += stripped to ""
+    }
+
+    return results.toList()
+}
+
 private val WHITESPACE = Regex("""\s+""")
+private val TRAILING_SEPARATORS = Regex("""[\s,|/\-–—]+$""")
+private val TITLE_ARTIST_DASH = Regex("""\s+[-–—|]\s+""")
+
+private val KARAOKE_INDICATOR = Regex(
+    """(?i)\b(karaoke|minus\s*one|off\s*vocal|no\s*vocals?|sing\s*along|backing\s*track)\b""",
+)
+
+private val STYLE_OF_ARTIST = Regex(
+    """(?i)[(\[]\s*(?:in\s+the\s+style\s+of|originally\s+performed\s+by|as\s+made\s+famous\s+by)\s+([^)\]]+?)\s*[)\]]""",
+)
+
+private val KARAOKE_UPLOADER = Regex(
+    """(?i)\b(karaoke|sing\s*king|karafun|coversph|minus\s*one|backing\s*tracks?|instrumental|piano\s*version|acoustic\s*karaoke|cc\s*karaoke)\b""",
+)
+
+private val KARAOKE_STRIP = listOf(
+    STYLE_OF_ARTIST,
+    // Bracketed karaoke/instrumental tags, e.g. "(Karaoke Version)", "[Lower Key Karaoke]", "(Off Vocal)".
+    Regex(
+        """(?i)\s*[(\[（][^)\]）]*\b(?:karaoke|minus\s*one|off\s*vocal|no\s*vocals?|sing\s*along|backing\s*track|instrumental)\b[^)\]）]*[)\]）]""",
+    ),
+    // Trailing unbracketed karaoke suffix after a separator, e.g. " - Karaoke Version", " | Karaoke".
+    Regex(
+        """(?i)\s*[-–—|]\s*(?:[^-–—|]*\b)?(?:karaoke|minus\s*one|off\s*vocal|no\s*vocals?|sing\s*along|backing\s*track)(?:\s+version)?\s*$""",
+    ),
+    // Bare trailing "Karaoke" / "Karaoke Version" / "Minus One" at end of title.
+    Regex(
+        """(?i)\s+\b(?:karaoke(?:\s+version)?|minus\s*one|off\s*vocal|no\s*vocals?|sing\s*along|backing\s*track)\s*$""",
+    ),
+)
 
 private val CREDITS = listOf(
     // Bracketed credits: (feat. X), [ft. X], (with X).

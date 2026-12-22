@@ -809,7 +809,7 @@ fun DiscordDialogHost(
                     checking = true
                     error = null
                     scope.launch {
-                        val trimmed = input.trim()
+                        val trimmed = com.music.bitchord.auth.normalizeDiscordToken(input)
                         val info = withContext(Dispatchers.IO) {
                             KizzyRPC.getUserInfo(
                                 trimmed,

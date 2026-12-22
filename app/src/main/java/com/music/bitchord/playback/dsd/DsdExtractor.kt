@@ -17,9 +17,11 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.metadata.id3.Id3Decoder
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import com.music.bitchord.playback.aiff.AiffExtractor
+import com.music.bitchord.playback.flac.TolerantFlacExtractor
 import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -31,9 +33,24 @@ import java.nio.ByteOrder
 @UnstableApi
 class DsdExtractorsFactory(private val delegate: ExtractorsFactory = DefaultExtractorsFactory()) : ExtractorsFactory {
     override fun createExtractors(): Array<Extractor> =
-        arrayOf(DsdExtractor(), AiffExtractor(), *delegate.createExtractors())
+        wrapFlac(delegate.createExtractors())
+
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-        arrayOf(DsdExtractor(), AiffExtractor(), *delegate.createExtractors(uri, responseHeaders))
+        wrapFlac(delegate.createExtractors(uri, responseHeaders))
+
+    private fun wrapFlac(stock: Array<Extractor>): Array<Extractor> {
+        val adapted = Array(stock.size + 2) { index ->
+            when (index) {
+                0 -> DsdExtractor()
+                1 -> AiffExtractor()
+                else -> {
+                    val extractor = stock[index - 2]
+                    if (extractor is FlacExtractor) TolerantFlacExtractor(extractor) else extractor
+                }
+            }
+        }
+        return adapted
+    }
 }
 
 /**

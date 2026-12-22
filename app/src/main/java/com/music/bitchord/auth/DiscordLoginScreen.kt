@@ -40,9 +40,10 @@ private const val TOKEN_SNIPPET = """
       try {
         var frame = document.createElement('iframe');
         document.body.appendChild(frame);
-        var token = frame.contentWindow.localStorage.token;
+        var raw = frame.contentWindow.localStorage.token;
         document.body.removeChild(frame);
-        alert(token ? token.slice(1, -1) : '');
+        var cleaned = raw ? String(raw).replace(/^"|"$/g, '').trim() : '';
+        alert(cleaned);
       } catch (e) {
         alert('');
       }
@@ -52,10 +53,10 @@ private const val TOKEN_SNIPPET = """
 /**
  * The token only lands in `localStorage` once the client has finished booting,
  * which is a moment or two after it starts navigating to `/app`, so the first
- * read usually comes back empty. Twelve tries at 500ms covers a slow boot
- * without spinning indefinitely on an account that never signed in.
+ * read usually comes back empty. Twenty-four tries at 500ms (~12s) covers slow
+ * boots and 2FA redirects without spinning indefinitely on an unauthenticated page.
  */
-private const val MAX_TOKEN_ATTEMPTS = 12
+private const val MAX_TOKEN_ATTEMPTS = 24
 private const val TOKEN_RETRY_MS = 500L
 
 /** Discord login may only navigate on Discord's own hosts. */
@@ -100,13 +101,27 @@ private val DISCORD_SESSION_ORIGINS = listOf(
 )
 
 /**
- * Discord user tokens are three dot-separated segments. This is a shape check,
- * not authentication: it keeps arbitrary alert text out of the credential store.
+ * Normalizes a pasted or harvested Discord token by trimming whitespace and
+ * accidental surrounding JSON quotes (e.g. copied straight from localStorage).
  */
-internal fun isDiscordTokenShape(token: String): Boolean =
-    token.length >= 50 &&
-        token.none { it.isWhitespace() } &&
-        token.count { it == '.' } == 2
+internal fun normalizeDiscordToken(raw: String): String =
+    raw.trim().trim('"').trim()
+
+/**
+ * Discord user tokens are either three dot-separated segments (standard accounts)
+ * or `mfa.<payload>` (2FA-enabled accounts, which have a single dot). This is a
+ * shape check, not authentication: it keeps arbitrary alert text out of the
+ * credential store.
+ */
+internal fun isDiscordTokenShape(token: String): Boolean {
+    val clean = normalizeDiscordToken(token)
+    if (clean.length < 50 || clean.any { it.isWhitespace() }) return false
+    if (clean.startsWith("mfa.")) {
+        return clean.length > 4 && clean.substring(4).none { it == '.' }
+    }
+    val parts = clean.split('.')
+    return parts.size == 3 && parts.all { it.isNotEmpty() }
+}
 
 private val WEBVIEW_VERSION_TOKEN = Regex("""Version/\d+(\.\d+)*\s*""")
 
@@ -143,17 +158,25 @@ internal fun browserUserAgent(platformUserAgent: String?): String {
 }
 
 /**
- * True once the page has left the sign-in flow, which is the point the token is
- * in `localStorage` and worth reading. Deliberately not a match on one path:
- * a completed login lands on `/app` or `/channels/@me` depending on how the
- * session was established, and matching the wrong one means a sign-in that
- * appears to succeed and then does nothing.
+ * True once the page has actually entered the authenticated Discord web app
+ * (`/app`, `/channels/...`, `/store`, `/library`, `/activity`), rather than an
+ * intermediate auth/challenge route such as `/login`, `/register`, `/verify`,
+ * `/mfa`, or `/oauth2`.
  */
-private fun isSignedIn(url: String?): Boolean =
-    url != null &&
-        url.startsWith("https://discord.com/") &&
-        !url.contains("/login") &&
-        !url.contains("/register")
+internal fun isSignedInDiscordUrl(url: String?): Boolean {
+    if (!isAllowedDiscordWebUrl(url)) return false
+    val path = runCatching { java.net.URI(url ?: return false).path?.lowercase() }.getOrNull() ?: return false
+    return path == "/app" ||
+        path.startsWith("/app/") ||
+        path == "/channels" ||
+        path.startsWith("/channels/") ||
+        path == "/store" ||
+        path.startsWith("/store/") ||
+        path == "/library" ||
+        path.startsWith("/library/") ||
+        path == "/activity" ||
+        path.startsWith("/activity/")
+}
 
 /**
  * In-app Discord sign-in for Rich Presence.
@@ -200,9 +223,17 @@ fun DiscordLoginScreen(
 
                 var captured = false
                 var attempts = 0
+                var pendingRetry: Runnable? = null
+                var inSignedInRoute = false
+
+                fun cancelPendingRetry() {
+                    pendingRetry?.let(::removeCallbacks)
+                    pendingRetry = null
+                }
 
                 fun harvestToken() {
                     if (captured) return
+                    cancelPendingRetry()
                     if (attempts >= MAX_TOKEN_ATTEMPTS) {
                         TrackLog.w(
                             "Discord",
@@ -215,11 +246,36 @@ fun DiscordLoginScreen(
                     evaluateJavascript(TOKEN_SNIPPET, null)
                 }
 
+                fun scheduleRetry() {
+                    if (captured || attempts >= MAX_TOKEN_ATTEMPTS) return
+                    cancelPendingRetry()
+                    val task = Runnable {
+                        pendingRetry = null
+                        harvestToken()
+                    }
+                    pendingRetry = task
+                    postDelayed(task, TOKEN_RETRY_MS)
+                }
+
+                fun onNavigated(url: String?) {
+                    val signedIn = isSignedInDiscordUrl(url)
+                    if (!signedIn) {
+                        inSignedInRoute = false
+                        cancelPendingRetry()
+                        return
+                    }
+                    if (!inSignedInRoute) {
+                        inSignedInRoute = true
+                        attempts = 0
+                    }
+                    if (pendingRetry == null) harvestToken()
+                }
+
                 webViewClient = object : WebViewClient() {
                     @Deprecated("Deprecated in Java")
                     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
                         if (!isAllowedDiscordWebUrl(url)) return true
-                        if (isSignedIn(url)) harvestToken()
+                        onNavigated(url)
                         return false
                     }
 
@@ -236,12 +292,12 @@ fun DiscordLoginScreen(
                         url: String?,
                         isReload: Boolean,
                     ) {
-                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) harvestToken()
+                        onNavigated(url)
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         canGoBack = view?.canGoBack() == true
-                        if (isAllowedDiscordWebUrl(url) && isSignedIn(url)) harvestToken()
+                        onNavigated(url)
                     }
                 }
 
@@ -254,23 +310,25 @@ fun DiscordLoginScreen(
                     ): Boolean {
                         result.confirm()
                         if (captured) return true
+                        val normalized = normalizeDiscordToken(message)
                         // Any page can call alert(). Only a Discord page, and
                         // only a token-shaped payload, may be captured.
-                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(message)) {
-                            view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
+                        if (!isAllowedDiscordWebUrl(view.url) || !isDiscordTokenShape(normalized)) {
+                            if (isSignedInDiscordUrl(view.url)) scheduleRetry()
                             return true
                         }
 
-                        val token = message.takeUnless {
+                        val token = normalized.takeUnless {
                             it.isBlank() || it == "null" || it == "undefined"
                         }
                         if (token == null) {
                             // Client still booting — the key isn't written yet.
-                            view.postDelayed({ harvestToken() }, TOKEN_RETRY_MS)
+                            if (isSignedInDiscordUrl(view.url)) scheduleRetry()
                             return true
                         }
 
                         captured = true
+                        cancelPendingRetry()
                         TrackLog.d("Discord", "token captured after $attempts read(s)", about = null)
                         // Hide before handing the token over, so the Discord
                         // client we're sitting on doesn't flash up as the

@@ -68,6 +68,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        com.music.bitchord.playback.ArtworkContentProvider.init(this)
         com.music.bitchord.data.AppDiagnostics.install(this)
         // Begin preference parsing before the first dependent read, as in Auris.
         listOf("bitchord_auth", "bitchord_auth_plain", "bitchord_settings",
@@ -316,6 +317,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 java.io.File(cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
             )
             com.music.bitchord.data.LocalSongSharer.trimStagedShareCacheAsync(this)
+            com.music.bitchord.playback.ArtworkContentProvider.trimCache(this)
             com.music.bitchord.data.backup.DriveBackup.trimMemory()
         }
         com.music.bitchord.data.LocalGroups.clearCaches()

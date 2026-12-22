@@ -78,8 +78,9 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
-            // Direct USB and AAudio exclusive feed the DAC from this process.
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Keep both CPU and Wi-Fi awake while playing so screen-off OEM
+            // sleep policies do not throttle network streams or wired audio.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
             .build().also {
                 bufferControls[it] = loadControl
@@ -147,7 +148,14 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink {
-            val defaultBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder().build()
+            // 400ms-750ms PCM AudioTrack ring buffer adds screen-off CPU
+            // throttling headroom while preserving Media3's stock 750ms ceiling
+            // so crossfade timing stays unchanged. Bit-perfect routes bypass
+            // DefaultAudioSink completely.
+            val defaultBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+                .setMinPcmBufferDurationUs(400_000)
+                .setMaxPcmBufferDurationUs(750_000)
+                .build()
             val cappedBufferSizeProvider = DefaultAudioSink.AudioTrackBufferSizeProvider {
                 minBufferSizeInBytes, encoding, outputMode, pcmFrameSize, sampleRate, bitrate,
                 maxAudioTrackPlaybackSpeed ->

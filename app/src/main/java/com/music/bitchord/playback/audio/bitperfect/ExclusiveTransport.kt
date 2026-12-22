@@ -22,9 +22,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** JNI over `exclusive_output.cpp`. Handles are opaque ids, never pointers. */
 internal object ExclusiveNative {
-    init {
-        System.loadLibrary("bitchord_exclusive")
-    }
+    val available: Boolean = runCatching { System.loadLibrary("bitchord_exclusive") }.isSuccess
 
     external fun open(rate: Int, channels: Int, bits: Int, device: Int): Long
     external fun bits(handle: Long): Int
@@ -260,6 +258,9 @@ internal class ExclusiveTransport private constructor(
             skipExact: Boolean = false,
         ): ExclusiveTransport {
             val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            if (!ExclusiveNative.available) {
+                throw BitPerfectTransportException("exclusive_unavailable")
+            }
             val wired = outputs.firstOrNull(::isWiredHiResDevice)
                 ?: throw BitPerfectTransportException("no_wired_output")
             val offered = wired.sampleRates.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES

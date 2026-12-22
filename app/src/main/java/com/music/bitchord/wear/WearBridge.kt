@@ -789,7 +789,10 @@ class WearCommandService : WearableListenerService() {
                         index = i,
                         title = metadata.title?.toString().orEmpty(),
                         artist = metadata.artist?.toString().orEmpty(),
-                        artworkUrl = metadata.artworkUri?.toString(),
+                        artworkUrl = com.music.bitchord.playback.ArtworkContentProvider.resolveOriginal(
+                            metadata.artworkUri,
+                            metadata.extras?.getString(com.music.bitchord.playback.EXTRA_ORIGINAL_ARTWORK_URI),
+                        ),
                     )
                 }
                 val mediaId = controller.currentMediaItem?.mediaId

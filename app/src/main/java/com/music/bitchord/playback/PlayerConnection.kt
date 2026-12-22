@@ -671,7 +671,10 @@ fun MediaItem.toSong() = Song(
     videoId = mediaId,
     title = mediaMetadata.title?.toString().orEmpty(),
     artist = mediaMetadata.artist?.toString().orEmpty(),
-    thumbnailUrl = mediaMetadata.artworkUri?.toString(),
+    thumbnailUrl = ArtworkContentProvider.resolveOriginal(
+        mediaMetadata.artworkUri,
+        mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK_URI),
+    ),
     durationText = mediaMetadata.extras?.getString(EXTRA_DURATION),
     artistId = mediaMetadata.extras?.getString(EXTRA_ARTIST_ID),
     artists = mediaMetadata.extras?.artistsFromBundle() ?: emptyList(),
@@ -783,6 +786,9 @@ internal const val EXTRA_LOCAL_URI = "bitchord.localUri"
 
 /** @see Song.localPath */
 internal const val EXTRA_LOCAL_PATH = "bitchord.localPath"
+
+/** Raw pre-proxy artwork URL/URI preserved alongside [ArtworkContentProvider] proxy URIs. */
+internal const val EXTRA_ORIGINAL_ARTWORK_URI = "rechord.originalArtworkUri"
 internal const val EXTRA_CLIP_START_MS = "bitchord.clipStartMs"
 internal const val EXTRA_CLIP_END_MS = "bitchord.clipEndMs"
 
@@ -829,11 +835,10 @@ fun MediaController.autoplaySectionStart(): Int = autoplaySectionStart(
  * player can explicitly replace just the current item with a catalogue match.
  */
 /**
- * MP4-family containers (m4a/aac/amr/wma/...) store their header or trailing
- * metadata in a way that needs backward seeking to parse, which the
- * content:// route (ContentDataSource) doesn't reliably support — the same
- * bytes read fine as a plain file. Formats like flac/mp3/ogg/webm already
- * seek correctly through content:// and are left alone.
+ * Containers whose headers, seek tables, or trailing metadata require reliable
+ * backward seeking (`content://` ContentDataSource can fail backward seeks on
+ * several OEM MediaStore/SAF providers, whereas readable `file://` URIs seek
+ * cleanly). Formats like mp3/ogg already stream cleanly through `content://`.
  */
 private val DIRECT_FILE_URI_EXTENSIONS = com.music.bitchord.data.AudioFileFormats.DIRECT_FILE_URI_EXTENSIONS
 
@@ -919,10 +924,19 @@ fun syncEditedSongsMetadataInPlayer(
             .setArtist(updated.artist)
             .setAlbumTitle(updated.albumName)
         if (includeArtwork) {
-            val artworkUri = (updated.localAlbumArtwork ?: updated.thumbnailUrl)
+            val rawArtwork = (updated.localAlbumArtwork ?: updated.thumbnailUrl)
                 ?.takeIf { it.isNotBlank() }
-                ?.let(android.net.Uri::parse)
-            builder.setArtworkUri(artworkUri)
+            builder.setArtworkUri(ArtworkContentProvider.proxyUriOrOriginal(rawArtwork))
+            val existingExtras = item.mediaMetadata.extras
+            if (rawArtwork != null || existingExtras?.containsKey(EXTRA_ORIGINAL_ARTWORK_URI) == true) {
+                val mergedExtras = android.os.Bundle(existingExtras ?: android.os.Bundle())
+                if (rawArtwork != null) {
+                    mergedExtras.putString(EXTRA_ORIGINAL_ARTWORK_URI, rawArtwork)
+                } else {
+                    mergedExtras.remove(EXTRA_ORIGINAL_ARTWORK_URI)
+                }
+                builder.setExtras(mergedExtras)
+            }
         }
         c.replaceMediaItem(i, item.buildUpon().setMediaMetadata(builder.build()).build())
     }
@@ -1011,44 +1025,37 @@ fun Song.toMediaItem(): MediaItem {
             // on: read back off the player, a track with no album here is a
             // track that cannot be filed under one.
             .setAlbumTitle(albumName)
-            // Sized here rather than left as stored: this is what the lock
-            // screen, the notification and Android Auto draw, all of them
-            // large, and none of them go back for a better copy later.
-            //
-            // Media3 loads this itself, with no way to try a second URL, so a
-            // YouTube cover goes at the size every video has: a larger one is a
-            // 404 for an old upload, and a blank lock screen. It is also read
-            // back as the queue row's thumbnail, which wants no 1280px copy.
-            .setArtworkUri(artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it }?.toUri())
-            // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
-            // classify a session by its media type; untyped sessions get treated
-            // as generic audio and lose the music-specific card.
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setIsPlayable(true)
-            .setIsBrowsable(false)
-            // What a queue entry has to carry about itself: which section of
-            // the queue it belongs to, whether it is playing off the device,
-            // and how long the row that queued it said it runs. The uri two
-            // lines up answers the second question but does not survive the
-            // trip back out — Media3 leaves a MediaItem's localConfiguration
-            // out of the bundle it sends to a MediaController — so without this
-            // a track playing from a file reaches the UI looking like any other
-            // YouTube track, and the player's menu offers to rate, download and
-            // share it.
-            //
-            // Set for every track rather than only the local and AutoPlay ones,
-            // because the runtime applies to all of them: gated on those two, a
-            // plain YouTube track carries no extras at all, so [toSong] reads
-            // back a null duration and later matching loses the `&d=` it
-            // depends on.
             .apply {
+                val rawArtwork = artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it }
+                setArtworkUri(ArtworkContentProvider.proxyUriOrOriginal(rawArtwork))
+                // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
+                // classify a session by its media type; untyped sessions get treated
+                // as generic audio and lose the music-specific card.
+                setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                setIsPlayable(true)
+                setIsBrowsable(false)
+                // What a queue entry has to carry about itself: which section of
+                // the queue it belongs to, whether it is playing off the device,
+                // and how long the row that queued it said it runs. The uri two
+                // lines up answers the second question but does not survive the
+                // trip back out — Media3 leaves a MediaItem's localConfiguration
+                // out of the bundle it sends to a MediaController — so without this
+                // a track playing from a file reaches the UI looking like any other
+                // YouTube track, and the player's menu offers to rate, download and
+                // share it.
+                //
+                // Set for every track rather than only the local and AutoPlay ones,
+                // because the runtime applies to all of them: gated on those two, a
+                // plain YouTube track carries no extras at all, so [toSong] reads
+                // back a null duration and later matching loses the `&d=` it
+                // depends on.
                 if (queueTier != QueueTier.CONTEXT || queueEntryId != null || fromAutoplay ||
                     offlineUri != null || downloadFormat != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
                     sourceQuality != null || sourceHiRes ||
                     playbackSource != null || playbackSourceType != null || playbackSourceId != null ||
-                    clipStartMs != null || clipEndMs != null
+                    clipStartMs != null || clipEndMs != null || rawArtwork != null
                 ) {
                     setExtras(
                         bundleOf(
@@ -1071,6 +1078,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_VIDEO_ORIGIN to isVideoOrigin,
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
+                            EXTRA_ORIGINAL_ARTWORK_URI to rawArtwork,
                         ).apply {
                             clipStartMs?.let { putLong(EXTRA_CLIP_START_MS, it) }
                             clipEndMs?.let { putLong(EXTRA_CLIP_END_MS, it) }

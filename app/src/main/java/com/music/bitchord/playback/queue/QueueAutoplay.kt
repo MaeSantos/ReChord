@@ -59,10 +59,10 @@ internal fun SessionQueue.toggleAutoplayFromNotification() {
     val party = ListenTogether.state.value
     val enabled = if (party.inParty) !party.playback.autoplayEnabled else !AppSettings.autoplay.value
     if (party.inParty) {
-        // The party owns this setting while connected. The state frame
-        // wakes whichever connected member currently won the supplier
-        // election, including after the host has become unreachable.
-        ListenTogether.setAutoplay(enabled)
+        // Host-controlled AutoPlay: only the room host toggles party AutoPlay.
+        if (party.you?.isHost == true) {
+            ListenTogether.setAutoplay(enabled)
+        }
         refreshCustomLayouts()
         return
     }
@@ -97,15 +97,14 @@ internal fun SessionQueue.loadAutoplayForCurrentTrack() {
     val exoPlayer = player ?: return
     if (isQueueUndoRestoring(exoPlayer)) return
     val party = ListenTogether.state.value
-    // The party queue is manual: no suggestions are added while in one.
-    if (party.inParty) return
     val currentTrack = exoPlayer.currentMediaItem?.toSong()
     if (currentTrack != null && AppSettings.dontRepeatSuggestions.value) {
         sessionSongHistory += currentTrack
     }
     // Run Continue to Next Album BEFORE checking autoplayEnabled so it works cleanly
     // even when Autoplay is OFF, and holds Autoplay off while another album is available.
-    if (tryContinueNextAlbum(exoPlayer)) return
+    // Never hijack a shared Listen Together party with one device's local album queue.
+    if (!party.inParty && tryContinueNextAlbum(exoPlayer)) return
     if (!autoplayEnabled(party) ||
         (party.inParty && autoplaySupplierId(party) != party.you?.memberId)
     ) {

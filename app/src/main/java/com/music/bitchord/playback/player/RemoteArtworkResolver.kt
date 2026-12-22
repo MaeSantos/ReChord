@@ -45,10 +45,16 @@ internal class RemoteArtworkResolver(private val host: TrackChangeDispatcherHost
                 val current = exo.getMediaItemAt(idx)
                 if (current.mediaId != id || current.mediaMetadata.artworkUri != null) return@withContext
 
+                val mergedExtras = android.os.Bundle(current.mediaMetadata.extras ?: android.os.Bundle()).apply {
+                    putString(com.music.bitchord.playback.EXTRA_ORIGINAL_ARTWORK_URI, artUri)
+                }
                 val updated = current.buildUpon()
                     .setMediaMetadata(
                         current.mediaMetadata.buildUpon()
-                            .setArtworkUri(Uri.parse(artUri))
+                            .setArtworkUri(
+                                com.music.bitchord.playback.ArtworkContentProvider.proxyUriOrOriginal(artUri),
+                            )
+                            .setExtras(mergedExtras)
                             .build(),
                     )
                     .build()

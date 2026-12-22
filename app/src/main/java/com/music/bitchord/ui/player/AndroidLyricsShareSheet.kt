@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,6 +167,10 @@ internal fun AndroidLyricsShareSheet(
             val overlay = lyricsCardPainter(context, request, story, showLogo, transparent = true)
             exportLyricsVideo(context, request, clip, overlay, portrait = story)
                 ?.also { exported = look to it }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
         } finally {
             exporting = false
         }
@@ -338,6 +343,7 @@ internal fun AndroidLyricsShareSheet(
                         val drawn = image
                         if (drawn != null) {
                             haptics.play(Haptic.Tap)
+                            failed = false
                             saved = false
                             saving = true
                             scope.launch {
@@ -348,6 +354,10 @@ internal fun AndroidLyricsShareSheet(
                                     } else {
                                         saveToGallery(context, drawn, request.song.title, LYRICS_FILE_PREFIX)
                                     }
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (_: Throwable) {
+                                    false
                                 } finally {
                                     saving = false
                                 }
@@ -367,19 +377,32 @@ internal fun AndroidLyricsShareSheet(
                         val drawn = image
                         if (drawn != null) {
                             haptics.play(Haptic.Tap)
+                            failed = false
                             scope.launch {
-                                val send = if (isVideo) {
-                                    videoFile()?.let { shareVideoIntent(context, it) }
-                                } else {
-                                    cacheForSharing(context, drawn, LYRICS_FILE_NAME)?.let(::sendIntent)
+                                val send = try {
+                                    if (isVideo) {
+                                        videoFile()?.let { shareVideoIntent(context, it) }
+                                    } else {
+                                        cacheForSharing(context, drawn, LYRICS_FILE_NAME)?.let(::sendIntent)
+                                    }
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (_: Throwable) {
+                                    null
                                 }
                                 if (send == null) {
                                     failed = true
                                     saved = false
                                 } else {
-                                    context.startActivity(
-                                        Intent.createChooser(send, context.getString(R.string.share_your_lyrics)),
-                                    )
+                                    val launched = runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(send, context.getString(R.string.share_your_lyrics)),
+                                        )
+                                    }.isSuccess
+                                    if (!launched) {
+                                        failed = true
+                                        saved = false
+                                    }
                                 }
                             }
                         }

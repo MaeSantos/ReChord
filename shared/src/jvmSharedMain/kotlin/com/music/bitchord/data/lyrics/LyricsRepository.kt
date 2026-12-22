@@ -51,46 +51,100 @@ object LyricsRepository {
         val known = isrc?.takeIf { it.isNotBlank() } ?: isrcs[videoId]
         val documents = SharedDocuments(this)
 
-        suspend fun attempt(source: LyricsSource): Result? {
-            onSourceStarted?.invoke(source)
+        suspend fun attempt(
+            source: LyricsSource,
+            queryTitle: String,
+            queryArtist: String,
+            queryAlbum: String?,
+            queryIsrc: String?,
+            reportCallbacks: Boolean,
+        ): Result? {
+            if (reportCallbacks) onSourceStarted?.invoke(source)
             return try {
                 var timedOut = true
+                val effectiveVideoId = if (reportCallbacks) videoId else ""
                 val fetched = withTimeoutOrNull(35_000L) {
-                    val hit = if (known == null && source == LyricsSource.BINI_LYRICS) {
-                        identify(videoId, searchTitle, searchArtist, durationMs, album, sequence)
+                    val hit = if (queryIsrc == null && source == LyricsSource.BINI_LYRICS) {
+                        identify(
+                            videoId = effectiveVideoId,
+                            title = queryTitle.forLyricsSearch(),
+                            artist = queryArtist.artistForLyricsSearch(),
+                            durationMs = durationMs,
+                            album = queryAlbum,
+                            sequence = sequence,
+                        )
                     } else null
-                    val lines = fetch(source, videoId, title, artist, durationMs, album, known, hit, documents::get)
+                    val lines = fetch(source, effectiveVideoId, queryTitle, queryArtist, durationMs, queryAlbum, queryIsrc, hit, documents::get)
                     timedOut = false
                     lines
                 }
                 if (timedOut) {
-                    if (onSourceError != null) onSourceError.invoke(source) else onSourceResult?.invoke(source, null)
+                    if (reportCallbacks) {
+                        if (onSourceError != null) onSourceError.invoke(source) else onSourceResult?.invoke(source, null)
+                    }
                     return null
                 }
                 val answer = fetched?.takeIf { lines -> lines.any { !it.isGap } }?.let { result(source, it) }
-                onSourceResult?.invoke(source, answer)
+                if (reportCallbacks) onSourceResult?.invoke(source, answer)
                 answer
             } catch (cancelled: CancellationException) {
-                onSourceCancelled?.invoke(source)
+                if (reportCallbacks) onSourceCancelled?.invoke(source)
                 throw cancelled
             } catch (_: Exception) {
-                if (onSourceError != null) onSourceError.invoke(source) else onSourceResult?.invoke(source, null)
+                if (reportCallbacks) {
+                    if (onSourceError != null) onSourceError.invoke(source) else onSourceResult?.invoke(source, null)
+                }
                 null
             }
         }
 
         try {
             if (manualSelection) {
-                return@coroutineScope sequence.singleOrNull()?.let { withContext(Dispatchers.IO) { attempt(it) } }
+                return@coroutineScope sequence.singleOrNull()?.let {
+                    withContext(Dispatchers.IO) { attempt(it, title, artist, album, known, reportCallbacks = true) }
+                }
             }
             val candidates = sequence.filter { it in LyricsSource.standard && it != LyricsSource.YOUTUBE_AUTO_CAPTIONS }
-                .map { source -> async(Dispatchers.IO) { attempt(source) } }
+                .map { source -> async(Dispatchers.IO) { attempt(source, title, artist, album, known, reportCallbacks = true) } }
                 .awaitAll().filterNotNull()
-            chooseLyrics(title, artist, album, candidates, durationMs)
+            val primary = chooseLyrics(title, artist, album, candidates, durationMs)
                 ?: LyricsSource.YOUTUBE_AUTO_CAPTIONS.takeIf { it in sequence && YOUTUBE_ID.matches(videoId) }
-                    ?.let { withContext(Dispatchers.IO) { attempt(it) } }
+                    ?.let { withContext(Dispatchers.IO) { attempt(it, title, artist, album, known, reportCallbacks = true) } }
                 ?: sequence.filterNot { it in LyricsSource.standard }
-                    .firstNotNullOfOrNull { withContext(Dispatchers.IO) { attempt(it) } }
+                    .firstNotNullOfOrNull { withContext(Dispatchers.IO) { attempt(it, title, artist, album, known, reportCallbacks = true) } }
+            if (primary != null) return@coroutineScope primary
+
+            // YouTube karaoke uploads ("Song (Karaoke Version)" on Sing King, etc.)
+            // fail strict recording-version matching on the primary pass. Fall back
+            // only for explicit karaoke titles, using stripped title/artist pairs on
+            // name-based sources while keeping duration bounds enforced.
+            val nameSources = sequence.filter {
+                it in LyricsSource.standard &&
+                    it !in EXACT_VIDEO_LYRICS_SOURCES &&
+                    it != LyricsSource.YOUTUBE_AUTO_CAPTIONS
+            }
+            if (nameSources.isNotEmpty()) {
+                for ((fallbackTitle, fallbackArtist) in karaokeFallbackQueries(title, artist)) {
+                    if (fallbackTitle.equals(searchTitle, ignoreCase = true) &&
+                        fallbackArtist.equals(searchArtist, ignoreCase = true)
+                    ) {
+                        continue
+                    }
+                    val fallbackCandidates = nameSources
+                        .map { source ->
+                            async(Dispatchers.IO) {
+                                attempt(source, fallbackTitle, fallbackArtist, queryAlbum = null, queryIsrc = null, reportCallbacks = false)
+                            }
+                        }
+                        .awaitAll().filterNotNull()
+                    val matched = chooseLyrics(fallbackTitle, fallbackArtist, album = null, fallbackCandidates, durationMs)
+                    if (matched != null) {
+                        onSourceResult?.invoke(matched.source, matched)
+                        return@coroutineScope matched
+                    }
+                }
+            }
+            null
         } finally {
             documents.cancel()
         }
