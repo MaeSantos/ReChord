@@ -278,6 +278,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         requireSignIn = { requireSignIn() },
         markLibraryStale = { libraryStale = true },
         setPlaylistTitle = ::setPlaylistTitle,
+        syncPlaylistPresentation = ::syncPlaylistPresentation,
         editPlaylistShelf = ::editPlaylistShelf,
         showPlaylistEditFailure = ::showPlaylistEditFailure,
         onDetailStackShrunk = { size -> navigator.onDetailStackShrunk(size) },
@@ -1524,6 +1525,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renamePlaylist(playlist: UserPlaylist, title: String) =
         playlistManagementDelegate.renamePlaylist(playlist, title)
+
+    fun setOnlinePlaylistCover(
+        playlist: UserPlaylist,
+        jpegBytes: ByteArray,
+        onResult: (Result<String?>) -> Unit = {},
+    ) = playlistManagementDelegate.setOnlinePlaylistCover(playlist, jpegBytes, onResult)
 
     private fun applyLikedOrderIfNeeded(
         browseId: String,

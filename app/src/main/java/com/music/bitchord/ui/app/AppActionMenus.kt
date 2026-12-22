@@ -1052,10 +1052,24 @@ private fun AppBrowseMenuBody(
                 )
             }
         },
-        onChangeCover = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked }?.let { offline ->
-            { shell.browseActions = null; LocalMusicDialogRequests.playlistCoverTarget.value = offline.browseId }
+        onChangeCover = when {
+            offlineEditable != null -> {
+                { shell.browseActions = null; LocalMusicDialogRequests.playlistCoverTarget.value = offlineEditable.browseId }
+            }
+            playlist != null &&
+                normalizedBrowseId != YtMusicRepository.LIKED_MUSIC &&
+                playlist.playlistId.removePrefix("VL") != "LM" -> {
+                {
+                    shell.browseActions = null
+                    LocalMusicDialogRequests.openOnlinePlaylistArtwork(
+                        playlist = playlist,
+                        currentCoverUrl = target.thumbnailUrl ?: playlist.thumbnailUrl,
+                    )
+                }
+            }
+            else -> null
         },
-        onResetCover = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked && it.customCoverUrl() != null }?.let { offline ->
+        onResetCover = offlineEditable?.takeIf { it.customCoverUrl() != null }?.let { offline ->
             {
                 shell.browseActions = null
                 scope.launch {

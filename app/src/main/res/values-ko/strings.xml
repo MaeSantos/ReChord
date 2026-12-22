@@ -1872,4 +1872,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">인증 정보가 없는 올바른 https:// URL을 입력하세요</string>
     <string name="secure_dns_footer">시스템 설정을 변경하지 않고 ReChord 내 DNS 조회를 HTTPS로 암호화합니다. 로컬 및 LAN 주소는 시스템 DNS를 유지합니다.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music에서 이 커버를 업데이트할 수 없습니다. 계정 인증이 필요할 수 있습니다.</string>
+    <string name="artwork_crop_hint">드래그하여 위치 이동 · 핀치하여 확대/축소</string>
+    <string name="artwork_reset_crop">자르기 초기화</string>
 </resources>

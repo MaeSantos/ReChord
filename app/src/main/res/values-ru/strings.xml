@@ -2077,4 +2077,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Введите корректный URL https:// без учётных данных</string>
     <string name="secure_dns_footer">Шифрует DNS-запросы по HTTPS внутри ReChord без изменения системных настроек. Локальные и LAN-адреса используют системный DNS.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music не удалось обновить обложку. Возможно, требуется подтверждение аккаунта.</string>
+    <string name="artwork_crop_hint">Перетащите для сдвига · Сведите пальцы для масштаба</string>
+    <string name="artwork_reset_crop">Сбросить кадрирование</string>
 </resources>

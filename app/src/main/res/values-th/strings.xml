@@ -1998,4 +1998,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">ป้อน URL https:// ที่ถูกต้องโดยไม่มีข้อมูลรับรอง</string>
     <string name="secure_dns_footer">เข้ารหัสการค้นหา DNS ผ่าน HTTPS ใน ReChord โดยไม่เปลี่ยนการตั้งค่าระบบ ที่อยู่ภายในเครื่องและ LAN จะยังคงใช้ DNS ของระบบ</string>
+    <string name="playlist_cover_upload_refused">YouTube Music ไม่สามารถอัปเดตปกนี้ได้ บัญชีของคุณอาจต้องได้รับการยืนยัน</string>
+    <string name="artwork_crop_hint">ลากเพื่อปรับตำแหน่ง · จีบนิ้วเพื่อซูม</string>
+    <string name="artwork_reset_crop">รีเซ็ตการครอบตัด</string>
 </resources>

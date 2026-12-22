@@ -2025,4 +2025,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Gültige https://-URL ohne Zugangsdaten eingeben</string>
     <string name="secure_dns_footer">Verschlüsselt DNS-Anfragen in ReChord über HTTPS, ohne Systemeinstellungen zu ändern. Lokale und LAN-Adressen nutzen weiterhin das System-DNS.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music konnte dieses Cover nicht aktualisieren. Dein Konto muss eventuell bestätigt werden.</string>
+    <string name="artwork_crop_hint">Ziehen zum Verschieben · Zum Zoomen aufziehen</string>
+    <string name="artwork_reset_crop">Zuschnitt zurücksetzen</string>
 </resources>

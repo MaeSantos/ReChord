@@ -1982,4 +1982,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Kimlik bilgisi içermeyen geçerli bir https:// URL\'si girin</string>
     <string name="secure_dns_footer">Sistem ayarlarını değiştirmeden ReChord içindeki DNS sorgularını HTTPS üzerinden şifreler. Yerel ve LAN adresleri sistem DNS\'inde kalır.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music bu kapağı güncelleyemedi. Hesabınızın doğrulanması gerekebilir.</string>
+    <string name="artwork_crop_hint">Taşımak için sürükleyin · Yakınlaştırmak için sıkıştırın</string>
+    <string name="artwork_reset_crop">Kırpmayı sıfırla</string>
 </resources>

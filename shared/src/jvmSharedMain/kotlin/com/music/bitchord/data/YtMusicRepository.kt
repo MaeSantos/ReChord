@@ -1244,6 +1244,70 @@ object YtMusicRepository {
     suspend fun deletePlaylist(playlistId: String): Result<Unit> =
         call("playlist:delete") { Innertube.deletePlaylist(playlistId) }
 
+    suspend fun setPlaylistCustomThumbnail(
+        playlistId: String,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg",
+    ): Result<String?> = call("playlist:setCover") {
+        val response = Innertube.setPlaylistCustomThumbnail(playlistId, bytes, mimeType)
+        extractPlaylistThumbnailFromEditResponse(response)
+            ?: refreshPlaylistThumbnailUrl(playlistId)
+    }.mapCoverRefusal()
+
+    private fun <T> Result<T>.mapCoverRefusal(): Result<T> = recoverCatching { err ->
+        val isForbidden = err is io.ktor.client.plugins.ResponseException && err.response.status.value == 403
+        if (isForbidden) throw Innertube.PlaylistEditRefusedException("PERMISSION_DENIED")
+        throw err
+    }
+
+    suspend fun fetchPlaylistThumbnailUrl(playlistId: String): String? =
+        refreshPlaylistThumbnailUrl(playlistId)
+
+    private fun extractPlaylistThumbnailFromEditResponse(response: JsonObject): String? {
+        val header = response["newHeader"] as? JsonObject
+            ?: response["header"] as? JsonObject
+            ?: return null
+        return findCoverThumbnailUrl(header)?.takeIf(String::isNotBlank)
+    }
+
+    private fun findCoverThumbnailUrl(node: JsonElement): String? = when (node) {
+        is JsonObject -> {
+            // Prefer known playlist cover renderers so we never accidentally grab an avatar.
+            val renderer = node["musicThumbnailRenderer"] as? JsonObject
+                ?: node["croppedSquareThumbnailRenderer"] as? JsonObject
+            if (renderer != null) {
+                pickLargestThumbnail(renderer["thumbnail"] as? JsonObject)
+            } else {
+                node.values.firstNotNullOfOrNull(::findCoverThumbnailUrl)
+            }
+        }
+        is kotlinx.serialization.json.JsonArray -> node.firstNotNullOfOrNull(::findCoverThumbnailUrl)
+        else -> null
+    }
+
+    private fun pickLargestThumbnail(thumbnailObj: JsonObject?): String? {
+        val thumbs = thumbnailObj?.get("thumbnails") as? kotlinx.serialization.json.JsonArray
+            ?: return null
+        return thumbs
+            .mapNotNull { it as? JsonObject }
+            .maxByOrNull { entry ->
+                (entry["width"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            }
+            ?.get("url")?.let { it as? kotlinx.serialization.json.JsonPrimitive }
+            ?.content?.takeIf(String::isNotBlank)
+    }
+
+    private suspend fun refreshPlaylistThumbnailUrl(playlistId: String): String? = try {
+        val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+        val response = Innertube.browse(browseId)
+        InnertubeParser.parseBrowseHeader(response)?.thumbnailUrl?.takeIf(String::isNotBlank)
+            ?: response["header"]?.let(::findCoverThumbnailUrl)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+
     /**
      * Artist page. The landing page only lists ~5 songs, so the linked
      * "Top songs" playlist is fetched to fill the list out, and any linked

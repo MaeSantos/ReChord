@@ -88,11 +88,13 @@ import com.music.bitchord.data.ArtworkSource
 import com.music.bitchord.data.LocalFileOps
 import com.music.bitchord.data.LocalTagWriter
 import com.music.bitchord.data.NormalizedJpeg
+import com.music.bitchord.data.SquareCropSpec
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.launch
 
-/** Target payload for [ArtworkPickerDialog] — either a single local song or a whole local album. */
+/** Target payload for [ArtworkPickerDialog] — a local song, local album, or owned online playlist. */
 data class ArtworkEditRequest(
     val songs: List<Song>,
     val title: String,
@@ -100,6 +102,8 @@ data class ArtworkEditRequest(
     val initialQuery: String,
     val currentCoverUrl: String?,
     val albumMode: Boolean,
+    val onlinePlaylist: UserPlaylist? = null,
+    val centerCropSquare: Boolean = false,
 )
 
 private sealed class SelectedCoverPreview {
@@ -115,6 +119,7 @@ private sealed class SelectedCoverPreview {
 internal fun ArtworkPickerDialog(
     request: ArtworkEditRequest,
     onApplied: (List<Song>) -> Unit,
+    onSaveOnlinePlaylist: (UserPlaylist, NormalizedJpeg) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -131,14 +136,16 @@ internal fun ArtworkPickerDialog(
     var hasSearched by remember(request) { mutableStateOf(false) }
 
     var preview by remember(request) { mutableStateOf<SelectedCoverPreview?>(null) }
+    var cropSpec by remember(preview) { mutableStateOf(SquareCropSpec()) }
     var saving by remember { mutableStateOf(false) }
     var progressDone by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(request.songs.size) }
     var pendingJpeg by remember { mutableStateOf<NormalizedJpeg?>(null) }
     var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    val hasCustomOverride = remember(request.songs) {
-        request.songs.any { LocalTagWriter.hasCustomArtworkOverride(it) }
+    val onlinePlaylist = request.onlinePlaylist
+    val hasCustomOverride = remember(request.songs, onlinePlaylist) {
+        onlinePlaylist == null && request.songs.any { LocalTagWriter.hasCustomArtworkOverride(it) }
     }
 
     fun runSearch(term: String) {
@@ -338,7 +345,11 @@ internal fun ArtworkPickerDialog(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(
-                                    if (request.albumMode) R.string.change_album_art else R.string.change_artwork,
+                                    when {
+                                        onlinePlaylist != null -> R.string.change_cover
+                                        request.albumMode -> R.string.change_album_art
+                                        else -> R.string.change_artwork
+                                    },
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -379,19 +390,30 @@ internal fun ArtworkPickerDialog(
                                 is SelectedCoverPreview.Remote -> activePreview.candidate.fullUrl
                                 is SelectedCoverPreview.LocalUri -> activePreview.uri
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isLandscape) 156.dp else 220.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(scheme.surfaceVariant)
-                                    .border(1.dp, scheme.outline, RoundedCornerShape(16.dp)),
-                            ) {
-                                AsyncImage(
+                            val previewBoxSize = if (isLandscape) 156.dp else 220.dp
+                            if (request.centerCropSquare) {
+                                SquareCropPreview(
                                     model = model,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
+                                    boxSize = previewBoxSize,
+                                    enabled = !saving,
+                                    crop = cropSpec,
+                                    onCropChange = { cropSpec = it },
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(previewBoxSize)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(scheme.surfaceVariant)
+                                        .border(1.dp, scheme.outline, RoundedCornerShape(16.dp)),
+                                ) {
+                                    AsyncImage(
+                                        model = model,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(10.dp))
                             if (activePreview is SelectedCoverPreview.Remote) {
@@ -414,7 +436,7 @@ internal fun ArtworkPickerDialog(
                             }
                             if (saving) {
                                 Spacer(Modifier.height(14.dp))
-                                if (progressTotal > 1) {
+                                if (onlinePlaylist == null && progressTotal > 1) {
                                     LinearProgressIndicator(
                                         progress = { (progressDone.toFloat() / progressTotal.coerceAtLeast(1)).coerceIn(0f, 1f) },
                                         modifier = Modifier.fillMaxWidth(),
@@ -452,23 +474,38 @@ internal fun ArtworkPickerDialog(
                             Button(
                                 onClick = {
                                     saving = true
+                                    val crop = if (request.centerCropSquare) cropSpec else null
                                     scope.launch {
                                         val normalized = when (activePreview) {
                                             is SelectedCoverPreview.Remote ->
-                                                ArtworkSearchRepository.fetchAndNormalizeJpeg(activePreview.candidate.fullUrl)
+                                                ArtworkSearchRepository.fetchAndNormalizeJpeg(
+                                                    activePreview.candidate.fullUrl,
+                                                    crop = crop,
+                                                )
                                             is SelectedCoverPreview.LocalUri ->
-                                                ArtworkSearchRepository.decodeAndNormalizeJpeg(context, activePreview.uri)
+                                                ArtworkSearchRepository.decodeAndNormalizeJpeg(
+                                                    context,
+                                                    activePreview.uri,
+                                                    crop = crop,
+                                                )
                                         }
                                         if (normalized == null) {
                                             saving = false
                                             Toast.makeText(context, R.string.artwork_update_failed, Toast.LENGTH_SHORT).show()
                                             return@launch
                                         }
-                                        executeBatchSave(
-                                            jpeg = normalized,
-                                            afterGrant = false,
-                                            launchPermission = { writePermissionLauncher.launch(it) },
-                                        )
+                                        val targetPlaylist = onlinePlaylist
+                                        if (targetPlaylist != null) {
+                                            saving = false
+                                            onSaveOnlinePlaylist(targetPlaylist, normalized)
+                                            onDismiss()
+                                        } else {
+                                            executeBatchSave(
+                                                jpeg = normalized,
+                                                afterGrant = false,
+                                                launchPermission = { writePermissionLauncher.launch(it) },
+                                            )
+                                        }
                                     }
                                 },
                                 enabled = !saving,

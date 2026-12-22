@@ -1903,4 +1903,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Enter a valid https:// URL without credentials</string>
     <string name="secure_dns_footer">Encrypts DNS lookups over HTTPS inside ReChord without changing system settings. Local and LAN addresses stay on system DNS.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music couldn\'t update this cover. Your account may need verification.</string>
+    <string name="artwork_crop_hint">Drag to reposition · Pinch to zoom</string>
+    <string name="artwork_reset_crop">Reset crop</string>
 </resources>
