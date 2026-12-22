@@ -70,10 +70,10 @@ import com.music.bitchord.shouldSkipAfterDislike
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.BrowseActionsMenu
 import com.music.bitchord.ui.components.BrowseTarget
+import com.music.bitchord.ui.components.BulkPlaylistPicker
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.PlaylistPickerSheet
-import com.music.bitchord.ui.components.QueuePlaylistPicker
 import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.SpotifyImportAlert
 import com.music.bitchord.ui.components.isGlassSupported
@@ -552,19 +552,14 @@ internal fun AppPlaylistPickersHost(
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
     val membershipKeys by PlaylistMembershipIndex.memberKeys.collectAsStateWithLifecycle()
 
-    shell.queuePlaylistSongs?.let { targets ->
-        val completion = shell.queuePlaylistCompletion
-        val finish: (Boolean) -> Unit = { completed ->
-            completion?.complete(completed)
-            if (shell.queuePlaylistCompletion === completion) shell.queuePlaylistSongs = null
-        }
-        key(completion) {
-            QueuePlaylistPicker(
-                songs = targets,
+    shell.bulkPlaylistPicker.request?.let { request ->
+        key(request) {
+            BulkPlaylistPicker(
+                songs = request.songs,
                 viewModel = viewModel,
                 onNotice = { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() },
-                onComplete = { finish(true) },
-                onDismiss = { finish(false) },
+                onComplete = { request.result.complete(true) },
+                onDismiss = { request.result.complete(false) },
             )
         }
     }

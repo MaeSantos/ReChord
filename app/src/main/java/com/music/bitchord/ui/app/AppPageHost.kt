@@ -613,6 +613,7 @@ private fun AppReleaseDetailPage(
                 onOpenFolderPicker = { shell.showLocalFolderPicker = true },
                 playSongsNext = actions::playSongsNext,
                 addSongsToQueue = actions::addSongsToQueue,
+                onOpenDownloadsPlaylistPicker = actions::openBulkPlaylistPicker,
                 onOpenOfflinePlaylistPicker = { sel -> shell.offlinePlaylistTarget = sel },
                 playFrom = { songs, idx, src -> actions.playFrom(songs, idx, src) },
                 showQueueNotice = shell::showQueueNotice,

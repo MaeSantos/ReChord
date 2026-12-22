@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,15 +20,37 @@ import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.MainViewModel
+import kotlinx.coroutines.CompletableDeferred
+
+@Stable
+internal class BulkPlaylistPickerState {
+    var request by mutableStateOf<Request?>(null)
+        private set
+
+    suspend fun pick(songs: List<Song>): Boolean {
+        if (songs.isEmpty() || request != null) return false
+        val active = Request(songs.toList())
+        request = active
+        return try {
+            active.result.await()
+        } finally {
+            request = null
+        }
+    }
+
+    class Request(val songs: List<Song>) {
+        val result = CompletableDeferred<Boolean>()
+    }
+}
 
 /**
- * One picker transaction over a frozen queue selection. Submission removes the
+ * One picker transaction over a frozen track selection. Submission removes the
  * sheet, not this host: only an acknowledged result calls [onComplete]. The
  * base sheet's asynchronous hide callback must never turn submission into a
  * cancellation while account writes are still in flight.
  */
 @Composable
-fun QueuePlaylistPicker(
+internal fun BulkPlaylistPicker(
     songs: List<Song>,
     viewModel: MainViewModel,
     onNotice: (String) -> Unit,
@@ -35,7 +58,7 @@ fun QueuePlaylistPicker(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val selected = remember { songs.toList() }
+    val selected = songs
     val signedIn = remember { viewModel.signedIn.value }
     val localOnly = remember { AppSettings.appMode.value == AppMode.LOCAL_ONLY }
     val targets = remember(selected, signedIn, localOnly) {
@@ -191,7 +214,7 @@ fun QueuePlaylistPicker(
 /**
  * Adds [songs] to the device playlists picked, counting songs rather than
  * playlists: one every picked playlist already held is already there, and a
- * repeated queue row counts once.
+ * repeated track in the selection counts once.
  */
 private fun addToDevicePlaylists(
     picked: List<UserPlaylist>,
