@@ -227,10 +227,36 @@ object LocalPlaylistStore {
         }
     }
 
+    /** Appends [songs] to an existing imported playlist, deduplicating by videoId unless [allowDuplicates] is true. */
+    fun addSongs(id: String, songs: List<Song>, allowDuplicates: Boolean = false): Int {
+        if (songs.isEmpty()) return 0
+        val cleanId = id.removePrefix("local:playlist:").removePrefix("VL")
+        var addedCount = 0
+        mutate { list ->
+            list.map { playlist ->
+                if (playlist.id != cleanId && playlist.id != id && playlist.browseId != id) {
+                    return@map playlist
+                }
+                val toAppend = if (allowDuplicates) {
+                    songs
+                } else {
+                    val existingIds = playlist.songs.mapTo(HashSet()) { it.videoId }
+                    songs.filter { existingIds.add(it.videoId) }
+                }
+                if (toAppend.isEmpty()) {
+                    playlist
+                } else {
+                    addedCount = toAppend.size
+                    playlist.copy(songs = playlist.songs + toAppend)
+                }
+            }
+        }
+        return addedCount
+    }
+
     /**
-     * Takes one row of [song] out of the playlist at [browseId]. The first
-     * copy, when the playlist holds it twice: rows here carry no per-row id
-     * to say which copy was picked, and they play the same either way.
+     * Takes one row of [song] out of the playlist at [browseId], matching exact
+     * entry identity when available before falling back to the first matching videoId.
      */
     fun removeSong(browseId: String, song: Song) {
         val cleanId = browseId.removePrefix("local:playlist:").removePrefix("VL")
@@ -239,7 +265,17 @@ object LocalPlaylistStore {
                 if (playlist.id != cleanId && playlist.id != browseId && playlist.browseId != browseId) {
                     return@map playlist
                 }
-                val index = playlist.songs.indexOfFirst { it.videoId == song.videoId }
+                val exactIndex = when {
+                    !song.setVideoId.isNullOrBlank() ->
+                        playlist.songs.indexOfFirst { it.setVideoId == song.setVideoId }
+                    song.playlistAddedOrdinal != null ->
+                        playlist.songs.indexOfFirst {
+                            it.videoId == song.videoId && it.playlistAddedOrdinal == song.playlistAddedOrdinal
+                        }
+                    else -> -1
+                }
+                val index = if (exactIndex >= 0) exactIndex
+                else playlist.songs.indexOfFirst { it.videoId == song.videoId }
                 if (index < 0) playlist else playlist.copy(songs = playlist.songs.filterIndexed { i, _ -> i != index })
             }
         }

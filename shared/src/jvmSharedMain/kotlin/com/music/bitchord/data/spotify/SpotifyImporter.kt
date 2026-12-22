@@ -157,9 +157,8 @@ object SpotifyImporter {
         }
 
     /**
-     * The YouTube Music song that is [track], or null if there is none: the
-     * best candidate by title, artist, length and album, and failing that the
-     * search's first hit.
+     * The YouTube Music song that is [track], or null if no candidate passes
+     * strict matching by title, artist, length, and album.
      */
     suspend fun matchTrack(track: SpotifyTrack): Song? {
         val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
@@ -175,7 +174,7 @@ object SpotifyImporter {
                 durationSec = track.durationMs.takeIf { it > 0 }?.div(1000),
                 album = track.album,
             ),
-        ) ?: candidates.firstOrNull()
+        )
     }
 
     /** Tracks the embed page lists before it cuts off. */
@@ -240,7 +239,7 @@ object SpotifyImporter {
     suspend fun resolveToSongs(
         tracks: List<SpotifyImportTrack>,
         language: String? = null,
-        allowLooseMatches: Boolean = true,
+        allowLooseMatches: Boolean = false,
         onProgress: (completed: Int, total: Int) -> Unit,
     ): Pair<List<Song>, List<SpotifyImportTrack>> = coroutineScope {
         val total = tracks.size

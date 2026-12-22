@@ -71,6 +71,7 @@ object PlaylistSync {
     private const val LIKED_WORK = "liked_sync_soon"
     private const val PREFS = "bitchord_playlist_sync"
     private const val KEY_LAST_CHECK = "last_complete_check"
+    private const val KEY_LIKED_LISTENER = "liked_sync_listener"
     private const val CHANNEL_ID = "playlist_updates"
     internal const val KEY_APPROVED = "approved"
     internal const val KEY_LIKED_ONLY = "liked_only"
@@ -231,6 +232,7 @@ object PlaylistSync {
         // repeat that check.
         if (approved || likedOnly) running.lock() else if (!running.tryLock()) return
         try {
+            if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return
             if (!storageWritable(context)) return
             var whole = true
             if (!likedOnly && AppSettings.syncDownloadedPlaylists.value) {
@@ -274,13 +276,17 @@ object PlaylistSync {
      * @return whether the list was read to its end.
      */
     private suspend fun checkLiked(context: Context, approved: Boolean, newestOnly: Boolean): Boolean {
-        val existing = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]
+        if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY) return false
+        val auth = com.music.bitchord.auth.AuthStore(context.applicationContext ?: context)
+        if (!auth.isSignedIn) return false
         val listener = run {
-            val auth = com.music.bitchord.auth.AuthStore(context.applicationContext ?: context)
             val acct = auth.activeSession?.accountId
-            val prof = auth.activeProfileId
+            val prof = auth.resolvedActiveProfileId
             if (acct != null && prof != null) "$acct:$prof" else null
-        }
+        } ?: return false
+        val previousListener = prefs(context).getString(KEY_LIKED_LISTENER, null)
+        val sameListener = previousListener == null || previousListener == listener
+        val existing = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]?.takeIf { sameListener }
         val listing = if (newestOnly && existing != null) {
             val page = YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()
                 ?: return false
@@ -320,6 +326,9 @@ object PlaylistSync {
             // notification for every heart would be noise.
             announce = !newestOnly,
         )
+        if (listing.complete || previousListener != listener) {
+            prefs(context).edit().putString(KEY_LIKED_LISTENER, listener).apply()
+        }
         return listing.complete
     }
 

@@ -123,7 +123,7 @@ object PlaylistMembershipIndex {
                 if (activeListener != listenerKey) return@launch
                 for ((browseId, ids) in loaded) {
                     if (browseId in trackedOnlineBrowseIds) {
-                        onlineByPlaylist[browseId] = onlineByPlaylist[browseId]?.let { it + ids } ?: ids
+                        onlineByPlaylist[browseId] = ids
                     }
                 }
                 publishLocked()
@@ -169,6 +169,18 @@ object PlaylistMembershipIndex {
             val merged = existing + addedIds
             if (merged.size == existing.size) return
             onlineByPlaylist[browseId] = merged
+            publishLocked()
+        }
+    }
+
+    /** Records a confirmed track removal from an uncached online playlist immediately. */
+    fun onOnlineSongRemoved(listener: String?, browseId: String, videoId: String) {
+        if (listener.isNullOrBlank() || browseId == YtMusicRepository.LIKED_MUSIC || videoId.isBlank()) return
+        synchronized(lock) {
+            if (activeListener != listener || browseId !in trackedOnlineBrowseIds) return
+            val existing = onlineByPlaylist[browseId] ?: return
+            if (videoId !in existing) return
+            onlineByPlaylist[browseId] = existing - videoId
             publishLocked()
         }
     }

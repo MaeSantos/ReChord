@@ -1580,21 +1580,25 @@ object InnertubeParser {
      * Null when the header has no save button to read: a continuation, a local
      * page, an auto-playlist, or a release YouTube marks unsaveable.
      */
-    fun parseLibraryState(root: JsonElement): LibraryState? {
-        val buttons = collectRenderers(root, "musicResponsiveHeaderRenderer")
-            .firstOrNull()
-            .a("buttons")
-            .orEmpty()
+    fun parseLibraryState(root: JsonElement, browseId: String? = null): LibraryState? {
+        val header = collectRenderers(root, "musicResponsiveHeaderRenderer").firstOrNull()
+            ?: collectRenderers(root, "musicDetailHeaderRenderer").firstOrNull()
+        val buttons = header.a("buttons").orEmpty() +
+            header.o("menu").o("menuRenderer").a("topLevelButtons").orEmpty()
         val save = buttons.firstNotNullOfOrNull { it.o("toggleButtonRenderer")?.takeIf { b -> b.isSaveToggle } }
             ?: return null
         if (save.s("isDisabled") == "true") return null
         // A play button states the release as a playlist, which is the one
-        // thing on the page that names what saving would act on.
+        // thing on the page that names what saving would act on. Empty
+        // saveable playlists have no play button, so fall back to the page's
+        // own VL browseId when provided.
         val play = buttons.firstNotNullOfOrNull { it.o("musicPlayButtonRenderer").o("playNavigationEndpoint") }
+        val playlistId = play.o("watchPlaylistEndpoint").s("playlistId")
+            ?: play.o("watchEndpoint").s("playlistId")
+            ?: browseId?.takeIf { it.startsWith("VL") }?.removePrefix("VL")?.takeIf { it.isNotBlank() }
+            ?: return null
         return LibraryState(
-            playlistId = play.o("watchPlaylistEndpoint").s("playlistId")
-                ?: play.o("watchEndpoint").s("playlistId")
-                ?: return null,
+            playlistId = playlistId,
             // The toggle carries the answer directly, rather than the
             // which-icon-leads reading a menu toggle needs: a button that is
             // *shown* toggled is one whose release is already saved.
@@ -1651,13 +1655,20 @@ object InnertubeParser {
         // carries its own menu, and a row's "Remove from playlist" would
         // answer for the row rather than for the playlist.
         val header = collectRenderers(root, "musicResponsiveHeaderRenderer").firstOrNull()
+            ?: collectRenderers(root, "musicDetailHeaderRenderer").firstOrNull()
             ?: return null
         if (collectRenderers(header, "menuNavigationItemRenderer")
+                .any { it.o("icon").s("iconType") in OWNER_ICONS } ||
+            collectRenderers(header, "menuServiceItemRenderer")
                 .any { it.o("icon").s("iconType") in OWNER_ICONS }
         ) {
             return true
         }
-        return header.a("buttons").orEmpty().none { it.o("toggleButtonRenderer").isSaveToggle }
+        val headerButtons = header.a("buttons").orEmpty() +
+            header.o("menu").o("menuRenderer").a("topLevelButtons").orEmpty()
+        val hasSaveToggle = headerButtons.any { it.o("toggleButtonRenderer").isSaveToggle } ||
+            collectRenderers(header, "toggleMenuServiceItemRenderer").any { it.isSaveToggle }
+        return !hasSaveToggle
     }
 
     /** Header menu icons only the playlist's owner is offered. */

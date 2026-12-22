@@ -616,12 +616,29 @@ fun DetailScreen(
     val localSongsPreparing = localPage && recentSongs.isNotEmpty() && preparedLocalSongs == null
     val songs = if (localPage) {
         preparedLocalSongs.orEmpty()
+    } else if (recentSongs.isEmpty()) {
+        emptyList()
     } else {
-        var asyncSorted by remember(recentSongs, sortCacheKey) { mutableStateOf<List<Song>?>(cachedSorted) }
+        // Key on (browseId, sortCacheKey) so continuation appends on >400-song playlists
+        // retain the previous sorted list until the background sort finishes without
+        // flashing unsorted rows, while removals and default-order reorders apply immediately.
+        var asyncSorted by remember(page.browseId, sortCacheKey) { mutableStateOf<List<Song>?>(cachedSorted) }
         LaunchedEffect(recentSongs, sortCacheKey, cachedSorted) {
             asyncSorted = cachedSorted ?: withContext(Dispatchers.Default) { computeSorted(recentSongs) }
         }
-        cachedSorted ?: asyncSorted ?: recentSongs
+        val prev = asyncSorted
+        val retained = when {
+            cachedSorted != null -> cachedSorted
+            prev == null -> recentSongs
+            recentSongs.size > prev.size -> prev
+            recentSongs.size < prev.size -> {
+                val presentKeys = recentSongs.mapTo(HashSet(recentSongs.size)) { it.setVideoId ?: it.videoId }
+                prev.filter { (it.setVideoId ?: it.videoId) in presentKeys }
+            }
+            songSort == SongSort.DEFAULT -> recentSongs
+            else -> prev
+        }
+        retained
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -815,10 +832,11 @@ fun DetailScreen(
             }
         }
     }
-    // What a tap plays: the filtered set of tracks currently standing in the
-    // list. When no filter is active, use `songs` directly (zero wrapper allocations).
-    val queue = remember(songs, matches, effectiveQuery) {
-        if (effectiveQuery.isBlank()) songs else matches.map { it.value }
+    // What a tap plays: derived strictly from `matches` whenever `matches` drives
+    // the visible list so async `produceState` recomputation on >400-track playlists
+    // can never pair a tapped row from `matches` with a different index in `songs`.
+    val queue = remember(songs, matches, needsIndexedMatches) {
+        if (!needsIndexedMatches) songs else matches.map { it.value }
     }
     // A tap on a search result plays that song and carries on through the whole
     // library in its running order, not only through the matches; the songs
@@ -1301,6 +1319,7 @@ fun DetailScreen(
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                     val listContent: @Composable () -> Unit = {
+                        val trackedOnlineIds by com.music.bitchord.data.PlaylistMembershipIndex.trackedOnlineIds.collectAsStateWithLifecycle()
                         com.music.bitchord.ui.components.ProvideShimmerClock(
                             active = page.songs is UiState.Loading && page.browseId != "local:all",
                         ) {
@@ -1428,6 +1447,7 @@ fun DetailScreen(
                 queue = queue,
                 matches = matches,
                 originalTrackNumbers = originalTrackNumbers,
+                trackedOnlineIds = trackedOnlineIds,
                 folder = folder,
                 folderState = folderState,
                 folderGroups = folderGroups,

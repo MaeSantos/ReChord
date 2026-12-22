@@ -3,7 +3,6 @@ package com.music.bitchord.ui.app
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -30,6 +29,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.OfflinePlaylist
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.PlaylistMembershipIndex
+import com.music.bitchord.data.PlaylistSnapshotCache
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -463,8 +463,12 @@ private fun buildRemoveFromPlaylistAction(
     {
         shell.chromeModals.songActions = null
         val targetBrowseId = it.browseId
-        viewModel.removeFromPlaylist(targetBrowseId, song) {
-            controller?.syncPlaylistQueueRemoval(targetBrowseId, song.videoId, song.setVideoId)
+        viewModel.removeFromPlaylist(targetBrowseId, song) { resolvedSetVideoId ->
+            controller?.syncPlaylistQueueRemoval(
+                targetBrowseId,
+                song.videoId,
+                resolvedSetVideoId ?: song.setVideoId,
+            )
         }
     }
 } ?: detail?.browseId
@@ -600,7 +604,14 @@ internal fun AppPlaylistPickersHost(
                     }
                 } ?: finish()
             },
-            onCreate = { title, privacy -> viewModel.createPlaylist(title, privacy, target) },
+            onCreate = { title, privacy, finish ->
+                viewModel.createPlaylist(title, privacy, target) { ok ->
+                    if (ok && target != null) {
+                        shell.showQueueNotice(context.getString(R.string.song_added_to_playlist))
+                    }
+                    finish()
+                }
+            },
         )
     }
 
@@ -628,13 +639,17 @@ internal fun AppPlaylistPickersHost(
                     finish()
                 }
             },
-            onCreate = { title, privacy ->
-                viewModel.createPlaylistWithVideoIds(
-                    title = title,
-                    privacy = privacy,
-                    videoIds = target.songs.map { it.videoId },
-                    songs = target.songs,
-                )
+            onCreate = { title, privacy, finish ->
+                viewModel.createPlaylist(title, privacy, target.songs) { added, alreadyThere, failed ->
+                    shell.showQueueNotice(
+                        when {
+                            added > 0 -> context.getString(R.string.song_added_to_playlist)
+                            alreadyThere > 0 && failed == 0 -> context.getString(R.string.song_already_in_playlist)
+                            else -> context.getString(R.string.failed)
+                        },
+                    )
+                    finish()
+                }
             },
         )
     }
@@ -700,15 +715,15 @@ internal fun AppPlaylistPickersHost(
                 }
                 finish()
             },
-            onCreate = { title, _ ->
+            onCreate = { title, _, finish ->
                 OfflinePlaylists.create(title, targets)
                 if (targets.isNotEmpty()) shell.showQueueNotice(context.getString(R.string.song_added_to_playlist))
+                finish()
             },
         )
     }
 
     if (shell.showSpotifyImportDialog) {
-        BackHandler { shell.showSpotifyImportDialog = false }
         SpotifyImportAlert(
             hazeState = shell.hazeState,
             signedIn = signedIn,
@@ -845,6 +860,8 @@ private fun AppBrowseMenuBody(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playlists by viewModel.editablePickerPlaylists.collectAsStateWithLifecycle()
+    val allAccountPlaylists by viewModel.playlists.collectAsStateWithLifecycle()
+    val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
 
@@ -858,17 +875,51 @@ private fun AppBrowseMenuBody(
             actions.withBrowseSongs(target, action)
         }
     }
-    val playlist = target.browseId
+    val normalizedBrowseId = target.browseId?.let { id ->
+        if (id.startsWith("VL") || id.startsWith("PL")) PlaylistSnapshotCache.normalizeOnlineBrowseId(id) else id
+    }
+    val playlist = normalizedBrowseId
         ?.takeIf { signedIn && ownedPlaylists[it] == true }
-        ?.let { id -> playlists.firstOrNull { it.browseId == id } }
-    val remote = target.browseId?.startsWith("local:") == false
+        ?.let { id ->
+            playlists.firstOrNull { PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == id }
+                ?: viewModel.editablePlaylist(id)
+                ?: UserPlaylist(
+                    playlistId = id.removePrefix("VL"),
+                    title = target.title,
+                    subtitle = target.subtitle,
+                    thumbnailUrl = target.thumbnailUrl,
+                )
+        }
+    val remote = normalizedBrowseId?.startsWith("local:") == false &&
+        normalizedBrowseId?.startsWith(Downloads.PLAYLIST_PREFIX) == false
     val downloadable = remote || target.browseId?.startsWith("local:playlist:sp_local_") == true
+    val hasPlayableSongs = target.fromCard || target.songs.isNotEmpty()
     val pinnableId = target.browseId?.takeIf {
         target.type == BrowseType.PLAYLIST &&
             !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
     }
     val offlineEditable = OfflinePlaylists.get(target.browseId)?.takeUnless { it.isLiked }
     val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+    val isInUserLibrary = normalizedBrowseId != null && (
+        allAccountPlaylists.any {
+            PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalizedBrowseId
+        } || (libraryState as? UiState.Success)?.data?.shelves
+            ?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+            ?.items?.any { item ->
+                item.browseId?.let(PlaylistSnapshotCache::normalizeOnlineBrowseId) == normalizedBrowseId
+            } == true
+        )
+    val isOpenSavedDetail = normalizedBrowseId != null &&
+        detail?.browseId?.let(PlaylistSnapshotCache::normalizeOnlineBrowseId) == normalizedBrowseId &&
+        detail.library?.saved == true
+    val canRemoveFromLibrary = signedIn && remote && target.type == BrowseType.PLAYLIST &&
+        normalizedBrowseId != null &&
+        normalizedBrowseId != YtMusicRepository.LIKED_MUSIC &&
+        playlist == null &&
+        (
+            (ownedPlaylists[normalizedBrowseId] == false && (isInUserLibrary || isOpenSavedDetail)) ||
+                (ownedPlaylists[normalizedBrowseId] != true && isOpenSavedDetail)
+        )
 
     BrowseActionsMenu(
         target = target.copy(
@@ -883,8 +934,8 @@ private fun AppBrowseMenuBody(
             shell.browseMenuOrigin = null
         },
         startRenaming = shell.browseRenameInSheet,
-        onPlayNext = act(actions::playSongsNext),
-        onAddToQueue = act(actions::addSongsToQueue),
+        onPlayNext = act(actions::playSongsNext).takeIf { hasPlayableSongs },
+        onAddToQueue = act(actions::addSongsToQueue).takeIf { hasPlayableSongs },
         onPlay = act { songs ->
             QueueShuffle.disableForNextQueue()
             actions.play(songs, 0)
@@ -932,7 +983,7 @@ private fun AppBrowseMenuBody(
                     )
                 },
             )
-        }.takeIf { downloadable },
+        }.takeIf { downloadable && hasPlayableSongs },
         onShare = target.browseId
             ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
             ?.let { id ->
@@ -1029,6 +1080,14 @@ private fun AppBrowseMenuBody(
                 shell.showQueueNotice(context.getString(R.string.local_folder_excluded, target.title))
             }
         },
+        onRemoveFromLibrary = if (canRemoveFromLibrary && normalizedBrowseId != null) {
+            {
+                shell.browseActions = null
+                viewModel.removeSavedPlaylist(normalizedBrowseId) {
+                    controller?.syncPlaylistQueueDeletion(normalizedBrowseId)
+                }
+            }
+        } else null,
         onDelete = playlist?.let { p ->
             {
                 shell.browseActions = null
@@ -1037,14 +1096,16 @@ private fun AppBrowseMenuBody(
         } ?: offlineEditable?.let { p ->
             {
                 shell.browseActions = null
-                if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                AppSettings.unpinPlaylist(p.browseId)
+                viewModel.closeDetailsFor(p.browseId)
                 OfflinePlaylists.delete(p.browseId)
                 controller?.syncPlaylistQueueDeletion(p.browseId)
             }
         } ?: importEditable?.let { p ->
             {
                 shell.browseActions = null
-                if (detail?.browseId == p.browseId) viewModel.closeDetail()
+                AppSettings.unpinPlaylist(p.browseId)
+                viewModel.closeDetailsFor(p.browseId)
                 LocalPlaylistStore.deletePlaylist(p.browseId)
                 controller?.syncPlaylistQueueDeletion(p.browseId)
             }

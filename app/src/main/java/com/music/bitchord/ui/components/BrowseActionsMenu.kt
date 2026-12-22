@@ -109,8 +109,8 @@ data class BrowseTarget(
 @Composable
 fun BrowseActionsMenu(
     target: BrowseTarget,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
@@ -150,6 +150,8 @@ fun BrowseActionsMenu(
     onResetCover: (() -> Unit)? = null,
     /** Adds a local music folder to excluded folders so its tracks stay out of Local Music. */
     onExcludeFolder: (() -> Unit)? = null,
+    /** Removes a non-owned saved playlist from the user's YouTube Music library. */
+    onRemoveFromLibrary: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     /**
      * Removes the files this release was downloaded as, when it was downloaded
@@ -210,16 +212,20 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            ActionRow(
-                SfIcons.PlayNext,
-                stringResource(R.string.play_next),
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                SfIcons.PlayLast,
-                stringResource(R.string.add_to_queue),
-                onClick = onAddToQueue,
-            )
+            onPlayNext?.let {
+                ActionRow(
+                    SfIcons.PlayNext,
+                    stringResource(R.string.play_next),
+                    onClick = it,
+                )
+            }
+            onAddToQueue?.let {
+                ActionRow(
+                    SfIcons.PlayLast,
+                    stringResource(R.string.add_to_queue),
+                    onClick = it,
+                )
+            }
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that
@@ -328,6 +334,13 @@ fun BrowseActionsMenu(
             }
             onExcludeFolder?.let {
                 ActionRow(SfIcons.Close, stringResource(R.string.local_exclude_folder), onClick = it)
+            }
+            onRemoveFromLibrary?.let {
+                ActionRow(
+                    icon = SfIcons.Trash,
+                    label = stringResource(R.string.remove_from_library),
+                    onClick = it,
+                )
             }
             if (onDelete != null) {
                 if (confirmingDelete) {

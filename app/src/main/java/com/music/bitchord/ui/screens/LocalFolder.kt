@@ -727,19 +727,6 @@ internal fun LazyListScope.localFolderItems(
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
 ) {
-    // First-time opt-in view: shown when Local Music has not been configured yet
-    // and no scan is running. Never auto-scans on first visit.
-    if (folder.isNotConfigured && !scanProgress.isActive && songs.isEmpty() && query.isBlank()) {
-        item(key = "local-setup-optin") {
-            LocalMusicSetupView(
-                palette = palette,
-                onSearchAll = folder.onSearchAllFolders,
-                onSearchSpecific = folder.onSearchSpecificFolders,
-            )
-        }
-        return
-    }
-
     val tabs = folder.tabs
     val tabNoteRes = when (state.tab) {
         LocalFolderTab.RECENTLY_ADDED -> R.string.local_recently_added_note
@@ -805,6 +792,24 @@ internal fun LazyListScope.localFolderItems(
                 modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 10.dp),
             )
         }
+    }
+
+    // First-time opt-in view: shown when Local Music has not been configured yet
+    // and no scan is running, while keeping the Playlists tab accessible.
+    if (folder.isNotConfigured &&
+        state.tab != LocalFolderTab.PLAYLISTS &&
+        !scanProgress.isActive &&
+        songs.isEmpty() &&
+        query.isBlank()
+    ) {
+        item(key = "local-setup-optin") {
+            LocalMusicSetupView(
+                palette = palette,
+                onSearchAll = folder.onSearchAllFolders,
+                onSearchSpecific = folder.onSearchSpecificFolders,
+            )
+        }
+        return
     }
 
     val showScanBanner = scanProgress.phase != LocalLibraryIndex.ScanPhase.IDLE ||

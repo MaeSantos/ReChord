@@ -143,4 +143,15 @@ class PlaylistMetadataTest {
         assertFalse(result.complete)
         assertEquals(cached, result.merged)
     }
+
+    @Test fun mergeFirstPageDeduplicatesTailEntryWhenServerCanonicalizesVideoIdWithSameSetVideoId() {
+        val cached = (1..8).map { song("s$it").copy(setVideoId = "set-$it") } +
+            listOf(song("mv_orig").copy(setVideoId = "set-canon"))
+        val fetched = listOf(song("atv_canon").copy(setVideoId = "set-canon")) +
+            cached.subList(0, 6)
+        val result = PlaylistMetadata.mergeFirstPage(cached, fetched, hasContinuation = true)
+        assertTrue(result.anchored)
+        assertEquals(1, result.merged.count { it.setVideoId == "set-canon" })
+        assertEquals("atv_canon", result.merged.first { it.setVideoId == "set-canon" }.videoId)
+    }
 }

@@ -6,8 +6,10 @@ import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.PlaylistMutationCoordinator
 import com.music.bitchord.data.PlaylistSnapshotCache
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LibraryPage
+import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
@@ -15,6 +17,7 @@ import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.playlist.dedupeSongsByVideoId
 import com.music.bitchord.data.playlist.playlistEntryKey
 import com.music.bitchord.data.model.hasYouTubeIdentity
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,9 +45,11 @@ internal class PlaylistManagementViewModelDelegate(
     private val editPlaylistShelf: ((List<ShelfItem>) -> List<ShelfItem>) -> Unit,
     private val showPlaylistEditFailure: () -> Unit,
     private val onDetailStackShrunk: (Int) -> Unit,
+    private val applyLocalPlaylistAdds: suspend (String, List<Pair<Song, String?>>, Boolean) -> Unit,
 ) {
     /** Guards against a second lookup while the first is still out. */
     private val ownershipInFlight = mutableSetOf<String>()
+    private val libraryTogglesInFlight = HashSet<String>()
 
     fun clearOwnershipInFlight() {
         ownershipInFlight.clear()
@@ -59,14 +64,17 @@ internal class PlaylistManagementViewModelDelegate(
     fun renamePlaylist(playlist: UserPlaylist, title: String) {
         if (!requireSignIn()) return
         val name = title.trim()
-        if (name.isBlank() || name == playlist.title) return
+        if (name.isBlank() || name == playlist.title.trim()) return
+        val normalizedId = playlist.playlistId.removePrefix("VL")
+        val normalized = if (normalizedId == playlist.playlistId) playlist else playlist.copy(playlistId = normalizedId)
         scope.launch {
-            YtMusicRepository.renamePlaylist(playlist.playlistId, name).fold(
+            YtMusicRepository.renamePlaylist(normalized.playlistId, name).fold(
                 onSuccess = {
-                    setPlaylistTitle(playlist, name)
+                    setPlaylistTitle(normalized, name)
                     playlistCacheListener()?.let { listener ->
+                        PlaylistSnapshotCache.recordPlaylistRenamed(listener, normalized.browseId, name)
                         PlaylistSnapshotCache.updateMetadata(
-                            app, listener, playlist.browseId, title = name,
+                            app, listener, normalized.browseId, title = name,
                         )
                     }
                     markLibraryStale()
@@ -154,47 +162,66 @@ internal class PlaylistManagementViewModelDelegate(
         onResult: (Boolean) -> Unit = {},
     ) {
         if (!requireSignIn()) return onResult(false)
-        if (playlist.browseId == YtMusicRepository.LIKED_MUSIC) {
+        val normalizedBrowseId = PlaylistSnapshotCache.normalizeOnlineBrowseId(playlist.browseId)
+        val normalizedPlaylistId = playlist.playlistId.removePrefix("VL")
+        if (normalizedBrowseId == YtMusicRepository.LIKED_MUSIC) {
             val listener = playlistCacheListener() ?: return onResult(false)
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    LikedOrderStore.save(app, listener, reordered.map { it.videoId })
+                val reorderedIds = reordered.map { it.videoId }
+                val reorderedSet = reorderedIds.toHashSet()
+                val fullOrderIds = withContext(Dispatchers.IO) {
+                    val cachedTailIds = PlaylistSnapshotCache.read(app, listener, YtMusicRepository.LIKED_MUSIC)
+                        ?.songs
+                        ?.map { it.videoId }
+                        ?.filterNot { it in reorderedSet }
+                        .orEmpty()
+                    val combined = reorderedIds + cachedTailIds
+                    LikedOrderStore.save(app, listener, combined)
+                    combined
                 }
-                applyLikedSongsToUi(reordered)
+                val fullSongs = withContext(Dispatchers.IO) {
+                    val cached = PlaylistSnapshotCache.read(app, listener, YtMusicRepository.LIKED_MUSIC)?.songs
+                    if (cached != null) {
+                        val byId = cached.associateBy { it.videoId }
+                        fullOrderIds.mapNotNull { byId[it] }.ifEmpty { reordered }
+                    } else {
+                        reordered
+                    }
+                }
+                applyLikedSongsToUi(fullSongs)
                 onResult(true)
             }
             return
         }
         scope.launch {
             YtMusicRepository.reorderPlaylist(
-                playlist.playlistId,
+                normalizedPlaylistId,
                 current = original.mapNotNull { it.setVideoId },
                 target = reordered.mapNotNull { it.setVideoId },
             ).fold(
                 onSuccess = {
                     markLibraryStale()
+                    val reorderedKeys = reordered.map(::playlistEntryKey).toSet()
                     playlistCacheListener()?.let { listener ->
-                        val topFourChanged = original.take(4).map(::playlistEntryKey) !=
-                            reordered.take(4).map(::playlistEntryKey)
-                        val mutation = PlaylistSnapshotCache.mutate(app, listener, playlist.browseId) { rows ->
+                        PlaylistSnapshotCache.mutate(app, listener, normalizedBrowseId) { rows ->
                             if (rows.size == reordered.size &&
-                                rows.map(::playlistEntryKey).toSet() == reordered.map(::playlistEntryKey).toSet()
+                                rows.map(::playlistEntryKey).toSet() == reorderedKeys
                             ) reordered else rows
-                        }
-                        if (topFourChanged) {
-                            scope.launch {
-                                mutation.join()
-                                PlaylistSnapshotCache.requestSync(
-                                    app, listener, playlist.browseId, force = false, bypassProbeCooldown = true,
-                                )
-                            }
                         }
                     }
                     detailStack.value = detailStack.value.map { page ->
-                        if (page.browseId != playlist.browseId || page.songs !is UiState.Success) {
+                        val songsState = page.songs
+                        if (page.browseId != normalizedBrowseId || songsState !is UiState.Success) {
                             page
                         } else {
-                            page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
+                            val openSongs = songsState.data
+                            if (openSongs.size == reordered.size &&
+                                openSongs.map(::playlistEntryKey).toSet() == reorderedKeys
+                            ) {
+                                page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
+                            } else {
+                                page
+                            }
                         }
                     }
                     onResult(true)
@@ -203,7 +230,7 @@ internal class PlaylistManagementViewModelDelegate(
                     // If the playlist was concurrently edited elsewhere, force a fresh sync
                     // so the cached order catches up with YouTube Music.
                     playlistCacheListener()?.let { listener ->
-                        PlaylistSnapshotCache.requestSync(app, listener, playlist.browseId, force = true)
+                        PlaylistSnapshotCache.requestSync(app, listener, normalizedBrowseId, force = true)
                     }
                     onResult(false)
                 },
@@ -212,7 +239,10 @@ internal class PlaylistManagementViewModelDelegate(
     }
 
     /** Clears the local custom order for Liked Music and restores YouTube Music's default order immediately. */
-    fun resetLikedOrder(onResult: (Boolean) -> Unit = {}) {
+    fun resetLikedOrder(
+        onOrderRestored: (List<Song>) -> Unit = {},
+        onResult: (Boolean) -> Unit = {},
+    ) {
         val listener = playlistCacheListener() ?: return onResult(false)
         scope.launch {
             val natural = withContext(Dispatchers.IO) {
@@ -221,6 +251,7 @@ internal class PlaylistManagementViewModelDelegate(
             }
             if (natural != null) {
                 applyLikedSongsToUi(natural)
+                onOrderRestored(natural)
             } else {
                 PlaylistSnapshotCache.requestSync(app, listener, YtMusicRepository.LIKED_MUSIC, force = true)
             }
@@ -247,23 +278,29 @@ internal class PlaylistManagementViewModelDelegate(
 
     fun deletePlaylist(playlist: UserPlaylist, onDeleted: () -> Unit = {}) {
         if (!requireSignIn()) return
-        if (!PlaylistMutationCoordinator.tryBeginDelete(playlist.browseId)) return
+        val normalizedId = playlist.playlistId.removePrefix("VL")
+        val normalizedBrowseId = "VL$normalizedId"
+        if (!PlaylistMutationCoordinator.tryBeginDelete(normalizedBrowseId)) return
         scope.launch {
             try {
-                YtMusicRepository.deletePlaylist(playlist.playlistId).fold(
+                YtMusicRepository.deletePlaylist(normalizedId).fold(
                     onSuccess = {
                         playlistCacheListener()?.let { listener ->
-                            PlaylistSnapshotCache.remove(app, listener, playlist.browseId)
+                            PlaylistSnapshotCache.remove(app, listener, normalizedBrowseId)
                         }
-                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(playlist.browseId)
-                        playlistOwnedState.update { it - playlist.browseId }
+                        AppSettings.unpinPlaylist(normalizedBrowseId)
+                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(normalizedBrowseId)
+                        playlistOwnedState.update { it - normalizedBrowseId - normalizedId }
                         playlistsState.value = playlistsState.value
-                            .filterNot { it.playlistId == playlist.playlistId }
+                            .filterNot { it.playlistId.removePrefix("VL") == normalizedId }
                         editPlaylistShelf { items ->
-                            items.filterNot { it.browseId == playlist.browseId }
+                            items.filterNot { item ->
+                                val bid = item.browseId
+                                bid == normalizedBrowseId || bid == normalizedId
+                            }
                         }
                         detailStack.value = detailStack.value
-                            .filterNot { it.browseId == playlist.browseId }
+                            .filterNot { it.browseId == normalizedBrowseId || it.browseId == normalizedId }
                         onDetailStackShrunk(detailStack.value.size)
                         markLibraryStale()
                         onDeleted()
@@ -271,37 +308,132 @@ internal class PlaylistManagementViewModelDelegate(
                     onFailure = { showPlaylistEditFailure() },
                 )
             } finally {
-                PlaylistMutationCoordinator.endDelete(playlist.browseId)
+                PlaylistMutationCoordinator.endDelete(normalizedBrowseId)
+            }
+        }
+    }
+
+    /** Removes a non-owned saved playlist from the user's YouTube Music library. */
+    fun removeSavedPlaylist(browseId: String, onRemoved: () -> Unit = {}) {
+        if (!requireSignIn()) return
+        val normalizedBrowseId = PlaylistSnapshotCache.normalizeOnlineBrowseId(browseId)
+        val playlistId = normalizedBrowseId.removePrefix("VL")
+        if (playlistId.isBlank()) return
+        if (!PlaylistMutationCoordinator.tryBeginDelete(normalizedBrowseId)) return
+        scope.launch {
+            try {
+                YtMusicRepository.setSaved(playlistId, false).fold(
+                    onSuccess = {
+                        val unsavedState = LibraryState(playlistId, saved = false)
+                        playlistCacheListener()?.let { listener ->
+                            PlaylistSnapshotCache.recordPlaylistRemovedFromLibrary(listener, normalizedBrowseId)
+                            PlaylistSnapshotCache.updateLibraryState(app, listener, normalizedBrowseId, unsavedState)
+                        }
+                        AppSettings.unpinPlaylist(normalizedBrowseId)
+                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(normalizedBrowseId)
+                        playlistsState.value = playlistsState.value
+                            .filterNot { it.playlistId.removePrefix("VL") == playlistId }
+                        editPlaylistShelf { items ->
+                            items.filterNot { item ->
+                                val bid = item.browseId
+                                bid == normalizedBrowseId || bid == playlistId
+                            }
+                        }
+                        detailStack.value = detailStack.value.map { page ->
+                            if (page.browseId != normalizedBrowseId && page.browseId != playlistId) {
+                                page
+                            } else {
+                                page.copy(library = unsavedState)
+                            }
+                        }
+                        markLibraryStale()
+                        onRemoved()
+                    },
+                    onFailure = { showPlaylistEditFailure() },
+                )
+            } finally {
+                PlaylistMutationCoordinator.endDelete(normalizedBrowseId)
             }
         }
     }
 
     /**
      * Whether [browseId] is a playlist this account can be asked to edit.
+     * Synthesizes a [UserPlaylist] from open detail / library shelf metadata when
+     * ownership is confirmed even before `_playlists` has finished loading.
      */
     fun editablePlaylist(browseId: String?): UserPlaylist? {
-        if (browseId == null || playlistOwnedState.value[browseId] != true) return null
-        return playlistsState.value.firstOrNull { it.browseId == browseId }
+        if (browseId.isNullOrBlank()) return null
+        val normalized = PlaylistSnapshotCache.normalizeOnlineBrowseId(browseId)
+        if (playlistOwnedState.value[normalized] != true) return null
+        playlistsState.value.firstOrNull {
+            PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalized
+        }?.let { return it }
+        val openPage = detailStack.value.firstOrNull {
+            PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalized
+        }
+        if (openPage != null) {
+            return UserPlaylist(
+                playlistId = normalized.removePrefix("VL"),
+                title = openPage.title,
+                subtitle = openPage.subtitle,
+                thumbnailUrl = openPage.thumbnailUrl,
+            )
+        }
+        val shelfItem = (libraryState.value as? UiState.Success)?.data?.shelves
+            ?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+            ?.items?.firstOrNull { item ->
+                item.browseId?.let(PlaylistSnapshotCache::normalizeOnlineBrowseId) == normalized
+            }
+        return shelfItem?.let {
+            UserPlaylist(
+                playlistId = normalized.removePrefix("VL"),
+                title = it.title,
+                subtitle = it.subtitle,
+                thumbnailUrl = it.thumbnailUrl,
+            )
+        }
     }
 
     /**
      * Finds out who made the playlist at [browseId], if it isn't already known.
+     * Hydrates from [PlaylistSnapshotCache] first when [!force], and does not
+     * abort when `_playlists` has not loaded yet.
      */
     fun resolvePlaylistOwnership(browseId: String?, force: Boolean = false) {
-        if (!signedIn.value || browseId == null) return
-        if ((!force && browseId in playlistOwnedState.value) || browseId in ownershipInFlight) return
-        if (playlistsState.value.none { it.browseId == browseId }) return
-        ownershipInFlight += browseId
+        if (!signedIn.value || browseId.isNullOrBlank()) return
+        val normalized = PlaylistSnapshotCache.normalizeOnlineBrowseId(browseId)
+        if (!normalized.startsWith("VL") ||
+            normalized == YtMusicRepository.LIKED_MUSIC ||
+            normalized.startsWith("VLOLAK") ||
+            normalized.startsWith("VLRD")
+        ) return
+        if ((!force && normalized in playlistOwnedState.value) || normalized in ownershipInFlight) return
+        ownershipInFlight += normalized
         scope.launch {
-            YtMusicRepository.playlistOwned(browseId).onSuccess { owned ->
-                if (owned != null) setPlaylistOwned(browseId, owned)
+            try {
+                if (!force) {
+                    val listener = playlistCacheListener()
+                    val cachedOwned = listener?.let {
+                        PlaylistSnapshotCache.read(app, it, normalized, applyPending = false)?.owned
+                    }
+                    if (cachedOwned != null) {
+                        setPlaylistOwned(normalized, cachedOwned)
+                        return@launch
+                    }
+                }
+                YtMusicRepository.playlistOwned(normalized).onSuccess { owned ->
+                    if (owned != null) setPlaylistOwned(normalized, owned)
+                }
+            } finally {
+                ownershipInFlight -= normalized
             }
-            ownershipInFlight -= browseId
         }
     }
 
     fun setPlaylistOwned(browseId: String, owned: Boolean) {
-        playlistOwnedState.value = playlistOwnedState.value + (browseId to owned)
+        val normalized = PlaylistSnapshotCache.normalizeOnlineBrowseId(browseId)
+        playlistOwnedState.value = playlistOwnedState.value + (normalized to owned)
     }
 
     /**
@@ -345,18 +477,25 @@ internal class PlaylistManagementViewModelDelegate(
         }.maxOrNull() ?: 0L
         val next = songs.toMutableList()
         for (entry in entries) {
+            val cleanSetId = entry.setVideoId?.takeIf(String::isNotBlank)
             if (allowDuplicates) {
-                val sameSetEntry = !entry.setVideoId.isNullOrBlank() &&
-                    next.any { it.setVideoId == entry.setVideoId }
+                val sameSetEntry = cleanSetId != null &&
+                    next.any { it.setVideoId == cleanSetId }
                 if (!sameSetEntry) {
                     newestRank += 1L
                     next.add(entry.copy(playlistAddedOrdinal = newestRank, thumbnailUrl = entry.thumbnailUrl ?: fallbackThumbnail))
                 }
             } else {
-                val existingIdx = next.indexOfFirst { it.videoId == entry.videoId }
+                val existingIdx = if (cleanSetId != null) {
+                    next.indexOfFirst { it.setVideoId == cleanSetId }
+                        .takeIf { it >= 0 }
+                        ?: next.indexOfFirst { it.videoId == entry.videoId }
+                } else {
+                    next.indexOfFirst { it.videoId == entry.videoId }
+                }
                 if (existingIdx >= 0) {
-                    if (next[existingIdx].setVideoId.isNullOrBlank() && !entry.setVideoId.isNullOrBlank()) {
-                        next[existingIdx] = next[existingIdx].copy(setVideoId = entry.setVideoId)
+                    if (next[existingIdx].setVideoId.isNullOrBlank() && cleanSetId != null) {
+                        next[existingIdx] = next[existingIdx].copy(setVideoId = cleanSetId)
                     }
                 } else {
                     newestRank += 1L
@@ -374,17 +513,200 @@ internal class PlaylistManagementViewModelDelegate(
     ): List<Song> {
         val next = rows.toMutableList()
         for (entry in entries) {
+            val cleanSetId = entry.setVideoId?.takeIf(String::isNotBlank)
             val already = if (allowDuplicates) {
-                !entry.setVideoId.isNullOrBlank() && next.any { it.setVideoId == entry.setVideoId }
+                cleanSetId != null && next.any { it.setVideoId == cleanSetId }
             } else {
                 next.any {
-                    playlistEntryKey(it) == playlistEntryKey(entry) ||
+                    (cleanSetId != null && it.setVideoId == cleanSetId) ||
+                        playlistEntryKey(it) == playlistEntryKey(entry) ||
                         (it.setVideoId.isNullOrBlank() && it.videoId == entry.videoId)
                 }
             }
             if (!already) next.add(entry)
         }
         return next
+    }
+
+    fun toggleLibrary(browseId: String) {
+        if (!requireSignIn()) return
+        val normalizedBrowseId = if (PlaylistSnapshotCache.isPlaylist(browseId) || browseId.startsWith("PL")) {
+            PlaylistSnapshotCache.normalizeOnlineBrowseId(browseId)
+        } else {
+            browseId
+        }
+        if (!libraryTogglesInFlight.add(normalizedBrowseId)) return
+        val openPage = detailStack.value.firstOrNull {
+            it.browseId == browseId || it.browseId == normalizedBrowseId
+        }
+        val current = openPage?.library ?: run {
+            libraryTogglesInFlight.remove(normalizedBrowseId)
+            return
+        }
+        val target = !current.saved
+        val nextState = LibraryState(current.playlistId, target)
+        val isPlaylist = openPage.type == BrowseType.PLAYLIST && PlaylistSnapshotCache.isPlaylist(normalizedBrowseId)
+        val cacheListener = playlistCacheListener()?.takeIf { isPlaylist }
+        cacheListener?.let { PlaylistSnapshotCache.setPendingLibraryState(it, normalizedBrowseId, nextState) }
+        setSavedOnPage(openPage.browseId, target)
+        scope.launch {
+            try {
+                if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
+                    markLibraryStale()
+                    PlaylistSnapshotCache.notifyExternalPlaylistChange()
+                    cacheListener?.let { listener ->
+                        if (target) {
+                            PlaylistSnapshotCache.recordPlaylistCreated(
+                                listener,
+                                UserPlaylist(
+                                    playlistId = current.playlistId.removePrefix("VL"),
+                                    title = openPage.title,
+                                    subtitle = openPage.subtitle,
+                                    thumbnailUrl = openPage.thumbnailUrl,
+                                ),
+                            )
+                        } else {
+                            PlaylistSnapshotCache.recordPlaylistRemovedFromLibrary(listener, normalizedBrowseId)
+                        }
+                        PlaylistSnapshotCache.updateLibraryState(
+                            app,
+                            listener,
+                            normalizedBrowseId,
+                            nextState,
+                        )
+                    }
+                    if (isPlaylist && !target) {
+                        AppSettings.unpinPlaylist(normalizedBrowseId)
+                        PlaylistMembershipIndex.onOnlinePlaylistDeleted(normalizedBrowseId)
+                        playlistsState.value = playlistsState.value.filterNot {
+                            PlaylistSnapshotCache.normalizeOnlineBrowseId(it.browseId) == normalizedBrowseId
+                        }
+                        editPlaylistShelf { items ->
+                            items.filterNot { item ->
+                                item.browseId?.let(PlaylistSnapshotCache::normalizeOnlineBrowseId) == normalizedBrowseId
+                            }
+                        }
+                    }
+                } else {
+                    cacheListener?.let { PlaylistSnapshotCache.clearPendingLibraryState(it, normalizedBrowseId, nextState) }
+                    setSavedOnPage(openPage.browseId, current.saved)
+                    showPlaylistEditFailure()
+                }
+            } finally {
+                libraryTogglesInFlight.remove(normalizedBrowseId)
+            }
+        }
+    }
+
+    private fun setSavedOnPage(browseId: String, saved: Boolean) {
+        detailStack.value = detailStack.value.map { page ->
+            val library = page.library
+            if (page.browseId != browseId || library == null) {
+                page
+            } else {
+                page.copy(library = library.copy(saved = saved))
+            }
+        }
+    }
+
+    fun addSongsToPlaylists(
+        playlists: List<UserPlaylist>,
+        songs: List<Song>,
+        allowDuplicates: Boolean = false,
+        onResult: (added: Int, alreadyThere: Int, failed: Int) -> Unit = { _, _, _ -> },
+    ) {
+        if (songs.isEmpty()) return onResult(0, 0, 0)
+        if (!requireSignIn() || playlists.isEmpty()) return onResult(0, 0, songs.size)
+        val validSongs = songs.filter { it.hasYouTubeIdentity() }
+        val invalidCount = songs.size - validSongs.size
+        if (validSongs.isEmpty()) return onResult(0, 0, songs.size)
+        scope.launch {
+            val targetSongs = if (allowDuplicates) validSongs else validSongs.distinctBy { it.videoId }
+            val inputDuplicateCount = if (allowDuplicates) 0 else (validSongs.size - targetSongs.size)
+            val addedIndices = HashSet<Int>()
+            val alreadyIndices = HashSet<Int>()
+            val failedIndices = HashSet<Int>()
+            playlists.forEach { playlist ->
+                PlaylistMutationCoordinator.withPlaylistLock(playlist.browseId) {
+                    val indexedToAdd = if (allowDuplicates) {
+                        targetSongs.withIndex().toList()
+                    } else {
+                        val knownIds = knownPlaylistSongs(playlist.browseId)
+                            .mapTo(HashSet()) { it.videoId }
+                        val missing = ArrayList<IndexedValue<Song>>(targetSongs.size)
+                        targetSongs.forEachIndexed { idx, s ->
+                            if (s.videoId in knownIds) alreadyIndices.add(idx)
+                            else missing.add(IndexedValue(idx, s))
+                        }
+                        missing
+                    }
+                    var refused = false
+                    for (chunk in indexedToAdd.chunked(50)) {
+                        if (refused) {
+                            chunk.forEach { failedIndices.add(it.index) }
+                            continue
+                        }
+                        val res = PlaylistMutationCoordinator.addTrackChunk(
+                            playlistId = playlist.playlistId,
+                            browseId = playlist.browseId,
+                            chunk = chunk.map { it.value },
+                            allowDuplicates = allowDuplicates,
+                        )
+                        if (res.refusedAsUnowned) {
+                            resolvePlaylistOwnership(playlist.browseId, force = true)
+                            refused = true
+                        }
+                        if (res.accepted.isNotEmpty()) {
+                            markLibraryStale()
+                            applyLocalPlaylistAdds(
+                                playlist.browseId,
+                                res.accepted,
+                                allowDuplicates,
+                            )
+                            val acceptedCounts = res.accepted.groupingBy { it.first.videoId }.eachCount().toMutableMap()
+                            for (indexed in chunk) {
+                                val remaining = acceptedCounts[indexed.value.videoId] ?: 0
+                                if (remaining > 0) {
+                                    addedIndices.add(indexed.index)
+                                    acceptedCounts[indexed.value.videoId] = remaining - 1
+                                } else {
+                                    failedIndices.add(indexed.index)
+                                }
+                            }
+                        } else if (res.failedCount > 0 || res.refusedAsUnowned) {
+                            chunk.forEach { failedIndices.add(it.index) }
+                        } else {
+                            chunk.forEach { alreadyIndices.add(it.index) }
+                        }
+                    }
+                }
+            }
+            val addedCount = addedIndices.size
+            val alreadyThereCount = (alreadyIndices - addedIndices).size + inputDuplicateCount
+            val failedCount = (failedIndices - addedIndices - alreadyIndices).size + invalidCount
+            onResult(addedCount, alreadyThereCount, failedCount)
+        }
+    }
+
+    suspend fun knownPlaylistSongs(browseId: String): List<Song> {
+        val open = (detailStack.value.firstOrNull { it.browseId == browseId }
+            ?.songs as? UiState.Success)?.data.orEmpty()
+        val listener = playlistCacheListener()
+        val cached = listener?.let {
+            PlaylistSnapshotCache.read(app, it, browseId)?.songs
+        }.orEmpty()
+        val overlay = PlaylistSnapshotCache.pendingOverlay(listener, browseId)
+        val combined = open + cached
+        if (overlay.isEmpty) return combined
+        val removedVideoIds = overlay.removed.filter { it.setVideoId.isNullOrBlank() }.mapTo(HashSet()) { it.videoId }
+        val removedSetIds = overlay.removed.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
+        val removedWithSetVideoIds = overlay.removed.filter { !it.setVideoId.isNullOrBlank() }.mapTo(HashSet()) { it.videoId }
+        val filtered = combined.filterNot { row ->
+            row.videoId in removedVideoIds ||
+                (row.setVideoId != null && row.setVideoId in removedSetIds) ||
+                (row.setVideoId.isNullOrBlank() && row.videoId in removedWithSetVideoIds)
+        }
+        return filtered + overlay.added.map { it.song }
     }
 
     private fun List<Song>.withArtwork(fallback: String?): List<Song> {

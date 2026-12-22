@@ -160,20 +160,29 @@ fun QueuePlaylistPicker(
                 }
             }
         },
-        onCreate = { title, privacy ->
+        onCreate = { title, privacy, finish ->
             if (!submitted && !finished) {
                 submitted = true
                 when {
-                    compatible.isEmpty() -> complete(0, 0, 0)
+                    compatible.isEmpty() -> {
+                        complete(0, 0, 0)
+                        finish()
+                    }
                     device -> {
-                        // A new playlist holds each file once; a repeated queue row is already there.
+                        // A new playlist holds each track once; split .cue tracks use their full likeKey.
                         val created = runCatching { OfflinePlaylists.create(title, compatible) }.isSuccess
-                        val distinct = compatible.distinctBy { it.localUri }.size
+                        val distinct = compatible.distinctBy { OfflinePlaylists.likeKey(it) ?: it.localUri }.size
                         if (created) complete(distinct, compatible.size - distinct, 0)
                         else complete(0, 0, compatible.size)
+                        finish()
                     }
-                    else -> viewModel.createPlaylist(title, privacy, compatible, complete)
+                    else -> viewModel.createPlaylist(title, privacy, compatible) { added, already, failed ->
+                        complete(added, already, failed)
+                        finish()
+                    }
                 }
+            } else {
+                finish()
             }
         },
     )

@@ -120,4 +120,33 @@ class PlaylistOwnershipTest {
         """
         assertNull(owned(json))
     }
+
+    @Test
+    fun `musicDetailHeaderRenderer and menuServiceItemRenderer detect owned playlists`() {
+        val json = """
+        {"header":{"musicDetailHeaderRenderer":{
+          "menu":{"menuRenderer":{"items":[
+            {"menuServiceItemRenderer":{"icon":{"iconType":"DELETE"}}}
+          ]}}
+        }}}
+        """
+        assertEquals(true, owned(json))
+    }
+
+    @Test
+    fun `parseLibraryState reads musicDetailHeaderRenderer and falls back to VL browseId on empty playlist`() {
+        val json = """
+        {"header":{"musicDetailHeaderRenderer":{
+          "buttons":[
+            {"toggleButtonRenderer":{
+              "isToggled":"true",
+              "defaultIcon":{"iconType":"BOOKMARK_BORDER"},
+              "toggledIcon":{"iconType":"BOOKMARK"}}}
+          ]
+        }}}
+        """
+        val state = InnertubeParser.parseLibraryState(Json.parseToJsonElement(json), browseId = "VLPLempty123")
+        assertEquals("PLempty123", state?.playlistId)
+        assertEquals(true, state?.saved)
+    }
 }

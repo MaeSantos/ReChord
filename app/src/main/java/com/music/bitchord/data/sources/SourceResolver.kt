@@ -225,7 +225,7 @@ object SourceResolver {
                     target,
                     request,
                     strictLength = target.durationSec != null,
-                    requireSharedArtist = target.artist.isNotBlank(),
+                    requireSharedArtist = true,
                 ) ?: continue
                 // Only a genuinely lossless answer is an upgrade. A source that
                 // *can* serve lossless but settled for a transcode of this
@@ -267,7 +267,7 @@ object SourceResolver {
             target,
             request,
             strictLength = target.durationSec != null,
-            requireSharedArtist = target.artist.isNotBlank(),
+            requireSharedArtist = true,
         ) ?: return null
         TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
         return stream
@@ -300,7 +300,9 @@ object SourceResolver {
         // Video rows always use YouTube's own stream unless the listener
         // explicitly converts the current item in the player. A module match
         // is another recording and can be a wrong song altogether.
-        if (target.title.isBlank() || target.durationSec == null || target.isVideo) return null
+        if (target.title.isBlank() || target.durationSec == null || target.isVideo ||
+            !TrackMatcher.hasKnownArtist(target.artist)
+        ) return null
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
         val request = requestForNow()
@@ -309,7 +311,7 @@ object SourceResolver {
             target,
             request,
             strictLength = true,
-            requireSharedArtist = target.artist.isNotBlank(),
+            requireSharedArtist = true,
             driftSec = upgradeSlackSec(),
         ) ?: return null
         // Says what was found, not what the caller will do with it. This
@@ -420,7 +422,9 @@ object SourceResolver {
         lengthOf: (suspend () -> Int?)? = null,
         preparedSources: List<MusicSource>? = null,
     ): SourceStream? = coroutineScope {
-        if (target.title.isBlank() || target.isVideo) return@coroutineScope null
+        if (target.title.isBlank() || target.isVideo || !TrackMatcher.hasKnownArtist(target.artist)) {
+            return@coroutineScope null
+        }
         val addons = preparedSources ?: directAddons()
         if (addons.isEmpty()) return@coroutineScope null
         // Never allowed to fail: a child of this scope that throws takes the
@@ -441,10 +445,8 @@ object SourceResolver {
                 addons,
                 target,
                 requestForNow(),
-                // Strict whenever a runtime is known, by the time the rows are
-                // filtered — see [matchAndStream]'s `lengthLater`.
                 strictLength = true,
-                requireSharedArtist = target.artist.isNotBlank(),
+                requireSharedArtist = true,
                 driftSec = upgradeSlackSec(),
                 lengthLater = length?.let { pending -> { pending.await() } },
                 checkFileLength = true,
@@ -594,7 +596,9 @@ object SourceResolver {
         playing: StreamFormat? = null,
         servedBy: String? = null,
     ): SourceStream? {
-        if (target.title.isBlank() || target.durationSec == null || target.isVideo) return null
+        if (target.title.isBlank() || target.durationSec == null || target.isVideo ||
+            !TrackMatcher.hasKnownArtist(target.artist)
+        ) return null
         val request = requestForNow()
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
@@ -773,8 +777,8 @@ object SourceResolver {
         // already what [rankedAbove] says about a config that isn't in the list.
         val youtubeId = active.firstOrNull { it.kind == SourceKind.YOUTUBE }?.configId
         val ranked = rankedAbove(youtubeId.orEmpty(), active)
-        if (target.durationSec == null) return@coroutineScope null
-        val requireSharedArtist = target.artist.isNotBlank()
+        if (target.durationSec == null || !TrackMatcher.hasKnownArtist(target.artist)) return@coroutineScope null
+        val requireSharedArtist = true
 
         // Who is in the bit-exact walk, and who is left to the race below it.
         //
@@ -1259,9 +1263,11 @@ object SourceResolver {
             if (matchOn.durationSec == null && lengthLater != null) {
                 lengthLater()?.let { matchOn = matchOn.copy(durationSec = it) }
             }
-            // A strict search against no runtime at all is an empty one — see
-            // [strictLength] — so with nothing to measure by, it is not strict.
-            val strict = strictLength && matchOn.durationSec != null
+            // Fail closed when strict length or shared-artist verification is required
+            // but runtime or artist credit is unavailable — never play an unverified match.
+            if (strictLength && matchOn.durationSec == null) return null
+            if (requireSharedArtist && !TrackMatcher.hasKnownArtist(matchOn.artist)) return null
+            val strict = strictLength
             var matches = TrackMatcher.ranked(candidates, matchOn)
             if (requireSharedArtist) {
                 matches = matches.filter { TrackMatcher.sharesArtist(matchOn.artist, it.artist) }

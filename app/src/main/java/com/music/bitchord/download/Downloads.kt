@@ -498,6 +498,19 @@ object Downloads {
                 if (normalizeRecordingField(meta.artist) != wantArtist) continue
             }
             if (!recordingDurationsMatch(song.durationText, meta.durationText)) continue
+            if (song.isExplicit != null && meta.isExplicit != null && song.isExplicit != meta.isExplicit) continue
+            val metaAsSong = Song(
+                videoId = otherId,
+                title = meta.title,
+                artist = meta.artist,
+                thumbnailUrl = null,
+                durationText = meta.durationText,
+                albumName = meta.albumName,
+                isExplicit = meta.isExplicit,
+            )
+            if (!TrackMatcher.isExactTitleMatch(metaAsSong, TrackMatcher.targetOf(song)) ||
+                !TrackMatcher.isExactTitleMatch(song, TrackMatcher.targetOf(metaAsSong))
+            ) continue
             val otherCopy = copies[otherId].orEmpty().firstOrNull { copy ->
                 matchesStorageLocation(copy.uri, mode, customTreeUri) &&
                     exists(copy.uri) &&
@@ -680,7 +693,8 @@ object Downloads {
             songs.filter { song ->
                 val id = song.videoId
                 if (id in pending || id in running) {
-                    handled += id
+                    // Do not mark an in-flight download from elsewhere as handled:
+                    // if it fails later, PlaylistSync must retry it on the next check.
                     false
                 } else {
                     running[id] = null
@@ -813,14 +827,16 @@ object Downloads {
                     forgetCopy(videoId, copy.uri)
                     continue
                 }
-                if (!skipIdentityCheck && isClearWrongFileMismatch(
+                if (isCorruptedDownloadPointer(
+                        videoId = videoId,
                         uriString = copy.uri,
                         expectedTitle = titleToCheck,
                         expectedArtist = artistToCheck,
                         displayName = copy.displayName,
-                        videoId = videoId,
                         relativeFolder = copy.relativeFolder,
-                        uriOwnedByAnotherId = { anotherIdMatchesUri(videoId, copy.uri, allCopies, allMeta) },
+                        customTagged = skipIdentityCheck,
+                        allCopies = allCopies,
+                        allMeta = allMeta,
                     )
                 ) {
                     Log.w(TAG, "$videoId copy ${copy.uri} mismatches '$titleToCheck'; unlinking pointer only")
@@ -837,13 +853,16 @@ object Downloads {
             forget(videoId)
             return null
         }
-        if (!skipIdentityCheck && isClearWrongFileMismatch(
+        if (isCorruptedDownloadPointer(
+                videoId = videoId,
                 uriString = recorded,
                 expectedTitle = titleToCheck,
                 expectedArtist = artistToCheck,
                 displayName = null,
-                videoId = videoId,
-                uriOwnedByAnotherId = { anotherIdMatchesUri(videoId, recorded, allCopies, allMeta) },
+                relativeFolder = null,
+                customTagged = skipIdentityCheck,
+                allCopies = allCopies,
+                allMeta = allMeta,
             )
         ) {
             Log.w(TAG, "$videoId saved uri $recorded mismatches '$titleToCheck'; unlinking pointer only")
@@ -854,10 +873,129 @@ object Downloads {
     }
 
     /**
+     * Verifies a [Song.localUri] carried on a row before playback binds it.
+     * Local-folder tracks not tracked in Downloads pass through once file existence
+     * is verified; downloaded tracks undergo full identity verification so a
+     * cross-linked download pointer cannot bypass [verifiedSavedUri].
+     */
+    fun verifiedLocalUri(
+        videoId: String,
+        localUri: String,
+        expectedTitle: String? = null,
+        expectedArtist: String? = null,
+    ): String? {
+        if (isMissingLocalFile(localUri)) return null
+        val allCopies = _savedCopies.value
+        val allMeta = _savedMetadata.value
+        val isTrackedDownload = videoId in _saved.value ||
+            videoId in allCopies ||
+            videoId in allMeta ||
+            _saved.value.values.any { it == localUri } ||
+            allCopies.values.any { list -> list.any { it.uri == localUri } } ||
+            extractOfflinePackageDir(decodePercentSafe(localUri.substringBefore('?').substringBefore('#'))) != null ||
+            localUri.contains("/files/downloads/", ignoreCase = true)
+        if (!isTrackedDownload) return localUri
+        val meta = allMeta[videoId]
+        val skipIdentityCheck = meta?.customTagged == true
+        val titleToCheck = expectedTitle?.takeIf { it.isNotBlank() } ?: meta?.title
+        val artistToCheck = expectedArtist?.takeIf { it.isNotBlank() } ?: meta?.artist
+        val copy = allCopies[videoId]?.firstOrNull { it.uri == localUri }
+        if (isCorruptedDownloadPointer(
+                videoId = videoId,
+                uriString = localUri,
+                expectedTitle = titleToCheck,
+                expectedArtist = artistToCheck,
+                displayName = copy?.displayName,
+                relativeFolder = copy?.relativeFolder,
+                customTagged = skipIdentityCheck,
+                allCopies = allCopies,
+                allMeta = allMeta,
+            )
+        ) {
+            Log.w(TAG, "$videoId localUri $localUri mismatches '$titleToCheck'; unlinking pointer only")
+            forgetCopy(videoId, localUri, removeAcrossAllIds = false)
+            return null
+        }
+        return localUri
+    }
+
+    /**
+     * Decides whether a tracked download pointer is corrupted and safe to unlink.
+     * Always checks [savedUriMatchesSong] first so legitimate video+catalogue aliases
+     * sharing one URI never unlink each other; only when the URI does NOT match this
+     * song's identity does it inspect [anotherIdMatchesUri] (even for customTagged rows)
+     * and artist-in-path mismatch checks.
+     */
+    internal fun isCorruptedDownloadPointer(
+        videoId: String,
+        uriString: String,
+        expectedTitle: String?,
+        expectedArtist: String?,
+        displayName: String?,
+        relativeFolder: String?,
+        customTagged: Boolean,
+        allCopies: Map<String, List<SavedCopy>>,
+        allMeta: Map<String, SavedSongMetadata>,
+        sharedCopiesForUri: List<Pair<String, SavedCopy>>? = null,
+    ): Boolean {
+        if (savedUriMatchesSong(
+                uriString = uriString,
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                displayName = displayName,
+                videoId = videoId,
+                relativeFolder = relativeFolder,
+            )
+        ) {
+            return false
+        }
+        if (anotherIdMatchesUri(
+                videoId = videoId,
+                uri = uriString,
+                copies = allCopies,
+                metadata = allMeta,
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                sharedCopiesForUri = sharedCopiesForUri,
+            )
+        ) {
+            return true
+        }
+        if (customTagged) return false
+        val fileName = extractFilenameForIdentity(uriString, displayName)
+        if (fileName.equals("playlist.m3u8", ignoreCase = true)) {
+            // An aliased video/catalogue pair can share an offline-hls/dash package
+            // named by the sibling id's hash; without a different-song owner above, keep it.
+            return false
+        }
+        return isClearWrongFileMismatch(
+            uriString = uriString,
+            expectedTitle = expectedTitle,
+            expectedArtist = expectedArtist,
+            displayName = displayName,
+            videoId = videoId,
+            relativeFolder = relativeFolder,
+            uriOwnedByAnotherId = { false },
+        )
+    }
+
+    private fun extractOfflinePackageDir(decodedUri: String): String? {
+        for (marker in listOf("/offline-hls/", "/offline-dash/")) {
+            val idx = decodedUri.indexOf(marker, ignoreCase = true)
+            if (idx >= 0) {
+                val dir = decodedUri.substring(idx + marker.length).substringBefore('/')
+                if (dir.isNotBlank()) return dir
+            }
+        }
+        return null
+    }
+
+    /**
      * Checks whether a saved download's filename (or [displayName]) plausibly belongs to
-     * [expectedTitle]. Fails open on opaque URIs (`playlist.m3u8`, unlabelled `content://`,
-     * raw `videoId` filenames, or blank titles) so legitimate downloads are never rejected,
-     * while catching cross-linked wrong-song pointers like GitHub issue #80.
+     * [expectedTitle]. Fails open on opaque URIs (unlabelled `content://`, raw `videoId`
+     * filenames, or blank titles) so legitimate downloads are never rejected, while
+     * catching cross-linked wrong-song pointers like GitHub issue #80 and mismatched
+     * offline-hls/offline-dash package directories.
      */
     internal fun savedUriMatchesSong(
         uriString: String,
@@ -870,7 +1008,14 @@ object Downloads {
         val title = expectedTitle?.trim().orEmpty()
         if (title.isEmpty()) return true
         val fileName = extractFilenameForIdentity(uriString, displayName) ?: return true
-        if (fileName.equals("playlist.m3u8", ignoreCase = true)) return true
+        if (fileName.equals("playlist.m3u8", ignoreCase = true)) {
+            val decoded = decodePercentSafe(uriString.substringBefore('?').substringBefore('#'))
+            val dirName = extractOfflinePackageDir(decoded)
+            if (dirName != null && !videoId.isNullOrBlank()) {
+                return dirName.equals(offlinePackageDirName(videoId), ignoreCase = true)
+            }
+            return true
+        }
 
         val rawStem = stripAudioExtension(fileName).trim()
         if (rawStem.isEmpty()) return true
@@ -890,7 +1035,10 @@ object Downloads {
 
         if (compactStem.contains(compactCore)) return true
         if (compactFull.isNotEmpty() && compactStem.contains(compactFull)) return true
-        if (compactStem.length >= 2 && compactCore.contains(compactStem)) return true
+        if (compactStem.length >= 4 &&
+            compactStem.length * 4 >= compactCore.length * 3 &&
+            compactCore.contains(compactStem)
+        ) return true
 
         // Handle UTF-8 filename truncation (either whole stem or the title segment after " - ").
         if (compactCore.length >= 6) {
@@ -1003,11 +1151,56 @@ object Downloads {
         uri: String,
         copies: Map<String, List<SavedCopy>>,
         metadata: Map<String, SavedSongMetadata>,
+        expectedTitle: String? = null,
+        expectedArtist: String? = null,
+        sharedCopiesForUri: List<Pair<String, SavedCopy>>? = null,
     ): Boolean {
-        for ((otherId, list) in copies) {
+        val wantTitleRaw = expectedTitle?.trim().orEmpty()
+        val wantArtistRaw = expectedArtist?.trim().orEmpty()
+        val wantTarget = if (wantTitleRaw.isNotEmpty()) {
+            TrackMatcher.Target(title = wantTitleRaw, artist = wantArtistRaw)
+        } else null
+        val candidates: Sequence<Pair<String, SavedCopy>> = if (sharedCopiesForUri != null) {
+            sharedCopiesForUri.asSequence()
+        } else {
+            copies.asSequence().mapNotNull { (otherId, list) ->
+                list.firstOrNull { it.uri == uri }?.let { otherId to it }
+            }
+        }
+        for ((otherId, otherCopy) in candidates) {
             if (otherId == videoId) continue
-            val otherCopy = list.firstOrNull { it.uri == uri } ?: continue
             val otherMeta = metadata[otherId] ?: continue
+            // A legitimate video+catalogue alias shares the same parsed recording title
+            // (handling "Artist - Song (Official Video)" <-> "Song") AND compatible artist
+            // credits (allowing channel names like "HanumankindVEVO" <-> "Hanumankind, Kalmi").
+            if (wantTarget != null && otherMeta.title.isNotBlank()) {
+                val stripChannel: (String) -> String = { raw ->
+                    raw.replace(Regex("""(?i)(?:\s*-\s*topic|\s*official|\s*vevo)$"""), "").trim()
+                }
+                val combinedArtist = listOf(
+                    otherMeta.artist,
+                    stripChannel(otherMeta.artist),
+                    wantArtistRaw,
+                    stripChannel(wantArtistRaw),
+                ).filter(String::isNotBlank).distinct().joinToString(", ")
+                val normalizedWantTarget = wantTarget.copy(artist = combinedArtist)
+                val otherSong = Song(
+                    videoId = otherId,
+                    title = otherMeta.title,
+                    artist = combinedArtist,
+                    thumbnailUrl = null,
+                    albumName = otherMeta.albumName,
+                )
+                val exactTitle = TrackMatcher.isExactTitleMatch(otherSong, normalizedWantTarget)
+                val artistsCompatible = !TrackMatcher.hasKnownArtist(wantArtistRaw) ||
+                    !TrackMatcher.hasKnownArtist(otherMeta.artist) ||
+                    TrackMatcher.sharesArtist(wantArtistRaw, otherMeta.artist) ||
+                    artistAppearsInStem(wantArtistRaw, compactIdentity(otherMeta.artist)) ||
+                    artistAppearsInStem(otherMeta.artist, compactIdentity(wantArtistRaw))
+                if (exactTitle && artistsCompatible) {
+                    continue
+                }
+            }
             if (otherMeta.title.isNotBlank() &&
                 savedUriMatchesSong(
                     otherCopy.uri,
@@ -1086,33 +1279,22 @@ object Downloads {
 
         for ((id, list) in copies) {
             val meta = metadata[id]
-            if (meta == null || meta.title.isBlank() || meta.customTagged) {
+            if (meta == null || meta.title.isBlank()) {
                 nextCopies[id] = list
                 continue
             }
             val kept = list.filterNot { copy ->
-                isClearWrongFileMismatch(
+                isCorruptedDownloadPointer(
+                    videoId = id,
                     uriString = copy.uri,
                     expectedTitle = meta.title,
                     expectedArtist = meta.artist,
                     displayName = copy.displayName,
-                    videoId = id,
                     relativeFolder = copy.relativeFolder,
-                    uriOwnedByAnotherId = {
-                        val shared = copiesByUri[copy.uri]
-                        shared != null && shared.size > 1 && shared.any { (otherId, otherCopy) ->
-                            if (otherId == id) return@any false
-                            val otherMeta = metadata[otherId] ?: return@any false
-                            otherMeta.title.isNotBlank() && savedUriMatchesSong(
-                                otherCopy.uri,
-                                otherMeta.title,
-                                otherMeta.artist,
-                                otherCopy.displayName,
-                                videoId = otherId,
-                                relativeFolder = otherCopy.relativeFolder,
-                            )
-                        }
-                    },
+                    customTagged = meta.customTagged,
+                    allCopies = copies,
+                    allMeta = metadata,
+                    sharedCopiesForUri = copiesByUri[copy.uri],
                 )
             }
             if (kept.size == list.size) {
@@ -1771,6 +1953,7 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            isExplicit = asked.isExplicit ?: fetched.isExplicit,
         )
         val metaFetched = SavedSongMetadata(
             videoId = fetched.videoId,
@@ -1782,6 +1965,7 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            isExplicit = fetched.isExplicit ?: asked.isExplicit,
         )
         record(
             copies = { current ->
@@ -2043,7 +2227,8 @@ object Downloads {
     /** Returns all downloaded songs whose files still exist on disk. */
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val metaMap = _savedMetadata.value
-        val displayNamesByUri = displayNamesByUri(_savedCopies.value)
+        val allCopies = _savedCopies.value
+        val displayNamesByUri = displayNamesByUri(allCopies)
         val (indexedByUri, indexedByPath) = buildIndexedLookup()
         val result = mutableListOf<Song>()
         val seenUris = mutableSetOf<String>()
@@ -2051,6 +2236,23 @@ object Downloads {
         val migratedFormatByUri = mutableMapOf<String, String>()
 
         for ((_, meta) in metaMap) {
+            val copyFolder = allCopies[meta.videoId]?.firstOrNull { it.uri == meta.uri }?.relativeFolder
+            if (isCorruptedDownloadPointer(
+                    videoId = meta.videoId,
+                    uriString = meta.uri,
+                    expectedTitle = meta.title,
+                    expectedArtist = meta.artist,
+                    displayName = displayNamesByUri[meta.uri],
+                    relativeFolder = copyFolder,
+                    customTagged = meta.customTagged,
+                    allCopies = allCopies,
+                    allMeta = metaMap,
+                )
+            ) {
+                Log.w(TAG, "${meta.videoId} downloaded uri ${meta.uri} mismatches '${meta.title}'; unlinking pointer only")
+                forgetCopy(meta.videoId, meta.uri, removeAcrossAllIds = false)
+                continue
+            }
             // A downloaded music video and the catalogue track it resolved to
             // are deliberately recorded as two ids for one file. Verify and
             // materialise that file once, not once per alias.
@@ -2128,13 +2330,32 @@ object Downloads {
             val record = _collections.value[collectionId] ?: return@withContext emptyList()
             val metadata = _savedMetadata.value
             val saved = _saved.value
-            val displayNames = displayNamesByUri(_savedCopies.value)
+            val allCopies = _savedCopies.value
+            val displayNames = displayNamesByUri(allCopies)
             val (indexedByUri, indexedByPath) = buildIndexedLookup()
             val metadataByUri = metadata.values.associateBy { it.uri }
             val seenUris = HashSet<String>()
 
             record.videoIds.mapNotNull { videoId ->
                 val uriString = saved[videoId] ?: metadata[videoId]?.uri ?: return@mapNotNull null
+                val meta = metadata[videoId] ?: metadataByUri[uriString] ?: return@mapNotNull null
+                val copyFolder = allCopies[videoId]?.firstOrNull { it.uri == uriString }?.relativeFolder
+                if (isCorruptedDownloadPointer(
+                        videoId = videoId,
+                        uriString = uriString,
+                        expectedTitle = meta.title,
+                        expectedArtist = meta.artist,
+                        displayName = displayNames[uriString],
+                        relativeFolder = copyFolder,
+                        customTagged = meta.customTagged,
+                        allCopies = allCopies,
+                        allMeta = metadata,
+                    )
+                ) {
+                    Log.w(TAG, "$videoId collection uri $uriString mismatches '${meta.title}'; unlinking pointer only")
+                    forgetCopy(videoId, uriString, removeAcrossAllIds = false)
+                    return@mapNotNull null
+                }
                 if (!seenUris.add(uriString)) return@mapNotNull null
                 val uri = uriString.toUri()
                 if (!DownloadStore.exists(context, uri, displayNames[uriString])) {
@@ -2144,8 +2365,6 @@ object Downloads {
                     saved.filterValues { it == uriString }.keys.forEach(::forget)
                     return@mapNotNull null
                 }
-
-                val meta = metadata[videoId] ?: metadataByUri[uriString] ?: return@mapNotNull null
                 val fileModifiedMillis = uri.takeIf { it.scheme == "file" }
                     ?.path
                     ?.let(::File)
@@ -3175,6 +3394,8 @@ internal data class SavedSongMetadata(
     val dateAddedSeconds: Long? = null,
     /** Set true when the user manually edited the track's title/artist tags without renaming the file. */
     val customTagged: Boolean = false,
+    /** Explicit/clean edition flag when known at download time, guarding cross-videoId aliasing. */
+    val isExplicit: Boolean? = null,
 )
 
 /**

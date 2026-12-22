@@ -118,7 +118,7 @@ fun PlaylistPickerSheet(
     playlists: List<UserPlaylist>,
     loading: Boolean,
     onAdd: (List<UserPlaylist>, allowDuplicates: Boolean, onFinished: () -> Unit) -> Unit,
-    onCreate: (String, PlaylistPrivacy) -> Unit,
+    onCreate: (String, PlaylistPrivacy, onFinished: () -> Unit) -> Unit,
     onDismiss: () -> Unit,
     song: Song? = null,
     startCreating: Boolean = false,
@@ -185,9 +185,17 @@ fun PlaylistPickerSheet(
                 NewPlaylistForm(
                     // Nowhere to go back to when the sheet opened straight onto
                     // the form, so that bar closes it instead.
-                    onBack = if (startCreating) null else ({ creating = false }),
-                    onClose = { closeAfter {} },
-                    onCreate = { name, privacy -> closeAfter { onCreate(name, privacy) } },
+                    onBack = if (startCreating) null else ({ if (!submitting) creating = false }),
+                    onClose = { if (!submitting) closeAfter {} },
+                    submitting = submitting,
+                    onCreate = { name, privacy ->
+                        if (!submitting) {
+                            submitting = true
+                            onCreate(name, privacy) {
+                                closeAfter {}
+                            }
+                        }
+                    },
                     offline = offline,
                 )
             } else {
@@ -237,7 +245,7 @@ fun PlaylistPickerSheet(
                 ActionRow(
                     icon = BitChordIcons.Plus,
                     label = stringResource(R.string.new_playlist),
-                    onClick = { creating = true },
+                    onClick = { if (!submitting) creating = true },
                 )
 
                 when {
@@ -286,7 +294,9 @@ fun PlaylistPickerSheet(
                                     selected = ticked,
                                     alreadyInPlaylist = playlist.playlistId in alreadyContainsIds,
                                     onClick = {
-                                        selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
+                                        if (!submitting) {
+                                            selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
+                                        }
                                     },
                                 )
                             }
@@ -524,6 +534,7 @@ private fun NewPlaylistForm(
     onClose: () -> Unit,
     onCreate: (String, PlaylistPrivacy) -> Unit,
     offline: Boolean,
+    submitting: Boolean = false,
 ) {
     var name by remember { mutableStateOf("") }
     var privacy by remember { mutableStateOf(PlaylistPrivacy.PRIVATE) }
@@ -535,7 +546,7 @@ private fun NewPlaylistForm(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     val submit: () -> Unit = {
-        if (name.isNotBlank()) {
+        if (name.isNotBlank() && !submitting) {
             focusManager.clearFocus()
             onCreate(name, privacy)
         }
@@ -546,11 +557,14 @@ private fun NewPlaylistForm(
             leadingIcon = if (onBack != null) SfIcons.ArrowBack else SfIcons.Close,
             leadingDescription = stringResource(if (onBack != null) R.string.back else R.string.close),
             onLeading = {
-                focusManager.clearFocus()
-                (onBack ?: onClose)()
+                if (!submitting) {
+                    focusManager.clearFocus()
+                    (onBack ?: onClose)()
+                }
             },
             confirmDescription = stringResource(R.string.create_playlist),
-            confirmEnabled = name.isNotBlank(),
+            confirmEnabled = name.isNotBlank() && !submitting,
+            confirming = submitting,
             onConfirm = submit,
             title = {
                 Column(Modifier.weight(1f)) {
@@ -663,7 +677,7 @@ internal fun RenamePlaylistForm(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     val submit: () -> Unit = {
-        if (name.isNotBlank()) {
+        if (name.isNotBlank() && name.trim() != playlist.title.trim()) {
             focusManager.clearFocus()
             onRename(name)
         }
@@ -723,7 +737,7 @@ internal fun RenamePlaylistForm(
         }
         Button(
             onClick = submit,
-            enabled = name.isNotBlank() && name != playlist.title,
+            enabled = name.isNotBlank() && name.trim() != playlist.title.trim(),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp),

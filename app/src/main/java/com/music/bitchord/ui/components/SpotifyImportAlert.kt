@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +112,9 @@ fun SpotifyImportAlert(
         }
     }
 
+    BackHandler(enabled = true) {
+        if (!working) onDismiss()
+    }
     AlertScaffold(hazeState = hazeState, onDismiss = { if (!working) onDismiss() }) {
         Column(
             modifier = Modifier

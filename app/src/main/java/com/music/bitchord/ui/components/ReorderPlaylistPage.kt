@@ -135,7 +135,7 @@ fun ReorderPlaylistPage(
     contentPadding: PaddingValues = PaddingValues(),
     onResetOrder: (() -> Unit)? = null,
 ) {
-    BackHandler(onBack = onClose)
+    BackHandler(enabled = true) { if (!saving) onClose() }
     val context = LocalContext.current
     val initial = (entries as? UiState.Success)?.data.orEmpty()
     val initialEntries = remember(initial) { buildReorderEntries(initial) }
@@ -198,7 +198,7 @@ fun ReorderPlaylistPage(
                 .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onClose) {
+            IconButton(onClick = { if (!saving) onClose() }, enabled = !saving) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.back),

@@ -265,6 +265,7 @@ internal class AccountSessionViewModelDelegate(
             signedInState.value = true
 
             StreamResolver.onSessionChanged()
+            YtMusicRepository.clearVersionCaches()
             if (wasSignedIn) clearListenerState()
             reloadForAccount()
             loadChannels(force = true)
@@ -458,6 +459,7 @@ internal class AccountSessionViewModelDelegate(
         _channelsLoading.value = false
         cancelLikedSync()
         OnlineLikeCoordinator.resetForListenerChange()
+        YtMusicRepository.clearVersionCaches()
         LikeState.clear()
         playlistsLoadingState.value = false
         playlistsState.value = emptyList()
@@ -500,6 +502,7 @@ internal class AccountSessionViewModelDelegate(
         listenerCache.clear()
         Innertube.cookie = null
         StreamResolver.onSessionChanged()
+        YtMusicRepository.clearVersionCaches()
         signedInState.value = false
         _account.value = null
         Innertube.selectChannel(null, null)

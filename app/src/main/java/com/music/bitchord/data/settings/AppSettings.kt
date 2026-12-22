@@ -3374,6 +3374,36 @@ object AppSettings {
         return browseId in updated
     }
 
+    /** Removes [browseId] (and normalized VL / downloaded / local:playlist variants) from [pinnedPlaylists] when deleted or unsaved. */
+    fun unpinPlaylist(browseId: String) {
+        val clean = browseId.trim()
+        if (clean.isEmpty()) return
+        val candidates = buildSet {
+            add(clean)
+            val stripped = clean
+                .removePrefix("local:playlist:")
+                .removePrefix("downloaded:")
+            if (stripped.isNotEmpty() && stripped != clean) {
+                add(stripped)
+            }
+            if (':' !in stripped && stripped.isNotEmpty()) {
+                val raw = stripped.removePrefix("VL")
+                val vl = "VL$raw"
+                add(raw)
+                add(vl)
+                add("local:playlist:$raw")
+                add("local:playlist:$vl")
+                add("downloaded:$raw")
+                add("downloaded:$vl")
+            }
+        }
+        val current = pinnedPlaylists.value
+        val updated = current.filterNot { it in candidates }
+        if (updated.size == current.size) return
+        pinnedPlaylists.value = updated
+        prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
+    }
+
     internal fun serializeLibraryShelfSorts(map: Map<String, LibrarySort>): String =
         Json.encodeToString(
             MapSerializer(String.serializer(), String.serializer()),

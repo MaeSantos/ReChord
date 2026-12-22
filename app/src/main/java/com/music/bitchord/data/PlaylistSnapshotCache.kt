@@ -7,12 +7,15 @@ import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.PlaybackSourceType
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.playlist.PendingPlaylistMutation
 import com.music.bitchord.data.playlist.PlaylistIndexBuilder
 import com.music.bitchord.data.playlist.PlaylistInsertPosition
 import com.music.bitchord.data.playlist.PlaylistMetadata
 import com.music.bitchord.data.playlist.ReconciledPlaylist
+import com.music.bitchord.data.playlist.applyPendingPlaylistOverlay
 import com.music.bitchord.data.playlist.comparePlaylistSnapshots
 import com.music.bitchord.data.playlist.isNewestFirstPlaylist
 import com.music.bitchord.data.playlist.preservePlaylistAddedOrder
@@ -73,6 +76,8 @@ object PlaylistSnapshotCache {
     private const val SCHEMA = 1
     private const val CHRONOLOGY_VERSION = 2
     private const val PENDING_MUTATION_TTL_MS = 5L * 60L * 1000
+    private const val LIFECYCLE_TTL_MS = 90L * 1000L
+    private const val LIBRARY_OVERRIDE_TTL_MS = 90L * 1000L
 
     data class Snapshot(
         val songs: List<Song>,
@@ -110,11 +115,230 @@ object PlaylistSnapshotCache {
             size > maxMemoryEntries
     }
     private val locks = ConcurrentHashMap<Key, Any>()
+    private data class TimedLibraryOverride(val state: LibraryState, val confirmedAtMs: Long)
+    private data class PendingCreatedPlaylist(val playlist: UserPlaylist, val confirmedAtMs: Long)
+    private data class PendingRenamedPlaylist(val title: String, val confirmedAtMs: Long)
+    private data class PendingDeletedPlaylist(
+        val confirmedAtMs: Long,
+        val removedFromLibraryOnly: Boolean = false,
+    )
+
     /**
-     * Pending optimistic/confirmed library-state overrides per playlist so toggling +/✓
-     * during an active multi-page sync never discards the sync or flickers back to stale state.
+     * Pending optimistic/confirmed library-state overrides per playlist with a short TTL
+     * so toggling +/✓ during an active multi-page sync or immediately before a stale Page-1
+     * probe never discards the sync or flickers back to stale state.
      */
-    private val libraryOverrides = ConcurrentHashMap<Key, LibraryState>()
+    private val libraryOverrides = ConcurrentHashMap<Key, TimedLibraryOverride>()
+
+    /**
+     * Unified playlist-level lifecycle ledger (Create / Delete / Rename) scoped per
+     * listener so YouTube Music's eventually-consistent `FEmusic_liked_playlists` feed
+     * never erases newly created playlists, resurrects deleted playlists, or reverts renames.
+     */
+    private val lifecycleLock = Any()
+    private val pendingCreated = HashMap<Key, PendingCreatedPlaylist>()
+    private val pendingDeleted = HashMap<Key, PendingDeletedPlaylist>()
+    private val pendingRenamed = HashMap<Key, PendingRenamedPlaylist>()
+
+    /** Normalizes a raw `PL...` or `VL...` online playlist id to its canonical `VL...` browseId. */
+    fun normalizeOnlineBrowseId(id: String): String {
+        val trimmed = id.trim()
+        return when {
+            trimmed.isEmpty() -> trimmed
+            trimmed.startsWith("VL") -> trimmed
+            ':' in trimmed -> trimmed
+            else -> "VL$trimmed"
+        }
+    }
+
+    private fun pruneExpiredLifecycleLocked(nowMs: Long) {
+        pendingCreated.entries.removeIf { (nowMs - it.value.confirmedAtMs) !in 0L..LIFECYCLE_TTL_MS }
+        pendingDeleted.entries.removeIf { (nowMs - it.value.confirmedAtMs) !in 0L..LIFECYCLE_TTL_MS }
+        pendingRenamed.entries.removeIf { (nowMs - it.value.confirmedAtMs) !in 0L..LIFECYCLE_TTL_MS }
+    }
+
+    fun recordPlaylistCreated(listener: String, playlist: UserPlaylist) {
+        val normalizedId = playlist.playlistId.removePrefix("VL")
+        val normalized = if (normalizedId == playlist.playlistId) playlist else playlist.copy(playlistId = normalizedId)
+        val key = Key(listener, normalized.browseId)
+        val now = nowMonoMs()
+        synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingDeleted.remove(key)
+            pendingRenamed.remove(key)
+            pendingCreated[key] = PendingCreatedPlaylist(normalized, now)
+        }
+    }
+
+    fun recordPlaylistDeleted(listener: String, browseId: String) {
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        val now = nowMonoMs()
+        synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingCreated.remove(key)
+            pendingRenamed.remove(key)
+            pendingDeleted[key] = PendingDeletedPlaylist(now, removedFromLibraryOnly = false)
+        }
+    }
+
+    /**
+     * Records that a non-owned saved playlist was removed from the user's library.
+     * Hides it from userPlaylists/Library shelves during eventual consistency WITHOUT
+     * blocking future syncs of that public playlist page.
+     */
+    fun recordPlaylistRemovedFromLibrary(listener: String, browseId: String) {
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        val now = nowMonoMs()
+        synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingCreated.remove(key)
+            val existing = pendingDeleted[key]
+            if (existing == null || existing.removedFromLibraryOnly) {
+                pendingDeleted[key] = PendingDeletedPlaylist(now, removedFromLibraryOnly = true)
+            }
+        }
+    }
+
+    fun recordPlaylistRenamed(listener: String, browseId: String, title: String) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        val now = nowMonoMs()
+        synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingCreated[key]?.let { existing ->
+                pendingCreated[key] = existing.copy(playlist = existing.playlist.copy(title = cleanTitle))
+            }
+            pendingRenamed[key] = PendingRenamedPlaylist(cleanTitle, now)
+        }
+    }
+
+    fun isPlaylistPendingDeleted(listener: String?, browseId: String): Boolean {
+        if (listener.isNullOrBlank()) return false
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
+        val now = nowMonoMs()
+        return synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingDeleted[key]?.removedFromLibraryOnly == false
+        }
+    }
+
+    fun effectiveTitle(listener: String?, browseId: String, serverTitle: String?): String? {
+        if (listener.isNullOrBlank()) return serverTitle
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
+        val now = nowMonoMs()
+        return synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            pendingRenamed[key]?.title ?: serverTitle
+        }
+    }
+
+    /** Reconciles a server-fetched `userPlaylists()` list against confirmed local Create/Delete/Rename edits. */
+    fun reconcileUserPlaylists(listener: String?, fetched: List<UserPlaylist>): List<UserPlaylist> {
+        if (listener.isNullOrBlank()) return fetched
+        val now = nowMonoMs()
+        return synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            val seenIds = HashSet<String>(fetched.size)
+            val result = ArrayList<UserPlaylist>(fetched.size + 4)
+            for (pl in fetched) {
+                val key = Key(listener, normalizeOnlineBrowseId(pl.browseId))
+                if (key in pendingDeleted) continue
+                seenIds.add(key.browseId)
+                // Keep pendingCreated and pendingRenamed until LIFECYCLE_TTL_MS expires so
+                // concurrent stale responses from FEmusic_library_landing or /browse/VL...
+                // never drop the created playlist or revert a rename.
+                val created = pendingCreated[key]
+                val renamed = pendingRenamed[key]
+                val effective = if (renamed != null) pl.copy(title = renamed.title) else pl
+                val withSub = if (created != null && effective.subtitle.isBlank() && created.playlist.subtitle.isNotBlank()) {
+                    effective.copy(
+                        subtitle = created.playlist.subtitle,
+                        thumbnailUrl = effective.thumbnailUrl ?: created.playlist.thumbnailUrl,
+                    )
+                } else {
+                    effective
+                }
+                result.add(withSub)
+            }
+            val missingCreated = pendingCreated.entries
+                .filter { it.key.listener == listener && it.key.browseId !in seenIds && it.key !in pendingDeleted }
+                .sortedByDescending { it.value.confirmedAtMs }
+                .map { it.value.playlist }
+            if (missingCreated.isEmpty()) result else missingCreated + result
+        }
+    }
+
+    /** Reconciles the Library tab's Playlists shelf against confirmed local Create/Delete/Rename edits. */
+    fun reconcileLibraryPlaylistsShelf(listener: String?, items: List<ShelfItem>): List<ShelfItem> {
+        if (listener.isNullOrBlank()) return items
+        val now = nowMonoMs()
+        return synchronized(lifecycleLock) {
+            pruneExpiredLifecycleLocked(now)
+            val seenIds = HashSet<String>(items.size)
+            val result = ArrayList<ShelfItem>(items.size + 4)
+            for (item in items) {
+                val bid = item.browseId?.let(::normalizeOnlineBrowseId)
+                if (bid != null) {
+                    val key = Key(listener, bid)
+                    if (key in pendingDeleted) continue
+                    seenIds.add(bid)
+                    val renamed = pendingRenamed[key]
+                    if (renamed != null) {
+                        result.add(item.copy(title = renamed.title))
+                    } else {
+                        result.add(item)
+                    }
+                } else {
+                    result.add(item)
+                }
+            }
+            val missingCreated = pendingCreated.entries
+                .filter { it.key.listener == listener && it.key.browseId !in seenIds && it.key !in pendingDeleted }
+                .sortedByDescending { it.value.confirmedAtMs }
+                .map { entry ->
+                    val pl = entry.value.playlist
+                    ShelfItem(
+                        title = pl.title,
+                        subtitle = pl.subtitle,
+                        thumbnailUrl = pl.thumbnailUrl,
+                        videoId = null,
+                        browseId = pl.browseId,
+                    )
+                }
+            if (missingCreated.isEmpty()) result else missingCreated + result
+        }
+    }
+
+    /** Clears playlist-level lifecycle overlays and library overrides for [listener] (or all when null). */
+    fun clearLifecycleForListener(listener: String? = null) {
+        synchronized(lifecycleLock) {
+            if (listener == null) {
+                pendingCreated.clear()
+                pendingDeleted.clear()
+                pendingRenamed.clear()
+            } else {
+                pendingCreated.entries.removeIf { it.key.listener == listener }
+                pendingDeleted.entries.removeIf { it.key.listener == listener }
+                pendingRenamed.entries.removeIf { it.key.listener == listener }
+            }
+        }
+        if (listener == null) {
+            libraryOverrides.clear()
+        } else {
+            libraryOverrides.keys.removeIf { it.listener == listener }
+        }
+    }
+
+    /** Returns an immutable snapshot of active pending track mutations without mutating/settling them. */
+    private fun pendingSnapshot(key: Key): Map<String, PendingPlaylistMutation> =
+        synchronized(pendingLock) {
+            pruneExpiredPendingLocked(nowMonoMs())
+            pendingMutations[key]?.let(::LinkedHashMap) ?: emptyMap()
+        }
     /**
      * Confirmed local playlist mutations (Like/Unlike on VLLM, Add/Remove on user playlists)
      * kept for [PENDING_MUTATION_TTL_MS] so YouTube Music's eventually-consistent Page-1
@@ -181,7 +405,7 @@ object PlaylistSnapshotCache {
         listener: String,
         browseId: String,
         mutation: PendingPlaylistMutation,
-    ): List<PendingPlaylistMutation> = recordPending(Key(listener, browseId), mutation)
+    ): List<PendingPlaylistMutation> = recordPending(Key(listener, normalizeOnlineBrowseId(browseId)), mutation)
 
     /**
      * Reverts an optimistic pending entry only if the exact [mutation] instance is
@@ -194,7 +418,7 @@ object PlaylistSnapshotCache {
         mutation: PendingPlaylistMutation,
         displaced: List<PendingPlaylistMutation> = emptyList(),
     ) {
-        val key = Key(listener, browseId)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
         synchronized(pendingLock) {
             val current = pendingMutations[key] ?: return
             if (current[mutation.mutationKey] !== mutation) return
@@ -210,7 +434,7 @@ object PlaylistSnapshotCache {
     /** True while [browseId] has any live un-settled local add/remove pending YouTube propagation. */
     fun hasPendingMutations(listener: String?, browseId: String): Boolean {
         if (listener == null) return false
-        val key = Key(listener, browseId)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
         return synchronized(pendingLock) {
             pruneExpiredPendingLocked(nowMonoMs())
             !pendingMutations[key].isNullOrEmpty()
@@ -220,7 +444,7 @@ object PlaylistSnapshotCache {
     /** Returns live pending add/remove mutations for [browseId] without settling them. */
     fun pendingOverlay(listener: String?, browseId: String): PendingOverlay {
         if (listener == null) return PendingOverlay()
-        val key = Key(listener, browseId)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
         val entries = synchronized(pendingLock) {
             pruneExpiredPendingLocked(nowMonoMs())
             pendingMutations[key]?.values?.toList().orEmpty()
@@ -278,7 +502,7 @@ object PlaylistSnapshotCache {
 
     /** Removes any pending mutations for [videoId] (e.g., when an optimistic like fails and rolls back). */
     fun clearPendingForVideo(listener: String, browseId: String, videoId: String) {
-        val key = Key(listener, browseId)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
         synchronized(pendingLock) {
             val current = pendingMutations[key] ?: return
             val updated = current.filterValues { it.videoId != videoId }
@@ -318,14 +542,14 @@ object PlaylistSnapshotCache {
     ): List<Song> {
         if (listener == null) return serverSongs
         return reconcilePending(
-            key = Key(listener, browseId),
+            key = Key(listener, normalizeOnlineBrowseId(browseId)),
             mergedSongs = serverSongs,
             fetchedServerSongs = serverSongs,
             serverIsComplete = serverIsComplete,
         ).songs
     }
 
-    /** Clears pending local mutations for [listener] (or all listeners when null, e.g. sign-out). */
+    /** Clears pending local mutations and lifecycle overlays for [listener] (or all listeners when null, e.g. sign-out). */
     fun clearPendingMutations(listener: String? = null) {
         synchronized(pendingLock) {
             if (listener == null) {
@@ -334,16 +558,21 @@ object PlaylistSnapshotCache {
                 pendingMutations.entries.removeIf { it.key.listener == listener }
             }
         }
+        clearLifecycleForListener(listener)
     }
 
     /** Records an optimistic library toggle immediately before the network call starts. */
     fun setPendingLibraryState(listener: String, browseId: String, library: LibraryState) {
-        libraryOverrides[Key(listener, browseId)] = library
+        libraryOverrides[Key(listener, normalizeOnlineBrowseId(browseId))] =
+            TimedLibraryOverride(library, nowMonoMs())
     }
 
     /** Clears an optimistic library toggle if the network call fails and matches [expected]. */
     fun clearPendingLibraryState(listener: String, browseId: String, expected: LibraryState) {
-        libraryOverrides.remove(Key(listener, browseId), expected)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
+        libraryOverrides.computeIfPresent(key) { _, existing ->
+            if (existing.state == expected) null else existing
+        }
     }
 
     internal fun effectiveLibraryState(
@@ -351,7 +580,22 @@ object PlaylistSnapshotCache {
         browseId: String,
         serverLibrary: LibraryState?,
         cachedLibrary: LibraryState?,
-    ): LibraryState? = libraryOverrides[Key(listener, browseId)] ?: serverLibrary ?: cachedLibrary
+    ): LibraryState? {
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
+        val override = libraryOverrides[key]
+        if (override != null) {
+            val age = nowMonoMs() - override.confirmedAtMs
+            if (age !in 0L..LIBRARY_OVERRIDE_TTL_MS) {
+                libraryOverrides.remove(key, override)
+            } else {
+                if (serverLibrary == override.state) {
+                    libraryOverrides.remove(key, override)
+                }
+                return override.state
+            }
+        }
+        return serverLibrary ?: cachedLibrary
+    }
 
     fun configureMemoryLimit(maxEntries: Int) {
         val cap = maxEntries.coerceAtLeast(1)
@@ -432,7 +676,8 @@ object PlaylistSnapshotCache {
     val syncingBrowseIds: StateFlow<Set<String>> = _syncing.asStateFlow()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
-    fun isPlaylist(browseId: String): Boolean = browseId.startsWith("VL")
+    fun isPlaylist(browseId: String): Boolean =
+        browseId.startsWith("VL") && !browseId.startsWith("VLOLAK")
 
     private fun beginSyncing(browseId: String) {
         synchronized(syncingLock) {
@@ -478,10 +723,30 @@ object PlaylistSnapshotCache {
         applyPending: Boolean = true,
     ): Snapshot? =
         withContext(Dispatchers.IO) {
-            val key = Key(listener, browseId)
+            val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+            val key = Key(listener, normalizedBrowseId)
             val snapshot = synchronized(lock(key)) { readLocked(context, key) } ?: return@withContext null
-            if (applyPending) applyPendingOverlay(key, snapshot) else snapshot
+            val titled = effectiveTitle(listener, normalizedBrowseId, snapshot.title)
+                ?.let { t -> if (t != snapshot.title) snapshot.copy(title = t) else snapshot }
+                ?: snapshot
+            if (applyPending) applyPendingOverlay(key, titled) else titled
         }
+
+    /** Reads cached ownership flags from memory/disk snapshots without hitting the network. */
+    suspend fun cachedOwnershipMap(
+        context: Context,
+        listener: String,
+        browseIds: Collection<String>,
+    ): Map<String, Boolean> = withContext(Dispatchers.IO) {
+        val out = HashMap<String, Boolean>(browseIds.size)
+        for (rawId in browseIds) {
+            val browseId = normalizeOnlineBrowseId(rawId)
+            val key = Key(listener, browseId)
+            val owned = synchronized(lock(key)) { readLocked(context, key)?.owned }
+            if (owned != null) out[browseId] = owned
+        }
+        out
+    }
 
     /**
      * Only one continuation walk per account/profile/playlist. Cached pages
@@ -496,7 +761,11 @@ object PlaylistSnapshotCache {
         checkOnReturn: Boolean = false,
         bypassProbeCooldown: Boolean = false,
     ): Job {
-        val key = Key(listener, browseId)
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        if (isPlaylistPendingDeleted(listener, normalizedBrowseId)) {
+            return Job().apply { complete() }
+        }
         synchronized(jobs) {
             jobs[key]?.takeIf { it.isActive }?.let { return it }
             val appContext = context.applicationContext ?: context
@@ -584,35 +853,43 @@ object PlaylistSnapshotCache {
             )
             val headerArtChanged = probe.header?.thumbnailUrl?.takeIf(String::isNotBlank)
                 ?.let { it != cached.thumbnailUrl } == true
-            val headerTitleChanged = probe.header?.title?.takeIf(String::isNotBlank)
-                ?.let { it != cached.title } == true
+            val resolvedProbeTitle = effectiveTitle(
+                key.listener,
+                key.browseId,
+                probe.header?.title?.takeIf(String::isNotBlank),
+            )
+            val headerTitleChanged = resolvedProbeTitle?.let { it != cached.title } == true
             val headerSubtitleChanged = probe.header?.subtitle?.takeIf(String::isNotBlank)
                 ?.let { it != cached.subtitle } == true
             val headerLibrary = effectiveLibraryState(key.listener, key.browseId, probe.library, cached.library)
             val headerLibraryChanged = headerLibrary != cached.library
 
             if (!checkOnReturn && !metadataChanged && !firstPageChanged) {
-                // Allow any pending local mutation already reflected on Page 1 to settle cleanly.
-                val settledUnchanged = reconcilePending(
-                    key = key,
-                    mergedSongs = cached.songs,
-                    fetchedServerSongs = probe.songs,
-                    serverIsComplete = probe.continuation == null,
-                )
-                // Even if track list is unchanged, apply refreshed collage art / title / subtitle / library from Page 1.
-                if (headerArtChanged || headerTitleChanged || headerSubtitleChanged || headerLibraryChanged) {
-                    val refreshed = withContext(Dispatchers.IO) {
-                        synchronized(lock(key)) {
-                            if (startedRevision != revision(key).get() ||
-                                activeListener(context) != key.listener) null
-                            else {
-                                // Re-read latest snapshot under lock(key) so a concurrent recordLocalEdit
-                                // that landed during the Page-1 probe is never overwritten by stale cached.songs.
-                                val latest = readLocked(context, key) ?: cached
+                // Settle pending mutations and apply refreshed headers strictly inside lock(key)
+                // after verifying startedRevision and activeListener.
+                val refreshed = withContext(Dispatchers.IO) {
+                    synchronized(lock(key)) {
+                        if (startedRevision != revision(key).get() ||
+                            activeListener(context) != key.listener ||
+                            isPlaylistPendingDeleted(key.listener, key.browseId)
+                        ) null
+                        else {
+                            val latest = readLocked(context, key) ?: cached
+                            val settledUnchanged = reconcilePending(
+                                key = key,
+                                mergedSongs = latest.songs,
+                                fetchedServerSongs = probe.songs,
+                                serverIsComplete = probe.continuation == null,
+                            )
+                            if (headerArtChanged || headerTitleChanged || headerSubtitleChanged || headerLibraryChanged) {
                                 val hasPending = settledUnchanged.remainingPending.isNotEmpty() ||
                                     hasPendingMutations(key.listener, key.browseId)
                                 val updated = latest.copy(
-                                    title = probe.header?.title?.takeIf(String::isNotBlank) ?: latest.title,
+                                    title = effectiveTitle(
+                                        key.listener,
+                                        key.browseId,
+                                        probe.header?.title?.takeIf(String::isNotBlank) ?: latest.title,
+                                    ),
                                     subtitle = resolveSyncedSubtitle(
                                         serverSubtitle = probe.header?.subtitle,
                                         localSubtitle = latest.subtitle,
@@ -625,19 +902,21 @@ object PlaylistSnapshotCache {
                                 )
                                 writeLocked(context, key, updated)
                                 updated
+                            } else {
+                                null
                             }
                         }
                     }
-                    if (refreshed != null) {
-                        updatesFlow.emit(Update(
-                            key.listener, key.browseId, refreshed.songs, continuation = null,
-                            complete = true, owned = refreshed.owned,
-                            title = refreshed.title, subtitle = refreshed.subtitle,
-                            thumbnailUrl = refreshed.thumbnailUrl,
-                            library = refreshed.library,
-                            isExternalSync = true,
-                        ))
-                    }
+                }
+                if (refreshed != null) {
+                    updatesFlow.emit(Update(
+                        key.listener, key.browseId, refreshed.songs, continuation = null,
+                        complete = true, owned = refreshed.owned,
+                        title = refreshed.title, subtitle = refreshed.subtitle,
+                        thumbnailUrl = refreshed.thumbnailUrl,
+                        library = refreshed.library,
+                        isExternalSync = true,
+                    ))
                 }
                 Log.d(TAG, "Playlist unchanged on Page 1; retaining cache")
                 return
@@ -652,53 +931,24 @@ object PlaylistSnapshotCache {
                     hasContinuation = probe.continuation != null,
                 )
                 if (headMerge.anchored) {
-                    val reconciled = reconcilePending(
-                        key = key,
-                        mergedSongs = headMerge.merged,
-                        fetchedServerSongs = probe.songs,
-                        serverIsComplete = headMerge.complete,
-                    )
-                    val headDated = if (newestFirst) {
-                        // VLLM (Liked Music) is server-ordered newest-first and cannot be
-                        // remotely reordered; derive ordinals directly from server position so
-                        // old tail tracks uncovered later never jump above newly liked songs.
-                        preservePlaylistAddedOrder(
-                            null,
-                            reconciled.songs.map { it.copy(playlistAddedOrdinal = null) },
-                            newestFirst = true,
-                        )
-                    } else {
-                        preservePlaylistAddedOrder(
-                            cached.songs,
-                            reconciled.songs,
-                            newestFirst = false,
-                        )
-                    }
-                    val headSnapshot = Snapshot(
-                        songs = headDated,
-                        checkedAt = if (headMerge.complete) System.currentTimeMillis() else cached.checkedAt,
-                        title = probe.header?.title?.takeIf(String::isNotBlank) ?: cached.title,
-                        subtitle = probe.header?.subtitle?.takeIf(String::isNotBlank) ?: cached.subtitle,
-                        thumbnailUrl = probe.header?.thumbnailUrl?.takeIf(String::isNotBlank) ?: cached.thumbnailUrl,
-                        owned = probe.owned ?: cached.owned,
-                        library = effectiveLibraryState(key.listener, key.browseId, probe.library, cached.library),
-                    )
+                    // Pure read-only preview outside lock; settlement runs strictly once under lock(key).
                     val headDelta = withContext(Dispatchers.IO) {
                         synchronized(lock(key)) {
                             if (startedRevision != revision(key).get() ||
-                                activeListener(context) != key.listener) null
+                                activeListener(context) != key.listener ||
+                                isPlaylistPendingDeleted(key.listener, key.browseId)
+                            ) null
                             else {
-                                // Re-reconcile under lock(key) so any local add/remove that landed
-                                // after the probe started is never overwritten.
                                 val finalReconciled = reconcilePending(
                                     key = key,
-                                    mergedSongs = headSnapshot.songs,
+                                    mergedSongs = headMerge.merged,
                                     fetchedServerSongs = probe.songs,
                                     serverIsComplete = headMerge.complete,
                                 )
-                                val finalSongs = if (finalReconciled.songs === headSnapshot.songs) {
-                                    headSnapshot.songs
-                                } else if (newestFirst) {
+                                val finalSongs = if (newestFirst) {
+                                    // VLLM (Liked Music) is server-ordered newest-first and cannot be
+                                    // remotely reordered; derive ordinals directly from server position so
+                                    // old tail tracks uncovered later never jump above newly liked songs.
                                     preservePlaylistAddedOrder(
                                         null,
                                         finalReconciled.songs.map { it.copy(playlistAddedOrdinal = null) },
@@ -706,7 +956,7 @@ object PlaylistSnapshotCache {
                                     )
                                 } else {
                                     preservePlaylistAddedOrder(
-                                        headSnapshot.songs,
+                                        cached.songs,
                                         finalReconciled.songs,
                                         newestFirst = false,
                                     )
@@ -714,13 +964,22 @@ object PlaylistSnapshotCache {
                                 val previous = readLocked(context, key)
                                 val committedSubtitle = resolveSyncedSubtitle(
                                     serverSubtitle = probe.header?.subtitle,
-                                    localSubtitle = previous?.subtitle ?: headSnapshot.subtitle,
+                                    localSubtitle = previous?.subtitle ?: cached.subtitle,
                                     committedSize = finalSongs.size,
                                     hasPending = finalReconciled.remainingPending.isNotEmpty(),
                                 )
-                                val committedSnapshot = headSnapshot.copy(
+                                val committedSnapshot = Snapshot(
                                     songs = finalSongs,
+                                    checkedAt = if (headMerge.complete) System.currentTimeMillis() else cached.checkedAt,
+                                    title = effectiveTitle(
+                                        key.listener,
+                                        key.browseId,
+                                        probe.header?.title?.takeIf(String::isNotBlank) ?: previous?.title ?: cached.title,
+                                    ),
                                     subtitle = committedSubtitle,
+                                    thumbnailUrl = probe.header?.thumbnailUrl?.takeIf(String::isNotBlank) ?: previous?.thumbnailUrl ?: cached.thumbnailUrl,
+                                    owned = probe.owned ?: previous?.owned ?: cached.owned,
+                                    library = effectiveLibraryState(key.listener, key.browseId, probe.library, previous?.library ?: cached.library),
                                 )
                                 val prevIds = previous?.songs?.mapTo(HashSet()) { it.videoId }.orEmpty()
                                 val nextIds = committedSnapshot.songs.mapTo(HashSet()) { it.videoId }
@@ -751,12 +1010,13 @@ object PlaylistSnapshotCache {
                             isExternalSync = true,
                         ))
                     }
+                    val committedSize = headDelta?.snapshot?.songs?.size ?: headMerge.merged.size
                     val summary = PlaylistMetadata.fromHeader(probe.header?.subtitle)
                     val headerCount = summary.count
-                    val pendingCount = reconciled.remainingPending.size
+                    val pendingCount = pendingSnapshot(key).size
                     val countMatches = headerCount == null ||
-                        headerCount == headDated.size ||
-                        (pendingCount > 0 && abs(headerCount - headDated.size) <= pendingCount)
+                        headerCount == committedSize ||
+                        (pendingCount > 0 && abs(headerCount - committedSize) <= pendingCount)
                     if (headMerge.complete || (!checkOnReturn && countMatches)) {
                         if (headMerge.complete && checkOnReturn) {
                             lastReturnFullCheck[key] = System.currentTimeMillis()
@@ -779,16 +1039,17 @@ object PlaylistSnapshotCache {
 
         // Only first-time loads stream partial rows to the UI; an existing full
         // cache must never be replaced by a partial refresh or a failed scan.
+        // Progressive emits apply pending mutations read-only (never settling them).
         val progressive = cached == null
         if (progressive) {
             val rawProgress = builder.progress()
-            val reconciledProgress = reconcilePending(
-                key = key,
+            val overlaidProgress = applyPendingPlaylistOverlay(
                 mergedSongs = rawProgress,
-                fetchedServerSongs = rawProgress,
-                serverIsComplete = first.continuation == null,
-            ).songs
-            val datedProgress = preservePlaylistAddedOrder(null, reconciledProgress, newestFirst = newestFirst)
+                pending = pendingSnapshot(key),
+                nowMs = nowMonoMs(),
+                ttlMs = PENDING_MUTATION_TTL_MS,
+            )
+            val datedProgress = preservePlaylistAddedOrder(null, overlaidProgress, newestFirst = newestFirst)
             updatesFlow.emit(Update(
                 key.listener, key.browseId, datedProgress, first.continuation,
                 complete = false, owned = first.owned,
@@ -797,7 +1058,7 @@ object PlaylistSnapshotCache {
         var token = first.continuation
         var pages = 1
         while (token != null) {
-            if (activeListener(context) != key.listener) return
+            if (activeListener(context) != key.listener || isPlaylistPendingDeleted(key.listener, key.browseId)) return
             if (pages++ >= MAX_SCAN_PAGES) return
             delay(INTER_PAGE_DELAY_MS)
             val page = YtMusicRepository.moreSongs(token).getOrNull() ?: return
@@ -805,13 +1066,13 @@ object PlaylistSnapshotCache {
             token = page.continuation
             if (progressive) {
                 val rawProgress = builder.progress()
-                val reconciledProgress = reconcilePending(
-                    key = key,
+                val overlaidProgress = applyPendingPlaylistOverlay(
                     mergedSongs = rawProgress,
-                    fetchedServerSongs = rawProgress,
-                    serverIsComplete = token == null,
-                ).songs
-                val datedProgress = preservePlaylistAddedOrder(null, reconciledProgress, newestFirst = newestFirst)
+                    pending = pendingSnapshot(key),
+                    nowMs = nowMonoMs(),
+                    ttlMs = PENDING_MUTATION_TTL_MS,
+                )
+                val datedProgress = preservePlaylistAddedOrder(null, overlaidProgress, newestFirst = newestFirst)
                 updatesFlow.emit(Update(
                     key.listener, key.browseId, datedProgress, token,
                     complete = false, owned = first.owned,
@@ -819,37 +1080,14 @@ object PlaylistSnapshotCache {
             }
         }
         val complete = builder.completeSnapshot() ?: return
-        val reconciledComplete = reconcilePending(
-            key = key,
-            mergedSongs = complete,
-            fetchedServerSongs = complete,
-            serverIsComplete = true,
-        ).songs
-        val dated = if (newestFirst) {
-            preservePlaylistAddedOrder(
-                null,
-                reconciledComplete.map { it.copy(playlistAddedOrdinal = null) },
-                newestFirst = true,
-            )
-        } else {
-            preservePlaylistAddedOrder(cached?.songs, reconciledComplete, newestFirst = false)
-        }
-        val newSnapshot = Snapshot(
-            songs = dated,
-            checkedAt = System.currentTimeMillis(),
-            title = first.header?.title ?: cached?.title,
-            subtitle = first.header?.subtitle ?: cached?.subtitle,
-            thumbnailUrl = first.header?.thumbnailUrl ?: cached?.thumbnailUrl,
-            owned = first.owned ?: cached?.owned,
-            library = effectiveLibraryState(key.listener, key.browseId, first.library, cached?.library),
-        )
         val changeResult = withContext(Dispatchers.IO) {
             synchronized(lock(key)) {
                 if (startedRevision != revision(key).get() ||
-                    activeListener(context) != key.listener) null
+                    activeListener(context) != key.listener ||
+                    isPlaylistPendingDeleted(key.listener, key.browseId)
+                ) null
                 else {
-                    // Re-reconcile under lock(key) against live pending mutations so any
-                    // local like/add/remove that occurred mid-scan is preserved cleanly.
+                    // Single atomic settlement under lock(key) after revision/listener checks.
                     val lockedResult = reconcilePending(
                         key = key,
                         mergedSongs = complete,
@@ -857,6 +1095,7 @@ object PlaylistSnapshotCache {
                         serverIsComplete = true,
                     )
                     val lockedReconciled = lockedResult.songs
+                    val previous = readLocked(context, key)
                     val finalDated = if (newestFirst) {
                         preservePlaylistAddedOrder(
                             null,
@@ -864,18 +1103,32 @@ object PlaylistSnapshotCache {
                             newestFirst = true,
                         )
                     } else {
-                        preservePlaylistAddedOrder(cached?.songs, lockedReconciled, newestFirst = false)
+                        preservePlaylistAddedOrder(previous?.songs ?: cached?.songs, lockedReconciled, newestFirst = false)
                     }
                     // Persist the successful check time, but don't ask the UI to
                     // rebuild the full playlist when nothing visible changed.
-                    val previous = readLocked(context, key)
-                    val committedSnapshot = newSnapshot.copy(
+                    val committedSnapshot = Snapshot(
                         songs = finalDated,
+                        checkedAt = System.currentTimeMillis(),
+                        title = effectiveTitle(
+                            key.listener,
+                            key.browseId,
+                            first.header?.title?.takeIf(String::isNotBlank) ?: previous?.title ?: cached?.title,
+                        ),
                         subtitle = resolveSyncedSubtitle(
                             serverSubtitle = first.header?.subtitle,
                             localSubtitle = previous?.subtitle ?: cached?.subtitle,
                             committedSize = finalDated.size,
                             hasPending = lockedResult.remainingPending.isNotEmpty(),
+                        ),
+                        thumbnailUrl = first.header?.thumbnailUrl?.takeIf(String::isNotBlank)
+                            ?: previous?.thumbnailUrl ?: cached?.thumbnailUrl,
+                        owned = first.owned ?: previous?.owned ?: cached?.owned,
+                        library = effectiveLibraryState(
+                            key.listener,
+                            key.browseId,
+                            first.library,
+                            previous?.library ?: cached?.library,
                         ),
                     )
                     val prevIds = previous?.songs?.mapTo(HashSet()) { it.videoId }.orEmpty()
@@ -950,7 +1203,7 @@ object PlaylistSnapshotCache {
         thumbnailForSongs: ((List<Song>, String?) -> String?)? = null,
         transform: (List<Song>) -> List<Song>,
     ): Job {
-        val key = Key(listener, browseId)
+        val key = Key(listener, normalizeOnlineBrowseId(browseId))
         recordPendingAll(key, mutations)
         notifyExternalPlaylistChange()
         // Do NOT bump discard revision: an in-flight multi-page scan reconciles
@@ -992,7 +1245,7 @@ object PlaylistSnapshotCache {
         notifyExternalPlaylistChange()
         return mutateInternal(
             context = context,
-            key = Key(listener, browseId),
+            key = Key(listener, normalizeOnlineBrowseId(browseId)),
             forceFullRecheck = forceFullRecheck,
             resetProbeCooldown = forceFullRecheck,
             bumpDiscardRevision = true,
@@ -1010,7 +1263,6 @@ object PlaylistSnapshotCache {
         thumbnailForSongs: ((List<Song>, String?) -> String?)? = null,
         transform: (List<Song>) -> List<Song>,
     ): Job {
-        if (bumpDiscardRevision) revision(key).incrementAndGet()
         if (resetProbeCooldown) {
             lastMetadataProbe.remove(key)
         } else {
@@ -1025,7 +1277,10 @@ object PlaylistSnapshotCache {
             val addedIds: Set<String>
             val removedIds: Set<String>
             synchronized(lock(key)) {
+                // Only bump revision when a cached snapshot actually exists; never cancel an
+                // in-flight first-load sync for an uncached playlist.
                 current = readLocked(appContext, key) ?: return@enqueueMutation
+                if (bumpDiscardRevision) revision(key).incrementAndGet()
                 val nextSongs = preservePlaylistAddedOrder(
                     current.songs,
                     transform(current.songs),
@@ -1080,8 +1335,11 @@ object PlaylistSnapshotCache {
         subtitle: String? = null,
         thumbnailUrl: String? = null,
     ): Job {
-        val key = Key(listener, browseId)
-        revision(key).incrementAndGet()
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        if (!title.isNullOrBlank()) {
+            recordPlaylistRenamed(listener, normalizedBrowseId, title)
+        }
         notifyExternalPlaylistChange()
         val appContext = context.applicationContext ?: context
         return enqueueMutation(key) {
@@ -1089,6 +1347,7 @@ object PlaylistSnapshotCache {
             val updated: Snapshot
             synchronized(lock(key)) {
                 val current = readLocked(appContext, key) ?: return@enqueueMutation
+                revision(key).incrementAndGet()
                 updated = current.copy(
                     title = title ?: current.title,
                     subtitle = subtitle ?: current.subtitle,
@@ -1098,7 +1357,7 @@ object PlaylistSnapshotCache {
             }
             updatesFlow.emit(Update(
                 listener = listener,
-                browseId = browseId,
+                browseId = normalizedBrowseId,
                 songs = updated.songs,
                 continuation = null,
                 complete = true,
@@ -1115,6 +1374,8 @@ object PlaylistSnapshotCache {
     /**
      * Persists a confirmed Add/Remove Library toggle immediately into the cached snapshot
      * without bumping the sync revision, so an in-flight multi-page load is never discarded.
+     * Keeps the timed override in [libraryOverrides] for [LIBRARY_OVERRIDE_TTL_MS] so stale
+     * Page-1 probes cannot immediately revert the confirmed toggle.
      */
     fun updateLibraryState(
         context: Context,
@@ -1122,8 +1383,9 @@ object PlaylistSnapshotCache {
         browseId: String,
         library: LibraryState,
     ): Job {
-        val key = Key(listener, browseId)
-        libraryOverrides[key] = library
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
+        libraryOverrides[key] = TimedLibraryOverride(library, nowMonoMs())
         notifyExternalPlaylistChange()
         val appContext = context.applicationContext ?: context
         return enqueueMutation(key) {
@@ -1137,16 +1399,14 @@ object PlaylistSnapshotCache {
                     return@enqueueMutation
                 }
                 if (current.library == library) {
-                    libraryOverrides.remove(key, library)
                     return@enqueueMutation
                 }
                 updated = current.copy(library = library)
                 writeLocked(appContext, key, updated)
-                libraryOverrides.remove(key, library)
             }
             updatesFlow.emit(Update(
                 listener = listener,
-                browseId = browseId,
+                browseId = normalizedBrowseId,
                 songs = updated.songs,
                 continuation = null,
                 complete = true,
@@ -1171,10 +1431,11 @@ object PlaylistSnapshotCache {
         thumbnailUrl: String? = null,
         owned: Boolean = true,
     ): Job {
-        val key = Key(listener, browseId)
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
         revision(key).incrementAndGet()
         notifyExternalPlaylistChange()
-        val newestFirst = isNewestFirstPlaylist(browseId)
+        val newestFirst = isNewestFirstPlaylist(normalizedBrowseId)
         val appContext = context.applicationContext ?: context
         return enqueueMutation(key) {
             if (activeListener(appContext) != key.listener) return@enqueueMutation
@@ -1192,7 +1453,7 @@ object PlaylistSnapshotCache {
             }
             updatesFlow.emit(Update(
                 listener = listener,
-                browseId = browseId,
+                browseId = normalizedBrowseId,
                 songs = snapshot.songs,
                 continuation = null,
                 complete = true,
@@ -1206,9 +1467,13 @@ object PlaylistSnapshotCache {
     }
 
     fun remove(context: Context, listener: String, browseId: String): Job {
-        val key = Key(listener, browseId)
+        val normalizedBrowseId = normalizeOnlineBrowseId(browseId)
+        val key = Key(listener, normalizedBrowseId)
         revision(key).incrementAndGet()
         notifyExternalPlaylistChange()
+        recordPlaylistDeleted(listener, normalizedBrowseId)
+        synchronized(jobs) { jobs.remove(key)?.cancel() }
+        libraryOverrides.remove(key)
         lastMetadataProbe.remove(key)
         lastReturnFullCheck.remove(key)
         synchronized(pendingLock) { pendingMutations.remove(key) }

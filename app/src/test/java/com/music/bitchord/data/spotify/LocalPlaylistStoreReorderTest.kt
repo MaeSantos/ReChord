@@ -101,6 +101,19 @@ class LocalPlaylistStoreReorderTest {
     }
 
     @Test
+    fun addSongsRespectsDedupeAndAllowDuplicates() {
+        val a = song("a")
+        val b = song("b")
+        val created = LocalPlaylistStore.savePlaylist("Imported", listOf(a))
+
+        assertEquals(1, LocalPlaylistStore.addSongs(created.browseId, listOf(a, b), allowDuplicates = false))
+        assertEquals(listOf("a", "b"), LocalPlaylistStore.getPlaylist(created.browseId)?.songs?.map { it.videoId })
+
+        assertEquals(1, LocalPlaylistStore.addSongs(created.browseId, listOf(a), allowDuplicates = true))
+        assertEquals(listOf("a", "b", "a"), LocalPlaylistStore.getPlaylist(created.browseId)?.songs?.map { it.videoId })
+    }
+
+    @Test
     fun rapidUpwardDragWaitsForTheNewPositionsOfDuplicateTracks() {
         val entries = buildReorderEntries(listOf(song("a"), song("b"), song("c"), song("a"))).toMutableList()
 

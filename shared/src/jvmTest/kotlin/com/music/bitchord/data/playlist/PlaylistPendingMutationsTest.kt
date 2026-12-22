@@ -230,4 +230,43 @@ class PlaylistPendingMutationsTest {
         assertEquals(listOf("v2", "v1"), reconciled.songs.map { it.videoId })
         assertTrue(reconciled.remainingPending.values.any { it is PendingPlaylistMutation.Added && it.videoId == "v1" })
     }
+
+    @Test
+    fun `null setVideoId removal hides only one duplicate copy and read-only overlay never mutates pending`() {
+        val pending = recordPendingMutation(
+            emptyMap(),
+            PendingPlaylistMutation.Removed(videoId = "dup", setVideoId = null, confirmedAtMs = 1_000L),
+        )
+        val serverWithTwoCopies = listOf(song("dup", "s1"), song("other", "s2"), song("dup", "s3"))
+        val overlaid = applyPendingPlaylistOverlay(
+            mergedSongs = serverWithTwoCopies,
+            pending = pending,
+            nowMs = 5_000L,
+            ttlMs = 90_000L,
+        )
+        assertEquals(listOf("other", "dup"), overlaid.map { it.videoId })
+        assertEquals("s3", overlaid[1].setVideoId)
+    }
+
+    @Test
+    fun `concurrent null setVideoId removal of A does not block fallback null-row drop for resolved removal of B`() {
+        var pending = recordPendingMutation(
+            emptyMap(),
+            PendingPlaylistMutation.Removed(videoId = "A", setVideoId = null, confirmedAtMs = 1_000L),
+        )
+        pending = recordPendingMutation(
+            pending,
+            PendingPlaylistMutation.Removed(videoId = "B", setVideoId = "sB", confirmedAtMs = 2_000L),
+        )
+        val cached = listOf(song("A", "sA"), song("B", null), song("C", "sC"))
+        val reconciled = reconcilePlaylistWithPendingMutations(
+            mergedSongs = cached,
+            pending = pending,
+            nowMs = 5_000L,
+            ttlMs = 90_000L,
+            serverIsComplete = false,
+            fetchedServerSongs = emptyList(),
+        )
+        assertEquals(listOf("C"), reconciled.songs.map { it.videoId })
+    }
 }

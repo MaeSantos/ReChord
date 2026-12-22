@@ -172,4 +172,15 @@ class PlaylistMembershipIndexTest {
         assertEquals(1, remaining.size)
         assertEquals(withDup[0].playlistAddedOrdinal, remaining[0].playlistAddedOrdinal)
     }
+
+    @Test
+    fun onOnlineSongRemovedUpdatesMembershipImmediately() {
+        PlaylistMembershipIndex.setOnlineSnapshotsForTesting(
+            listener = "acct-1",
+            browseIds = setOf("VLPL_1"),
+            songsByBrowseId = mapOf("VLPL_1" to listOf(onlineSong("v1"), onlineSong("v2"))),
+        )
+        PlaylistMembershipIndex.onOnlineSongRemoved("acct-1", "VLPL_1", "v1")
+        assertEquals(setOf("v2"), PlaylistMembershipIndex.memberKeys.value)
+    }
 }

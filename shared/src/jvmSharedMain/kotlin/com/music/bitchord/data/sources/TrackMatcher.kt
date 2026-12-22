@@ -112,8 +112,18 @@ object TrackMatcher {
         return primary.takeUnless { it in YOUTUBE_TYPE_LABELS }.orEmpty()
     }
 
+    /** Whether [artist] carries a usable artist credit rather than a blank or placeholder label. */
+    fun hasKnownArtist(artist: String): Boolean {
+        val normalized = normalize(artist).trim()
+        if (normalized.isEmpty() || normalized in UNKNOWN_ARTISTS || normalized in YOUTUBE_TYPE_LABELS) {
+            return false
+        }
+        return artistNames(artist).isNotEmpty()
+    }
+
     /** Whether both credits name at least one of the same artists. */
     fun sharesArtist(wanted: String, got: String): Boolean {
+        if (!hasKnownArtist(wanted) || !hasKnownArtist(got)) return false
         val want = artistNames(wanted)
         val have = artistNames(got)
         return want.isNotEmpty() && have.isNotEmpty() &&
@@ -153,17 +163,38 @@ object TrackMatcher {
      */
     fun bestOfficialCounterpart(candidates: List<Song>, target: Target): Song? {
         val wanted = parseTitle(target.title, target.artist)
-        if (wanted.core.isEmpty()) return null
+        if (wanted.core.isEmpty() || !hasKnownArtist(target.artist)) return null
         return candidates
             .mapNotNull { candidate ->
                 val got = parseTitle(candidate.title, candidate.artist)
-                if (wanted.core != got.core || wanted.versions != got.versions) return@mapNotNull null
+                val coreMatches = wanted.core == got.core ||
+                    romajiOf(wanted.core) == romajiOf(got.core) ||
+                    isTranslationMatch(wanted, got)
+                if (!coreMatches) return@mapNotNull null
+                val albumMarks = albumVersionMarkers(candidate.albumName)
+                val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
+                    (albumMarks intersect wanted.versions)
+                if (wanted.versions != effectiveVersions) return@mapNotNull null
+                if (!sharesArtist(target.artist, candidate.artist)) return@mapNotNull null
                 val artist = artistScore(target.artist, candidate.artist) ?: return@mapNotNull null
-                val duration = target.durationSec?.let { expected ->
-                    secondsOf(candidate.durationText)?.let { actual -> -abs(expected - actual) }
-                        ?: -120
+                val explicit = explicitScore(target.isExplicit, candidate.isExplicit) ?: return@mapNotNull null
+                val actualSec = secondsOf(candidate.durationText)
+                val expectedSec = target.durationSec
+                if (expectedSec != null && actualSec != null) {
+                    // Reject extreme length mismatches (e.g. a 45s skit/snippet
+                    // or a 10m medley matched to a 3m song) while still allowing
+                    // short-film music videos with extended visual intros/outros.
+                    if ((actualSec < 60 && expectedSec >= 120) || (expectedSec < 60 && actualSec >= 120)) {
+                        return@mapNotNull null
+                    }
+                    if (maxOf(expectedSec, actualSec) > minOf(expectedSec, actualSec) * 3) {
+                        return@mapNotNull null
+                    }
+                }
+                val duration = expectedSec?.let { expected ->
+                    actualSec?.let { actual -> -abs(expected - actual) } ?: -120
                 } ?: 0
-                candidate to (artist * 1_000 + duration)
+                candidate to (artist * 1_000 + explicit * 10 + duration)
             }
             .sortedByDescending { it.second }
             .firstOrNull()
@@ -232,23 +263,17 @@ object TrackMatcher {
         if (wanted.core.isBlank() || got.core.isBlank()) return null
         // Same word, different script: katakana vs romaji is bridged by
         // Hepburn transliteration; kanji has no algorithmic reading and stays
-        // exact-only. Past that, a guarded containment absorbs minor
-        // punctuation and symbol differences. A bracketed translation is the
-        // same title in another script: the bracket word lives in
-        // [TitleParts.context], so a core appearing verbatim as the other
-        // side's context is accepted — but only across scripts (CJK-only vs
-        // Latin), so same-script packaging never rescues a different title.
+        // exact-only. A bracketed translation is the same title in another
+        // script: the bracket word lives in [TitleParts.context], so a core
+        // appearing verbatim as the other side's context is accepted — only
+        // across scripts (CJK-only vs Latin). Loose substring containment is
+        // deliberately forbidden so distinct titles ("Love You" vs "Love You So",
+        // "Starboy" vs "Starboys") never cross-match.
         val isTitleMatch = when {
             wanted.core == got.core -> true
             romajiOf(wanted.core) == romajiOf(got.core) -> true
             isTranslationMatch(wanted, got) -> true
-            wanted.core.length <= 3 || got.core.length <= 3 -> false
-            else -> {
-                val shorter = minOf(wanted.core.length, got.core.length)
-                val longer = maxOf(wanted.core.length, got.core.length)
-                shorter * 4 >= longer * 3 &&
-                    (wanted.core.contains(got.core) || got.core.contains(wanted.core))
-            }
+            else -> false
         }
         if (!isTitleMatch) return null
         // Direction matters both ways round: asking for the album cut must not
@@ -1028,6 +1053,11 @@ object TrackMatcher {
     /** Where YouTube Music prints a type instead of an artist: "… — Música". */
     private val YOUTUBE_TYPE_LABELS = setOf(
         "música", "musica", "vídeo", "video", "song", "album", "álbum", "artista", "artist",
+    )
+
+    /** Placeholder artist strings that carry no real artist identity. */
+    private val UNKNOWN_ARTISTS = setOf(
+        "unknown artist", "unknown", "various artists", "various",
     )
 
     /** Packaging words, worth nothing as a tie-break because everything has them. */

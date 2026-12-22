@@ -311,4 +311,187 @@ class DownloadIdentityGuardTest {
         assertFalse(matched)
         assertFalse("Lazy owner scan must not run when savedUriMatchesSong already passes", scanned)
     }
+
+    @Test
+    fun `rejects cross-linked offline-hls directory and 2-char stem containment`() {
+        val otherHash = offlinePackageDirName("otherVid123")
+        val wantedHash = offlinePackageDirName("wantedVid999")
+        assertFalse(
+            Downloads.savedUriMatchesSong(
+                uriString = "file:///data/user/0/com.rechord/files/offline-hls/$otherHash/playlist.m3u8",
+                expectedTitle = "Lifetime",
+                expectedArtist = "Ben&Ben",
+                videoId = "wantedVid999",
+            ),
+        )
+        assertTrue(
+            Downloads.savedUriMatchesSong(
+                uriString = "file:///data/user/0/com.rechord/files/offline-hls/$wantedHash/playlist.m3u8",
+                expectedTitle = "Lifetime",
+                expectedArtist = "Ben&Ben",
+                videoId = "wantedVid999",
+            ),
+        )
+        assertFalse(
+            Downloads.savedUriMatchesSong(
+                uriString = "file:///storage/emulated/0/Music/Me.opus",
+                expectedTitle = "Remember Me",
+                expectedArtist = "Coco",
+            ),
+        )
+    }
+
+    @Test
+    fun `offline-hls preserves video-catalogue alias with differing packaging while rejecting cross-linked wrong song`() {
+        val ownerId = "vid_video_1"
+        val aliasId = "vid_audio_1"
+        val wrongId = "vid_wrong_9"
+        val hlsUri = "file:///data/user/0/com.rechord/files/offline-hls/${offlinePackageDirName(ownerId)}/playlist.m3u8"
+        val copies = mapOf(
+            ownerId to listOf(SavedCopy(hlsUri, "")),
+            aliasId to listOf(SavedCopy(hlsUri, "")),
+            wrongId to listOf(SavedCopy(hlsUri, "")),
+        )
+        val metadata = mapOf(
+            ownerId to SavedSongMetadata(
+                videoId = ownerId,
+                title = "Hanumankind - Big Dawgs (Official Video)",
+                artist = "HanumankindVEVO",
+                durationText = "6:31",
+                uri = hlsUri,
+            ),
+            aliasId to SavedSongMetadata(
+                videoId = aliasId,
+                title = "Big Dawgs",
+                artist = "Hanumankind, Kalmi",
+                durationText = "3:11",
+                uri = hlsUri,
+            ),
+            wrongId to SavedSongMetadata(
+                videoId = wrongId,
+                title = "Lifetime (Reimagined)",
+                artist = "Ben&Ben",
+                durationText = "4:08",
+                uri = hlsUri,
+            ),
+        )
+
+        // Legitimate video+catalogue alias survives intact.
+        assertFalse(
+            Downloads.isCorruptedDownloadPointer(
+                videoId = aliasId,
+                uriString = hlsUri,
+                expectedTitle = "Big Dawgs",
+                expectedArtist = "Hanumankind, Kalmi",
+                displayName = null,
+                relativeFolder = "",
+                customTagged = false,
+                allCopies = copies,
+                allMeta = metadata,
+            ),
+        )
+        // Cross-linked completely different song sharing the same HLS package is rejected.
+        assertTrue(
+            Downloads.isCorruptedDownloadPointer(
+                videoId = wrongId,
+                uriString = hlsUri,
+                expectedTitle = "Lifetime (Reimagined)",
+                expectedArtist = "Ben&Ben",
+                displayName = null,
+                relativeFolder = "",
+                customTagged = true,
+                allCopies = copies,
+                allMeta = metadata,
+            ),
+        )
+        // Same-artist different song with "Artist - Title (Official Video)" format is also rejected.
+        val sameArtistWrongId = "vid_same_artist_wrong"
+        val copiesWithSameArtist = copies + (sameArtistWrongId to listOf(SavedCopy(hlsUri, "")))
+        val metaWithSameArtist = metadata + (
+            sameArtistWrongId to SavedSongMetadata(
+                videoId = sameArtistWrongId,
+                title = "Hanumankind - Run It Up (Official Video)",
+                artist = "HanumankindVEVO",
+                durationText = "3:20",
+                uri = hlsUri,
+            )
+            )
+        assertTrue(
+            Downloads.isCorruptedDownloadPointer(
+                videoId = sameArtistWrongId,
+                uriString = hlsUri,
+                expectedTitle = "Hanumankind - Run It Up (Official Video)",
+                expectedArtist = "HanumankindVEVO",
+                displayName = null,
+                relativeFolder = "",
+                customTagged = false,
+                allCopies = copiesWithSameArtist,
+                allMeta = metaWithSameArtist,
+            ),
+        )
+        // Cross-artist same title ("Home" by different artists) is also rejected.
+        val homeOwner = "vid_home_a"
+        val homeWrong = "vid_home_b"
+        val homeUri = "file:///data/user/0/com.rechord/files/offline-hls/${offlinePackageDirName(homeOwner)}/playlist.m3u8"
+        val homeCopies = mapOf(
+            homeOwner to listOf(SavedCopy(homeUri, "")),
+            homeWrong to listOf(SavedCopy(homeUri, "")),
+        )
+        val homeMeta = mapOf(
+            homeOwner to SavedSongMetadata(homeOwner, "Home", "Edward Sharpe", uri = homeUri),
+            homeWrong to SavedSongMetadata(homeWrong, "Home", "Michael Buble", uri = homeUri),
+        )
+        assertTrue(
+            Downloads.isCorruptedDownloadPointer(
+                videoId = homeWrong,
+                uriString = homeUri,
+                expectedTitle = "Home",
+                expectedArtist = "Michael Buble",
+                displayName = null,
+                relativeFolder = "",
+                customTagged = false,
+                allCopies = homeCopies,
+                allMeta = homeMeta,
+            ),
+        )
+
+        // Cold-start pruneMismatchedDownloadLinks preserves the legitimate HLS alias and prunes only wrongId.
+        val (prunedCopies, prunedMeta) = Downloads.pruneMismatchedDownloadLinks(copies, metadata)
+        assertEquals(listOf(SavedCopy(hlsUri, "")), prunedCopies[ownerId])
+        assertEquals(listOf(SavedCopy(hlsUri, "")), prunedCopies[aliasId])
+        assertNull(prunedCopies[wrongId])
+        assertNull(prunedMeta[wrongId])
+    }
+
+    @Test
+    fun `existingCopy rejects explicit and instrumental mismatches across videoIds`() {
+        val cleanUri = "file:///data/user/0/com.rechord.app/files/downloads/01%20-%20The%20Weeknd%20-%20Starboy.opus"
+        val copies = mapOf("vid_clean" to listOf(SavedCopy(cleanUri, "")))
+        val metadata = mapOf(
+            "vid_clean" to SavedSongMetadata(
+                videoId = "vid_clean",
+                title = "Starboy",
+                artist = "The Weeknd",
+                durationText = "3:50",
+                uri = cleanUri,
+                isExplicit = false,
+            ),
+        )
+        val explicitSong = Song(
+            videoId = "vid_explicit",
+            title = "Starboy",
+            artist = "The Weeknd",
+            thumbnailUrl = null,
+            durationText = "3:50",
+            isExplicit = true,
+        )
+        assertNull(
+            Downloads.existingCopy(
+                song = explicitSong,
+                copies = copies,
+                metadata = metadata,
+                mode = com.music.bitchord.data.settings.DownloadSaveMode.PRIVATE,
+            ),
+        )
+    }
 }

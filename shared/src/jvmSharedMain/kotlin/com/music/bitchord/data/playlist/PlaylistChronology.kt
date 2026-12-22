@@ -27,43 +27,66 @@ fun preservePlaylistAddedOrder(
         val fallback = if (newestFirst) (previous.size - index).toLong() else (index + 1).toLong()
         song.copy(playlistAddedOrdinal = song.playlistAddedOrdinal ?: fallback)
     }
-    val known = baseline.associateBy(::playlistEntryKey)
-    val knownWithoutSetId = baseline
-        .filter { it.setVideoId.isNullOrBlank() }
-        .associateBy { it.videoId }
-    fun existingOrdinal(song: Song): Long? =
-        known[playlistEntryKey(song)]?.playlistAddedOrdinal
-            ?: knownWithoutSetId[song.videoId]?.playlistAddedOrdinal
+    val known = baseline
+        .filter { !it.setVideoId.isNullOrBlank() }
+        .associateBy(::playlistEntryKey)
+    val knownWithoutSetId = HashMap<String, ArrayDeque<Long>>()
+    for (song in baseline) {
+        if (song.setVideoId.isNullOrBlank()) {
+            val ord = song.playlistAddedOrdinal ?: continue
+            knownWithoutSetId.getOrPut(song.videoId) { ArrayDeque() }.addLast(ord)
+        }
+    }
+    // Resolve exact setVideoId matches first, then consume each null-setVideoId
+    // baseline ordinal at most once so duplicate rows (with or without setVideoId)
+    // never collapse onto the same ordinal.
+    val resolvedOrdinals = arrayOfNulls<Long>(incoming.size)
+    for (i in incoming.indices) {
+        val song = incoming[i]
+        if (song.setVideoId.isNullOrBlank()) continue
+        val exact = known[playlistEntryKey(song)]?.playlistAddedOrdinal
+        if (exact != null) {
+            resolvedOrdinals[i] = exact
+        }
+    }
+    for (i in incoming.indices) {
+        if (resolvedOrdinals[i] != null) continue
+        val queue = knownWithoutSetId[incoming[i].videoId]
+        if (!queue.isNullOrEmpty()) {
+            resolvedOrdinals[i] = queue.removeFirst()
+        }
+    }
 
     var highest = baseline.maxOfOrNull { it.playlistAddedOrdinal ?: 0L } ?: 0L
-    val assigned = HashMap<String, Long>()
     if (newestFirst) {
-        val unseen = incoming.filter { existingOrdinal(it) == null }
         // Liked Music lists recent additions before older entries.
-        unseen.asReversed().forEach { assigned[playlistEntryKey(it)] = ++highest }
+        for (i in (incoming.size - 1) downTo 0) {
+            if (resolvedOrdinals[i] == null) {
+                resolvedOrdinals[i] = ++highest
+            }
+        }
     } else {
-        val firstKnownIndex = incoming.indexOfFirst { existingOrdinal(it) != null }
+        val firstKnownIndex = resolvedOrdinals.indexOfFirst { it != null }
         if (firstKnownIndex < 0) {
-            incoming.forEach { assigned[playlistEntryKey(it)] = ++highest }
+            for (i in incoming.indices) {
+                resolvedOrdinals[i] = ++highest
+            }
         } else {
             // Tail-appended tracks (standard YouTube Music playlist order): forward order, last = newest.
             for (i in (firstKnownIndex + 1) until incoming.size) {
-                val song = incoming[i]
-                if (existingOrdinal(song) == null) {
-                    assigned[playlistEntryKey(song)] = ++highest
+                if (resolvedOrdinals[i] == null) {
+                    resolvedOrdinals[i] = ++highest
                 }
             }
             // Head-prepended tracks (if user configured YouTube playlist as "Newest first"): reverse order, index 0 = newest.
             for (i in (firstKnownIndex - 1) downTo 0) {
-                val song = incoming[i]
-                if (existingOrdinal(song) == null) {
-                    assigned[playlistEntryKey(song)] = ++highest
+                if (resolvedOrdinals[i] == null) {
+                    resolvedOrdinals[i] = ++highest
                 }
             }
         }
     }
-    return incoming.map { song ->
-        val key = playlistEntryKey(song)
-        song.copy(playlistAddedOrdinal = existingOrdinal(song) ?: assigned[key])
+    return incoming.mapIndexed { index, song ->
+        song.copy(playlistAddedOrdinal = resolvedOrdinals[index])
     }
 }

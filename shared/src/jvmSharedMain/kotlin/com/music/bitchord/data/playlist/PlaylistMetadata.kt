@@ -131,11 +131,13 @@ object PlaylistMetadata {
             return HeadMergeResult(merged = cached, anchored = false, complete = false)
         }
         val headKeys = fetchedFirstPage.mapTo(HashSet(fetchedFirstPage.size)) { playlistEntryKey(it) }
+        val headSetVideoIds = fetchedFirstPage.mapNotNullTo(HashSet()) { it.setVideoId?.takeIf(String::isNotBlank) }
         val headVideoIds = fetchedFirstPage.mapTo(HashSet(fetchedFirstPage.size)) { it.videoId }
         val tailStart = anchorEndInCached + 1
         val tail = if (tailStart < cached.size) {
             cached.subList(tailStart, cached.size).filterNot { entry ->
                 playlistEntryKey(entry) in headKeys ||
+                    (!entry.setVideoId.isNullOrBlank() && entry.setVideoId in headSetVideoIds) ||
                     (entry.setVideoId.isNullOrBlank() && entry.videoId in headVideoIds)
             }
         } else emptyList()

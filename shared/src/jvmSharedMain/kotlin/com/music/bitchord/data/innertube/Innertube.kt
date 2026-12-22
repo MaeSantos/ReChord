@@ -1142,17 +1142,34 @@ object Innertube {
                 putJsonArray("videoIds") { videoIds.forEach { add(it) } }
             }
         }
+        checkPlaylistMutationResponse(response)
         // Normally a bare top-level id; occasionally only inside the command
         // that would navigate the web client to the new page, so fall back to
         // finding it by name rather than by a path that would rot.
-        return response["playlistId"]?.jsonPrimitive?.contentOrNull
+        return (response["playlistId"]?.jsonPrimitive?.contentOrNull
             ?: findString(response, "playlistId")
-            ?: error("playlist created but no id came back")
+            ?: error("playlist created but no id came back"))
+            .removePrefix("VL")
     }
 
     suspend fun deletePlaylist(playlistId: String) {
         requireSession()
-        postMusic("playlist/delete") { put("playlistId", playlistId.removePrefix("VL")) }
+        val response = postMusic("playlist/delete") { put("playlistId", playlistId.removePrefix("VL")) }
+        checkPlaylistMutationResponse(response)
+    }
+
+    private fun checkPlaylistMutationResponse(response: JsonObject) {
+        val errorObj = response["error"] as? JsonObject
+        if (errorObj != null) {
+            val status = errorObj["status"]?.jsonPrimitive?.contentOrNull
+                ?: errorObj["message"]?.jsonPrimitive?.contentOrNull
+                ?: "ERROR"
+            throw PlaylistEditRefusedException(status)
+        }
+        val status = response["status"]?.jsonPrimitive?.contentOrNull
+        if (status != null && status != "STATUS_SUCCEEDED") {
+            throw PlaylistEditRefusedException(status)
+        }
     }
 
     /**
@@ -1180,10 +1197,7 @@ object Innertube {
             put("playlistId", playlistId.removePrefix("VL"))
             putJsonArray("actions", actions)
         }
-        val status = response["status"]?.jsonPrimitive?.contentOrNull
-        if (status != null && status != "STATUS_SUCCEEDED") {
-            throw PlaylistEditRefusedException(status)
-        }
+        checkPlaylistMutationResponse(response)
         return response
     }
 
