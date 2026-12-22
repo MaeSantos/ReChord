@@ -299,11 +299,11 @@ class BoundedContextPersistenceTest {
 
     @Test
     fun `projection remains bounded for large canonical contexts`() {
-        listOf(100, 1_000, 10_000).forEach { size ->
+        listOf(150, 1_000, 10_000).forEach { size ->
             val source = QueueSource("Large", PlaybackSourceType.BROWSE, "large")
             val canonical = List(size) { song("track-$it") }
             val window = QueueWindow(size, shuffleSeed = 55L).startAt(size / 2, shuffle = true)
-            val logical = window.upcoming(25)
+            val logical = window.upcoming(WINDOW_AHEAD)
             val state = state(
                 canonical,
                 source,
@@ -319,10 +319,10 @@ class BoundedContextPersistenceTest {
                 sourceSnapshot = context(canonical, source),
             )
             val projected = requireNotNull(BoundedContextPersistence.restoreProjection(state))
-            assertTrue(projected.entries.size <= 1 + 25 + 2)
+            assertTrue(projected.entries.size <= 1 + WINDOW_AHEAD + 2)
             assertEquals("current", projected.entries.first().song.queueEntryId)
             assertEquals(size / 2, projected.entries.first().canonicalIndex)
-            assertEquals(logical.map { it.canonicalIndex }, projected.entries.drop(2).take(25).map { it.canonicalIndex })
+            assertEquals(logical.map { it.canonicalIndex }, projected.entries.drop(2).take(WINDOW_AHEAD).map { it.canonicalIndex })
         }
     }
 

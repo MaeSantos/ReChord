@@ -24,7 +24,7 @@ class BoundedQueuePlannerTest {
 
     @Test
     fun `initial plan bounds history and keeps queue tiers`() {
-        val context = songs(80, "context-")
+        val context = songs(100, "context-")
         val window = QueueWindow(context.size).startAt(30)
         val plan = BoundedQueuePlanner.buildInitialPlan(
             snapshot(context),
@@ -36,7 +36,7 @@ class BoundedQueuePlannerTest {
 
         assertEquals((5 until 30).map { "context-$it" }, plan.history.map(Song::videoId))
         assertEquals("context-30", plan.current.videoId)
-        assertEquals((31..55).map { "context-$it" }, plan.contextUpcoming.map { context[it.canonicalIndex].videoId })
+        assertEquals((31..80).map { "context-$it" }, plan.contextUpcoming.map { context[it.canonicalIndex].videoId })
         assertEquals(MAX_QUEUE_HISTORY, plan.history.size)
         assertEquals(WINDOW_AHEAD, plan.contextUpcoming.size)
         assertTrue(plan.history.all { it.queueTier == QueueTier.CONTEXT })
