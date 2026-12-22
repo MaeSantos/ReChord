@@ -76,8 +76,11 @@ internal object AudioPathPlanner {
             BitPerfectMode.USB_ANDROID -> hasAndroidUsbDevice
             else -> false
         }
-        val wiredBitPerfectAllowed =
-            wiredHiResDriver == WiredHiResDriver.AUTO && hasWiredHiResDevice && sdkInt >= 27
+        val wiredBitPerfectAllowed = hasWiredHiResDevice && when (wiredHiResDriver) {
+            WiredHiResDriver.AUTO -> sdkInt >= 27
+            WiredHiResDriver.DIRECT_PCM -> sdkInt >= 29
+            WiredHiResDriver.STANDARD_AUDIO_TRACK -> false
+        }
 
         // A picked output wins, then the newest connection.
         val targetKind = selectedOutputKind ?: newestOutputKind

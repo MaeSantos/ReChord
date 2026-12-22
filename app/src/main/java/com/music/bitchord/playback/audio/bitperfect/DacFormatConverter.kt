@@ -39,6 +39,7 @@ internal class DacFormatConverter(
     validBits: Int,
     private val containerBits: Int,
     private val outputChannels: Int = channels,
+    private val wireIsFloat: Boolean = false,
 ) {
     private val inFrameBytes = BitPerfectPcm.bytesPerSample(encoding) * channels
     private val outFrameBytes = containerBits / 8 * outputChannels
@@ -100,6 +101,14 @@ internal class DacFormatConverter(
 
     private fun writeFrame(output: ByteBuffer) {
         val duplicateMono = channels == 1 && outputChannels == 2
+        if (wireIsFloat) {
+            for (channel in 0 until channels) {
+                val clamped = frame[channel].coerceIn(-1.0, 1.0).toFloat()
+                output.putFloat(clamped)
+                if (duplicateMono) output.putFloat(clamped)
+            }
+            return
+        }
         for (channel in 0 until channels) {
             val sample = frame[channel]
             val scaled = if (sample == 0.0) 0.0 else sample * scale + random.nextDouble() - random.nextDouble()

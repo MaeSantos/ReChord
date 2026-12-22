@@ -149,7 +149,7 @@ class OutputSupervisorTest {
 
     @Test fun aFailedRetuneUsesUpTheRetry() {
         val retune = BitPerfectTransportException(
-            com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport.RETUNE_FAILED,
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.RETUNE_FAILED,
             awaitsHandback = true, retrySame = true,
         )
         assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = retune) }

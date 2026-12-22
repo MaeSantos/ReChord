@@ -1990,4 +1990,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music 無法更新此封面。您的帳戶可能需要驗證。</string>
     <string name="artwork_crop_hint">拖曳以調整位置 · 雙指縮放</string>
     <string name="artwork_reset_crop">重設裁切</string>
+    <string name="usb_dsd_mode">USB DSD 輸出</string>
+    <string name="usb_dsd_mode_subtitle">自動模式僅在 DAC 支援時傳送原生 DSD，否則以 176.4 kHz PCM 播放。已為此 DAC 儲存。</string>
+    <string name="usb_dsd_auto">自動</string>
+    <string name="usb_dsd_native">原生</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">USB 相容模式</string>
+    <string name="usb_compatibility_mode_subtitle">擴充模式為特殊 USB DAC 啟用 222 項 ALSA 調整與舊版原生 DSD 清單。已為此 DAC 儲存。</string>
+    <string name="usb_compatibility_standard">標準</string>
+    <string name="usb_compatibility_extended">擴充</string>
+    <string name="usb_buffer_profile">USB 緩衝設定</string>
+    <string name="usb_buffer_profile_subtitle">控制 USB 傳輸節奏。均衡適合多數 DAC；低 CPU 更省電。已為此 DAC 儲存。</string>
+    <string name="usb_buffer_balanced">均衡</string>
+    <string name="usb_buffer_low_latency">低延遲</string>
+    <string name="usb_buffer_low_cpu">低 CPU</string>
+    <string name="usb_strict_clock_verification">嚴格 DAC 驗證</string>
+    <string name="usb_strict_clock_verification_subtitle">拒絕無時鐘回讀或回饋同步的 DAC。保持關閉可讓一般轉接器流暢播放。已為此 DAC 儲存。</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

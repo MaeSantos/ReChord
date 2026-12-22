@@ -128,6 +128,17 @@ Module loading and QuickJS execution utilities ported in:
   - app/src/main/java/com/music/bitchord/data/sources/module/QuickJsExecutor.kt
 
 ================================================================================
+usbdac — GNU GPL-3.0-only
+================================================================================
+Source:    https://github.com/johnneerdael/usbdac
+Copyright: Copyright (c) 2026 Flick Player Contributors and usbdac contributors
+License:   GNU General Public License v3.0 only (GPL-3.0-only)
+
+Direct USB DAC core driver (Rust usbdac-core / libusbdac.so and Kotlin SDK,
+v0.2.6) integrated via:
+  - app/src/main/java/com/music/bitchord/playback/audio/bitperfect/usb/**
+
+================================================================================
 Native Audio Libraries & Decoders
 ================================================================================
 See native/third_party/README.md and app/src/main/cpp/dsd/dst/NOTICE.md:
@@ -136,8 +147,6 @@ See native/third_party/README.md and app/src/main/cpp/dsd/dst/NOTICE.md:
     https://github.com/Signalsmith-Audio/linear
   - Oboe (v1.11.0, fetched at build time) — Apache-2.0
     https://github.com/google/oboe
-  - libusb (v1.0.30, fetched at build time) — LGPL-2.1-or-later
-    https://github.com/libusb/libusb
   - DSD-Nexus / FFmpeg DST decoder — LGPL-2.1-or-later
     https://github.com/wichers/dsd-nexus (app/src/main/cpp/dsd/dst/COPYING.LGPL-2.1)
 

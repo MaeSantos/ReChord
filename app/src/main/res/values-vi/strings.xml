@@ -1935,4 +1935,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music không thể cập nhật ảnh bìa này. Tài khoản của bạn có thể cần xác minh.</string>
     <string name="artwork_crop_hint">Kéo để di chuyển · Chụm để thu phóng</string>
     <string name="artwork_reset_crop">Đặt lại vùng cắt</string>
+    <string name="usb_dsd_mode">DSD qua USB</string>
+    <string name="usb_dsd_mode_subtitle">Tự động chỉ gửi Native DSD khi DAC hỗ trợ, nếu không sẽ phát PCM 176,4 kHz. Đã lưu cho DAC này.</string>
+    <string name="usb_dsd_auto">Tự động</string>
+    <string name="usb_dsd_native">Native</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">Tương thích USB</string>
+    <string name="usb_compatibility_mode_subtitle">Mở rộng bật 222 cấu hình ALSA và bảng Native DSD cũ cho DAC USB đặc biệt. Đã lưu cho DAC này.</string>
+    <string name="usb_compatibility_standard">Tiêu chuẩn</string>
+    <string name="usb_compatibility_extended">Mở rộng</string>
+    <string name="usb_buffer_profile">Hồ sơ bộ đệm USB</string>
+    <string name="usb_buffer_profile_subtitle">Điều chỉnh nhịp truyền USB. Cân bằng hợp với hầu hết DAC; CPU thấp giúp tiết kiệm pin. Đã lưu cho DAC này.</string>
+    <string name="usb_buffer_balanced">Cân bằng</string>
+    <string name="usb_buffer_low_latency">Độ trễ thấp</string>
+    <string name="usb_buffer_low_cpu">CPU thấp</string>
+    <string name="usb_strict_clock_verification">Xác minh DAC nghiêm ngặt</string>
+    <string name="usb_strict_clock_verification_subtitle">Từ chối DAC không có đọc lại xung nhịp hoặc đồng bộ phản hồi. Nên tắt để dongle phổ thông phát ổn định. Đã lưu cho DAC này.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

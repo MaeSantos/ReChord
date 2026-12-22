@@ -1995,4 +1995,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music 无法更新此封面。您的帐户可能需要验证。</string>
     <string name="artwork_crop_hint">拖动以调整位置 · 双指缩放</string>
     <string name="artwork_reset_crop">重置裁剪</string>
+    <string name="usb_dsd_mode">USB DSD 输出</string>
+    <string name="usb_dsd_mode_subtitle">自动模式仅在 DAC 声明支持时发送原生 DSD，否则以 176.4 kHz PCM 播放。为此 DAC 单独保存。</string>
+    <string name="usb_dsd_auto">自动</string>
+    <string name="usb_dsd_native">原生</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">USB 兼容模式</string>
+    <string name="usb_compatibility_mode_subtitle">扩展模式为小众 USB DAC 启用 222 项 ALSA 适配和旧版原生 DSD 列表。为此 DAC 单独保存。</string>
+    <string name="usb_compatibility_standard">标准</string>
+    <string name="usb_compatibility_extended">扩展</string>
+    <string name="usb_buffer_profile">USB 缓冲配置</string>
+    <string name="usb_buffer_profile_subtitle">控制 USB 传输节奏。均衡适合大多数 DAC；低 CPU 更省电。为此 DAC 单独保存。</string>
+    <string name="usb_buffer_balanced">均衡</string>
+    <string name="usb_buffer_low_latency">低延迟</string>
+    <string name="usb_buffer_low_cpu">低 CPU</string>
+    <string name="usb_strict_clock_verification">严格 DAC 校验</string>
+    <string name="usb_strict_clock_verification_subtitle">拒绝不支持时钟回读或反馈同步的 DAC。保持关闭可让普通小尾巴流畅播放。为此 DAC 单独保存。</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

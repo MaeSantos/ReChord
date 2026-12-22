@@ -2033,4 +2033,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music לא הצליח לעדכן את העטיפה. ייתכן שהחשבון שלך דורש אימות.</string>
     <string name="artwork_crop_hint">גרור להזזה · צבוט להתקרבות</string>
     <string name="artwork_reset_crop">אפס חיתוך</string>
+    <string name="usb_dsd_mode">DSD דרך USB</string>
+    <string name="usb_dsd_mode_subtitle">אוטומטי שולח DSD טבעי רק כשה-DAC תומך בכך, אחרת PCM ב-176.4 kHz. נשמר עבור DAC זה.</string>
+    <string name="usb_dsd_auto">אוטומטי</string>
+    <string name="usb_dsd_native">טבעי</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">תאימות USB</string>
+    <string name="usb_compatibility_mode_subtitle">מורחב מפעיל 222 התאמות ALSA וטבלאות DSD ותיקות עבור DACs מיוחדים. נשמר עבור DAC זה.</string>
+    <string name="usb_compatibility_standard">רגיל</string>
+    <string name="usb_compatibility_extended">מורחב</string>
+    <string name="usb_buffer_profile">פרופיל חציצה USB</string>
+    <string name="usb_buffer_profile_subtitle">שולט בקצב העברת ה-USB. מאוזן מתאים לרוב ההתקנים; CPU נמוך חוסך בסוללה. נשמר עבור DAC זה.</string>
+    <string name="usb_buffer_balanced">מאוזן</string>
+    <string name="usb_buffer_low_latency">השהיה נמוכה</string>
+    <string name="usb_buffer_low_cpu">CPU נמוך</string>
+    <string name="usb_strict_clock_verification">אימות DAC מחמיר</string>
+    <string name="usb_strict_clock_verification_subtitle">דוחה DACs ללא קריאת שעון או סנכרון משוב. השאר כבוי כדי שמתאמים פשוטים ינגנו חלק. נשמר עבור DAC זה.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

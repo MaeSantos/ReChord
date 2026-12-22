@@ -1,6 +1,5 @@
 package com.music.bitchord.playback.audio.bitperfect
 
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbVolume
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,7 +10,7 @@ import org.junit.Test
 class DacVolumeTest {
 
     private fun snapshot(current: Double, min: Double = -127.0, max: Double = 0.0) =
-        UsbVolume.Snapshot(available = true, minDb = min, maxDb = max, currentDb = current, restoreLimitDb = current)
+        HardwareVolumeSnapshot(available = true, minDb = min, maxDb = max, currentDb = current, restoreLimitDb = current)
 
     @After
     fun clear() = DacVolume.onSnapshot(null)
@@ -44,7 +43,7 @@ class DacVolumeTest {
 
     @Test
     fun noDacMeansNoLevel() {
-        DacVolume.onSnapshot(UsbVolume.Snapshot(available = false))
+        DacVolume.onSnapshot(HardwareVolumeSnapshot(available = false))
         assertNull(DacVolume.level.value)
         assertFalse(DacVolume.step(+1))
     }

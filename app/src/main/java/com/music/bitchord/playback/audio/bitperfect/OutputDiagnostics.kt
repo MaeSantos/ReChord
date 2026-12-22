@@ -4,6 +4,7 @@ import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionHost
 
 /**
  * What the exported log says about the exclusive outputs. Everything here is written only when
@@ -152,6 +153,7 @@ internal object OutputDiagnostics {
             }
             lastOpen?.let { append("\nlast open: ").append(it) }
             lastPassedOver?.let { append("\nlast passed over: ").append(it) }
+            UsbdacSessionHost.nativeVersion()?.let { append("\nusbdac: ").append(sanitize(it, 32)) }
         }
     }
 

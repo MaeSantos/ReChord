@@ -1,9 +1,6 @@
 package com.music.bitchord.playback
 
-import com.music.bitchord.playback.audio.bitperfect.FailureKind
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,22 +119,6 @@ class UsbDirectPermissionPolicyTest {
                 nowMs = 5_000L,
                 force = true,
             ),
-        )
-    }
-
-    @Test
-    fun classifyWorkerFailure_distinguishesPhysicalDisconnectFromIoFault() {
-        assertEquals(
-            FailureKind.ROUTE_CHANGED,
-            UsbDirectTransport.classifyWorkerFailure("USB device disconnected@stream"),
-        )
-        assertEquals(
-            FailureKind.ROUTE_CHANGED,
-            UsbDirectTransport.classifyWorkerFailure("USB error LIBUSB_ERROR_NO_DEVICE@stream"),
-        )
-        assertEquals(
-            FailureKind.IO,
-            UsbDirectTransport.classifyWorkerFailure("USB audio transfer failed@stream"),
         )
     }
 }

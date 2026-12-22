@@ -263,7 +263,7 @@ internal class SettingsPrefs(
     val bitPerfectReady: Boolean,
     val softwareVolumeEnabled: Boolean,
     val softwareVolumeState: androidx.compose.runtime.State<Float?>,
-    val dacVolumeState: androidx.compose.runtime.State<com.music.bitchord.playback.audio.bitperfect.usb.UsbVolume.Snapshot?>,
+    val dacVolumeState: androidx.compose.runtime.State<com.music.bitchord.playback.audio.bitperfect.HardwareVolumeSnapshot?>,
     val usbHasHardwareVolume: Boolean,
     val fixedVolumeDevice: BitPerfectOutput.FixedVolumeDevice?,
     val convertForLimitedDac: Boolean,

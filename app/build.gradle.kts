@@ -1,6 +1,8 @@
 import java.util.Properties
 import java.security.MessageDigest
 import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -302,9 +304,82 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
     }
 }
 
+/*
+ * Direct USB DAC driver (`dev.usbdac:usbdac:0.2.6`, GPL-3.0-only).
+ * GitHub Packages requires personal authentication tokens even for public
+ * artifacts, so the release AAR is cached in Gradle's user home (or an
+ * optional `app/libs/usbdac-0.2.6.aar`) and verified against the official
+ * v0.2.6 SHA256SUMS digest. Offline builds reuse the cached copy without
+ * network access.
+ */
+val usbdacVersion = "0.2.6"
+val usbdacSha256 = "2bbce2fd2053e10df6a673b798245039d3b5f4285d6eaa58a99a50fe860b8fd5"
+val usbdacUrl = "https://github.com/johnneerdael/usbdac/releases/download/v$usbdacVersion/usbdac-$usbdacVersion.aar"
+val usbdacAar: File = run {
+    fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+    val localCopy = file("libs/usbdac-$usbdacVersion.aar")
+    val cachedCopy = File(gradle.gradleUserHomeDir, "caches/rechord-deps/usbdac-$usbdacVersion.aar")
+    val target = if (localCopy.isFile) localCopy else cachedCopy
+    if (!target.isFile || sha256Of(target) != usbdacSha256) {
+        if (gradle.startParameter.isOffline) {
+            throw GradleException(
+                "Missing or invalid usbdac-$usbdacVersion.aar in offline mode (expected $target with SHA-256 $usbdacSha256).",
+            )
+        }
+        target.parentFile.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.part")
+        try {
+            val conn = (URI(usbdacUrl).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+            }
+            try {
+                val status = conn.responseCode
+                if (status != HttpURLConnection.HTTP_OK) {
+                    throw GradleException("Failed to download usbdac-$usbdacVersion.aar (HTTP $status) from $usbdacUrl")
+                }
+                conn.inputStream.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+            } finally {
+                conn.disconnect()
+            }
+            val actual = sha256Of(temp)
+            if (actual != usbdacSha256) {
+                temp.delete()
+                throw GradleException(
+                    "SHA-256 mismatch for usbdac-$usbdacVersion.aar: expected $usbdacSha256, got $actual",
+                )
+            }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        } catch (error: Exception) {
+            temp.delete()
+            throw error
+        }
+    }
+    target
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(project(":sharedUi"))
+    // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
+    implementation(files(usbdacAar))
 
     // ---- Compose (Material 3) ----
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")

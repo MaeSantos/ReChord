@@ -158,6 +158,88 @@ internal object BitPerfectPcm {
         }
     }
 
+    /**
+     * Writes as many whole frames of [input] as fit in [output], as
+     * little-endian IEEE-754 32-bit float PCM (for Android 10-11 Float32 Direct PCM).
+     * 16-bit and 24-bit integer inputs convert without precision loss into float32's
+     * 24-bit significand; float32 input passes through unchanged.
+     */
+    fun convertToFloat(
+        input: ByteBuffer,
+        encoding: Int,
+        channelCount: Int,
+        output: ByteBuffer,
+        outputChannels: Int = channelCount,
+    ): Boolean {
+        val inBytes = bytesPerSample(encoding)
+        require(inBytes > 0) { "Unsupported PCM encoding $encoding" }
+        require(outputChannels == channelCount || (channelCount == 1 && outputChannels == 2)) {
+            "Unsupported channel conversion $channelCount -> $outputChannels"
+        }
+        val frames = minOf(
+            input.remaining() / (inBytes * channelCount),
+            output.remaining() / (4 * outputChannels),
+        )
+        if (frames == 0) return true
+        val savedOrder = input.order()
+        output.order(ByteOrder.LITTLE_ENDIAN)
+        try {
+            if (outputChannels == channelCount && encoding == C.ENCODING_PCM_FLOAT) {
+                val byteCount = frames * 4 * channelCount
+                val slice = input.duplicate()
+                slice.limit(input.position() + byteCount)
+                output.put(slice)
+                input.position(input.position() + byteCount)
+                return true
+            }
+            input.order(byteOrder(encoding))
+            val duplicateMono = channelCount == 1 && outputChannels == 2
+            var exact = encoding != C.ENCODING_PCM_32BIT && encoding != C.ENCODING_PCM_32BIT_BIG_ENDIAN
+            repeat(frames * channelCount) {
+                val sample = when (inBytes) {
+                    2 -> input.short / 32_768f
+                    3 -> read24(input, isBigEndian(encoding)) / 8_388_608f
+                    4 -> if (encoding == C.ENCODING_PCM_FLOAT) {
+                        input.float
+                    } else {
+                        (input.int / 2_147_483_648.0).toFloat()
+                    }
+                    else -> error("Unsupported PCM encoding $encoding")
+                }
+                output.putFloat(sample)
+                if (duplicateMono) output.putFloat(sample)
+            }
+            return exact
+        } finally {
+            input.order(savedOrder)
+        }
+    }
+
+    /** Scales [bytes] of little-endian IEEE-754 float32 PCM in place by [gain]. */
+    internal fun applyFloatGain(
+        input: ByteBuffer,
+        inputStart: Int,
+        output: ByteBuffer,
+        outputStart: Int,
+        bytes: Int,
+        gain: Double,
+    ) {
+        val g = gain.toFloat()
+        val savedIn = input.order()
+        val savedOut = output.order()
+        input.order(ByteOrder.LITTLE_ENDIAN)
+        output.order(ByteOrder.LITTLE_ENDIAN)
+        try {
+            for (offset in 0 until bytes step 4) {
+                val scaled = input.getFloat(inputStart + offset) * g
+                output.putFloat(outputStart + offset, scaled)
+            }
+        } finally {
+            input.order(savedIn)
+            output.order(savedOut)
+        }
+    }
+
     /** The linear gain a software volume [level] stands for: 60 dB of travel, silent at zero. */
     internal fun softwareGain(level: Float): Double =
         if (level <= 0f) 0.0 else Math.pow(10.0, (level - 1.0) * 3.0)

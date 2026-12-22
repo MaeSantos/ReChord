@@ -7,24 +7,26 @@
 package com.music.bitchord.playback.audio
 
 import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
+import com.music.bitchord.playback.audio.bitperfect.TransportVerification
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
+import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 
 /**
- * Diagnostic estimate of modifications between decoded PCM and the DAC.
+ * Diagnostic estimate of modifications between decoded audio and the DAC.
  *
  * Codec, source compression bitrate and original recording quality never
- * affect this score. Unknown downstream Android behavior is reported as
- * Unverified, not as known sample damage.
- *
- * A 100/100 score means no *known* alteration. Bit-perfect is only claimed
- * when the active transport provides sufficient positive evidence.
+ * affect this score. Platform-managed outputs stay positive and honest at
+ * Original Quality, while mint Bit-Perfect is reserved for Direct USB streams
+ * passing all runtime hardware checks.
  */
 object AudioFidelity {
 
     /** Everything the score is allowed to look at. No inferred values. */
     data class Inputs(
         val routeKind: AudioRouting.Kind,
-        /** The dedicated bit-perfect transport (USB direct, Android USB mixer or exclusive AAudio) owns playback. */
+        /** A dedicated exclusive transport (Direct USB, Android USB mixer, Direct PCM or AAudio) owns playback. */
         val verifiedTransportActive: Boolean = false,
         /** Transport's own verdict, not a possibly stale normal AudioTrack snapshot. */
         val verifiedTransportExact: Boolean = false,
@@ -48,13 +50,17 @@ object AudioFidelity {
         val vocalCutActive: Boolean = false,
         val jamesDspActive: Boolean = false,
         val simAtmosActive: Boolean = false,
-        /** DSD has no native output path here, so it is always converted to PCM. */
+        /** True when the source track is DSD (decimated to PCM unless raw DSD/DoP transport is active). */
         val dsd: Boolean = false,
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val usbOpening: Boolean = false,
         val selectedVolumeMode: UsbVolumeMode? = null,
         val appliedGain: Float = 1f,
+        /** Runtime hardware/platform verification snapshot reported by the active transport. */
+        val verification: TransportVerification? = null,
+        /** Elapsed playback time on the active stream for silent-intro grace handling. */
+        val streamElapsedMs: Long = 0L,
     )
 
     data class Deduction(val label: String, val points: Int)
@@ -69,11 +75,11 @@ object AudioFidelity {
         /** True when effects are out of the path by request, not by being off. */
         val effectsBypassed: Boolean,
         val deductions: List<Deduction>,
-        /** Only true for an exact active transport with verified decoded PCM output and no processing. */
+        /** True only when Direct USB passes all runtime checks with no processing or frame loss. */
         val bitPerfectVerified: Boolean,
         val verification: Verification,
         val verificationDetail: String,
-        /** User-facing transport description; separate from internal evidence status. */
+        /** Compact user-facing pill badge (<= 16 chars). */
         val outputLabel: String,
     )
 
@@ -82,12 +88,29 @@ object AudioFidelity {
     private const val BLUETOOTH_CODEC_POINTS = 12
     private const val NARROW_ENCODING_POINTS = 12
     private const val RESAMPLE_POINTS = 8
+    private const val LOST_FRAMES_POINTS = 8
     private const val DSD_CONVERSION_POINTS = 6
+    private const val SOFTWARE_VOLUME_POINTS = 4
 
+    const val GRADE_BIT_PERFECT = "Bit-Perfect"
+    const val GRADE_DIRECT = "Direct Output"
     const val GRADE_ORIGINAL = "Original Quality"
-    private const val ORIGINAL_DETAIL = "Original quality · Handled by Android"
+    const val GRADE_CHECKING = "Checking Output"
+
     const val LABEL_DIRECT_USB = "Direct USB"
+    const val LABEL_NATIVE_DSD = "Native DSD"
+    const val LABEL_USB_DOP = "USB DoP"
+    const val LABEL_ANDROID_USB = "Android 14+ USB"
+    const val LABEL_AAUDIO_EXCLUSIVE = "AAudio Exclusive"
+    const val LABEL_DIRECT_PCM = "Direct PCM"
     const val LABEL_USB_AUDIO = "USB Audio"
+    const val LABEL_WIRED_HIRES = "Wired Hi-Res"
+    const val LABEL_HDMI_HIRES = "HDMI Hi-Res"
+    const val LABEL_BLUETOOTH = "Bluetooth"
+    const val LABEL_CONVERTED = "Converted"
+    const val LABEL_STANDARD = "Standard Output"
+
+    private const val HANDLED_BY_ANDROID_DETAIL = "Handled by Android"
 
     private const val LOUDNESS_POINTS = 4
     private const val EQUALIZER_POINTS = 8
@@ -98,22 +121,45 @@ object AudioFidelity {
     fun assess(inputs: Inputs): Assessment {
         if (inputs.usbOpening) {
             return Assessment(
-                score = 100, grade = "Checking Output", activeEffects = emptyList(),
-                effectsAvailable = inputs.dspAvailable, effectsBypassed = inputs.dspBypassed,
-                deductions = emptyList(), bitPerfectVerified = false,
-                verification = Verification.UNVERIFIED, verificationDetail = "Checking output…",
-                outputLabel = "USB output pending",
+                score = 100,
+                grade = GRADE_CHECKING,
+                activeEffects = emptyList(),
+                effectsAvailable = inputs.dspAvailable,
+                effectsBypassed = inputs.dspBypassed,
+                deductions = emptyList(),
+                bitPerfectVerified = false,
+                verification = Verification.UNVERIFIED,
+                verificationDetail = "Matching DAC output…",
+                outputLabel = LABEL_DIRECT_USB,
             )
         }
         val deductions = mutableListOf<Deduction>()
+        val transportVerification = inputs.verification
+        val rawDsdMode = transportVerification?.dsdMode
+            ?.takeIf { inputs.verifiedTransportActive && it != DsdTransportMode.NONE }
+        val rawDsdActive = rawDsdMode != null
 
         val verifiedPath = inputs.verifiedTransportActive &&
             inputs.verifiedTransportExact && !inputs.dacLimited
 
-        // Software volume on the right path still counts as bit-perfect: reaching
-        // 100% is the listener's choice. Silence is the one level worth reporting.
-        if (inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain <= 0f) {
+        val softwareMuted = inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain <= 0f
+        // Applies whenever the active USB path (Direct USB or Android 14+ USB mixer) scales
+        // samples in software below unity gain, keeping score and bitExactVerdict consistent.
+        val softwareAttenuated = !softwareMuted && (
+            (inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE && inputs.appliedGain < 1f) ||
+                transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
+            )
+        if (softwareMuted) {
             deductions += Deduction("USB software volume muted", 100)
+        } else if (softwareAttenuated) {
+            deductions += Deduction("USB software volume", SOFTWARE_VOLUME_POINTS)
+        }
+
+        val lostFrames = transportVerification?.lostFrames ?: 0L
+        if (inputs.verifiedTransportActive &&
+            (transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_LOST_FRAMES || lostFrames > 0L)
+        ) {
+            deductions += Deduction("USB frames lost (${lostFrames.coerceAtLeast(1L)})", LOST_FRAMES_POINTS)
         }
 
         if (inputs.verifiedTransportActive) {
@@ -124,30 +170,32 @@ object AudioFidelity {
                     NARROW_ENCODING_POINTS,
                 )
             }
-            val inputBits = inputs.sourceBits?.takeIf { it > 0 }
-            val sinkBits = inputs.outputBits?.takeIf { it > 0 }
-            if (inputBits != null && sinkBits != null && sinkBits < inputBits && !inputs.dacLimited) {
-                deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+            if (!rawDsdActive) {
+                val inputBits = inputs.sourceBits?.takeIf { it > 0 }
+                val sinkBits = inputs.outputBits?.takeIf { it > 0 }
+                if (inputBits != null && sinkBits != null && sinkBits < inputBits && !inputs.dacLimited) {
+                    deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+                }
             }
         } else {
-            // Do not deduct for an ordinary Android mixer just because its
-            // downstream behavior cannot be observed by the app.
             if (inputs.dspAvailable && inputs.outputExactKnown && !inputs.outputExact) {
                 deductions += Deduction("Output cannot preserve decoded PCM precision", NARROW_ENCODING_POINTS)
             }
             if (inputs.routeKind == AudioRouting.Kind.BLUETOOTH) {
-                deductions += Deduction("Bluetooth re-encodes decoded PCM", BLUETOOTH_CODEC_POINTS)
+                deductions += Deduction("Bluetooth re-encodes PCM", BLUETOOTH_CODEC_POINTS)
             }
         }
 
-        // DSD-to-PCM is a processing step and cannot be raw DSD bit-perfect.
-        if (inputs.dsd) {
+        // Only decimated DSD->PCM counts as conversion; Native DSD and DoP carry raw DSD intact.
+        if (inputs.dsd && !rawDsdActive) {
             deductions += Deduction("DSD converted to PCM", DSD_CONVERSION_POINTS)
         }
-        val source = inputs.sourceRateHz?.takeIf { it > 0 }
-        val output = inputs.outputRateHz?.takeIf { it > 0 }
-        if (source != null && output != null && source != output) {
-            deductions += Deduction("Resampled ${rateText(source)} -> ${rateText(output)}", RESAMPLE_POINTS)
+        if (!rawDsdActive) {
+            val source = inputs.sourceRateHz?.takeIf { it > 0 }
+            val output = inputs.outputRateHz?.takeIf { it > 0 }
+            if (source != null && output != null && source != output) {
+                deductions += Deduction("Resampled ${rateText(source)} → ${rateText(output)}", RESAMPLE_POINTS)
+            }
         }
 
         // A bypassed chain runs nothing, whatever the switches still say.
@@ -178,56 +226,130 @@ object AudioFidelity {
         running.forEach { (label, points) -> deductions += Deduction(label, points) }
 
         val score = (100 - deductions.sumOf { it.points }).coerceIn(0, 100)
-        val knownPcmFormat = inputs.sourceRateHz?.let { it > 0 } == true &&
-            inputs.outputRateHz?.let { it > 0 } == true &&
-            inputs.sourceBits?.let { it > 0 } == true &&
-            inputs.outputBits?.let { it > 0 } == true
-        val verified = verifiedPath && knownPcmFormat && deductions.isEmpty() &&
+        val knownFormat = if (rawDsdActive) {
+            (transportVerification?.dsdBitRate ?: inputs.sourceRateHz ?: 0) > 0
+        } else {
+            inputs.sourceRateHz?.let { it > 0 } == true &&
+                inputs.outputRateHz?.let { it > 0 } == true &&
+                inputs.sourceBits?.let { it > 0 } == true &&
+                inputs.outputBits?.let { it > 0 } == true
+        }
+
+        val effectiveTier = transportVerification?.tier ?: if (inputs.verifiedTransportActive) {
+            when (inputs.transportDescription) {
+                "Android 14+ USB" -> VerificationTier.PLATFORM_REQUESTED
+                "AAudio exclusive" -> VerificationTier.EXCLUSIVE_REQUESTED
+                "Direct Hi-Res PCM" -> VerificationTier.DIRECT_REQUESTED
+                else -> VerificationTier.VERIFIED
+            }
+        } else {
+            null
+        }
+
+        val verified = verifiedPath &&
+            effectiveTier == VerificationTier.VERIFIED &&
+            knownFormat &&
+            deductions.isEmpty() &&
             (!inputs.dspAvailable || inputs.dspBypassed || running.isEmpty())
+
         val verification = when {
             deductions.isNotEmpty() -> Verification.MODIFIED
             verified -> Verification.VERIFIED
             else -> Verification.UNVERIFIED
         }
+
+        val silentIntroChecking = effectiveTier == VerificationTier.DIRECT_UNVERIFIED &&
+            deductions.isEmpty() &&
+            (
+                transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_NO_STREAM ||
+                    (
+                        transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED &&
+                            inputs.streamElapsedMs < UsbdacTelemetry.SILENT_INTRO_GRACE_MS
+                        )
+                )
+
+        val pcmPreserved = deductions.isEmpty() &&
+            (
+                verified ||
+                    effectiveTier == VerificationTier.PLATFORM_REQUESTED ||
+                    effectiveTier == VerificationTier.DIRECT_REQUESTED ||
+                    effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED ||
+                    (inputs.outputExactKnown && inputs.outputExact)
+                ) &&
+            (rawDsdActive || inputs.sourceRateHz == null || inputs.outputRateHz == null ||
+                inputs.sourceRateHz == inputs.outputRateHz)
+
         val detail = when (verification) {
             Verification.MODIFIED -> "Audio adjusted in playback path"
-            Verification.VERIFIED -> "Exact audio sent to DAC"
+            Verification.VERIFIED -> when (rawDsdMode) {
+                DsdTransportMode.NATIVE_DSD ->
+                    "Native ${UsbdacTelemetry.dsdRateShortLabel(transportVerification?.dsdBitRate)} sent to DAC"
+                DsdTransportMode.DOP ->
+                    "DoP ${UsbdacTelemetry.dsdRateShortLabel(transportVerification?.dsdBitRate)} sent to DAC"
+                else -> "Exact audio sent to DAC"
+            }
             Verification.UNVERIFIED -> when {
-                !inputs.verifiedTransportActive -> ORIGINAL_DETAIL
-                !knownPcmFormat -> "Waiting for DAC details"
-                else -> ORIGINAL_DETAIL
+                silentIntroChecking -> "Matching DAC output…"
+                effectiveTier == VerificationTier.DIRECT_UNVERIFIED -> when (transportVerification?.blockerCode) {
+                    UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB · Syncing clock"
+                    UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB · Rate requested"
+                    UsbdacTelemetry.BLOCKER_UNSYNCHRONIZED_ASYNC -> "Direct USB · Host-paced"
+                    UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED -> "Direct USB · Awaiting signal"
+                    else -> "Direct USB · Direct path"
+                }
+                effectiveTier == VerificationTier.PLATFORM_REQUESTED -> "Android bit-perfect requested"
+                effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED -> "Exclusive mixer-free path"
+                effectiveTier == VerificationTier.DIRECT_REQUESTED -> "Direct path to DAC"
+                inputs.verifiedTransportActive && !knownFormat -> "Matching DAC output…"
+                pcmPreserved -> HANDLED_BY_ANDROID_DETAIL
+                else -> "Matching DAC output…"
             }
         }
-        val pcmPreserved = deductions.isEmpty() &&
-            (verified || (inputs.outputExactKnown && inputs.outputExact)) &&
-            (inputs.sourceRateHz == null || inputs.outputRateHz == null ||
-                inputs.sourceRateHz == inputs.outputRateHz)
+
         val btOnlyModification = deductions.size == 1 && inputs.routeKind == AudioRouting.Kind.BLUETOOTH
-        val verifiedPathLabel = when (inputs.transportDescription) {
-            null -> when (inputs.routeKind) {
-                AudioRouting.Kind.USB -> "Direct USB"
-                else -> "Direct Hi-Res PCM"
+        val usbMinorDeductionOnly = inputs.verifiedTransportActive &&
+            !inputs.dacLimited &&
+            !softwareMuted &&
+            deductions.isNotEmpty() &&
+            deductions.all {
+                it.label.startsWith("USB frames lost") || it.label == "USB software volume"
             }
-            else -> inputs.transportDescription
+
+        val directUsbPill = when (rawDsdMode) {
+            DsdTransportMode.NATIVE_DSD -> LABEL_NATIVE_DSD
+            DsdTransportMode.DOP -> LABEL_USB_DOP
+            else -> LABEL_DIRECT_USB
         }
+
         val outputLabel = when {
-            btOnlyModification -> "Bluetooth Wireless"
+            btOnlyModification -> LABEL_BLUETOOTH
+            inputs.verifiedTransportActive && inputs.dacLimited && deductions.isNotEmpty() -> LABEL_CONVERTED
+            usbMinorDeductionOnly && effectiveTier == VerificationTier.PLATFORM_REQUESTED -> LABEL_ANDROID_USB
+            usbMinorDeductionOnly && (effectiveTier == VerificationTier.DIRECT_UNVERIFIED || effectiveTier == VerificationTier.VERIFIED) ->
+                directUsbPill
             deductions.isNotEmpty() -> "Modified"
-            verified -> verifiedPathLabel
-            // Matches the Now Playing line: direct only on a transport of ReChord's own.
+            verified -> directUsbPill
+            effectiveTier == VerificationTier.DIRECT_UNVERIFIED -> directUsbPill
+            effectiveTier == VerificationTier.PLATFORM_REQUESTED -> LABEL_ANDROID_USB
+            effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED -> LABEL_AAUDIO_EXCLUSIVE
+            effectiveTier == VerificationTier.DIRECT_REQUESTED -> LABEL_DIRECT_PCM
             inputs.routeKind == AudioRouting.Kind.USB ->
                 if (inputs.verifiedTransportActive) LABEL_DIRECT_USB else LABEL_USB_AUDIO
-            inputs.directPlaybackActual -> "Direct Output"
-            pcmPreserved && inputs.routeKind == AudioRouting.Kind.WIRED -> "High-Precision Wired"
-            pcmPreserved && inputs.routeKind == AudioRouting.Kind.HDMI -> "High-Precision HDMI"
-            else -> "Standard Output"
+            inputs.directPlaybackActual -> LABEL_DIRECT_PCM
+            pcmPreserved && inputs.routeKind == AudioRouting.Kind.WIRED -> LABEL_WIRED_HIRES
+            pcmPreserved && inputs.routeKind == AudioRouting.Kind.HDMI -> LABEL_HDMI_HIRES
+            else -> LABEL_STANDARD
         }
+
         val grade = when {
-            verified -> "Bit-Perfect"
+            verified -> GRADE_BIT_PERFECT
+            silentIntroChecking -> GRADE_CHECKING
+            effectiveTier == VerificationTier.DIRECT_UNVERIFIED && deductions.isEmpty() -> GRADE_DIRECT
             pcmPreserved -> GRADE_ORIGINAL
-            score == 100 -> "Checking Output"
+            score == 100 -> GRADE_CHECKING
             else -> gradeOf(score)
         }
+
         return Assessment(
             score = score,
             grade = grade,

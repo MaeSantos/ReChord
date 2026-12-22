@@ -17,6 +17,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
@@ -30,6 +31,7 @@ import com.music.bitchord.playback.audio.HeardSpectrum
 import com.music.bitchord.playback.audio.PcmBoundary
 import com.music.bitchord.playback.audio.PosterSpectrumTap
 import com.music.bitchord.playback.audio.PrecisionAudioSink
+import com.music.bitchord.playback.dsd.DsdFormat
 import java.nio.ByteBuffer
 
 /**
@@ -59,6 +61,7 @@ internal class BitPerfectRoutingSink(
     private var replay: DecodedPcmStaging? = null
     private var reportNormalConfig = false
     private var failedOver = false
+    private var rawDsdFailed = false
     private var awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
     private var endRequested = false
     private var normalDrainStarted = false
@@ -90,19 +93,29 @@ internal class BitPerfectRoutingSink(
     private fun activate(config: AudioSink.AudioSinkConfig, wantsExclusive: Boolean = bitPerfect.canAccept(config)) {
         activeConfig = config
         failedOver = false
+        rawDsdFailed = false
         reportNormalConfig = false
         endRequested = false
         normalDrainStarted = false
         awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
+        val isRawDsd = config.format.sampleMimeType == DsdFormat.RAW_DSD_MIME
         if (wantsExclusive) {
             try {
                 bitPerfect.configureSelected(config)
                 active = bitPerfect
             } catch (error: AudioSink.ConfigurationException) {
+                if (isRawDsd) {
+                    bitPerfect.noteRawDsdFailed()
+                    throw error
+                }
                 Log.i(TAG, "Using normal output: ${error.message}")
                 active = normal
             }
         } else {
+            if (isRawDsd) {
+                bitPerfect.noteRawDsdFailed()
+                throw AudioSink.ConfigurationException("Raw DSD requires Direct USB", config.format)
+            }
             active = normal
         }
         if (active === normal) {
@@ -115,6 +128,13 @@ internal class BitPerfectRoutingSink(
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         throwDeferredNormalError()
+        if (rawDsdFailed) {
+            val format = activeConfig?.format
+            if (format != null) {
+                throw AudioSink.WriteException(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, format, false)
+            }
+            return false
+        }
         if (!advanceConfiguration()) return false
         if (active === bitPerfect) {
             PhoneVolume.scalable = false
@@ -306,6 +326,7 @@ internal class BitPerfectRoutingSink(
         activeConfig = null
         replay = null
         failedOver = false
+        rawDsdFailed = false
         endRequested = false
         normalDrainStarted = false
         deferredNormalError = null
@@ -413,11 +434,21 @@ internal class BitPerfectRoutingSink(
         com.music.bitchord.data.AppDiagnostics.recordUsb(fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime()))
         Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
         val pcm = bitPerfect.beginHandoff()
+        val config = requireNotNull(activeConfig)
+        val format = config.format
+        if (format.sampleMimeType == DsdFormat.RAW_DSD_MIME) {
+            // Raw DSD cannot be replayed into DefaultAudioSink (PCM only).
+            // Suppress raw DSD briefly so re-prepare switches to 176.4 kHz PCM,
+            // keep `active` off `normal`, and surface a Media3 AudioSink.WriteException
+            // (caught into deferredNormalError on position ticks and thrown cleanly on writes).
+            rawDsdFailed = true
+            bitPerfect.noteRawDsdFailed()
+            throw (error as? AudioSink.WriteException)
+                ?: AudioSink.WriteException(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, format, false)
+        }
         awaitingNormalPosition = pcm?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
         replay = pcm
         active = normal
-        val config = requireNotNull(activeConfig)
-        val format = config.format
         val normalConfig = if (pcm == null || (format.encoderDelay == 0 && format.encoderPadding == 0)) {
             config
         } else {

@@ -421,14 +421,32 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(
     dsd: Boolean,
     playingElsewhere: Boolean,
 ): OutputFormatUi {
-    val encoding = if (bitPerfect.active) "${bitPerfect.outputBits}-bit PCM" else AudioOutputStatus.encodingLabel(this)
-    val rate = (if (bitPerfect.active) bitPerfect.sampleRateHz else actualSampleRateHz)?.takeIf { it > 0 }
-    val format = if (rate == null) {
-        encoding
+    val dsdMode = bitPerfect.verification?.dsdMode
+        ?.takeIf { bitPerfect.active && it != com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NONE }
+    val format = if (dsdMode != null) {
+        val dsdBitRate = bitPerfect.verification?.dsdBitRate ?: bitPerfect.sourceRateHz
+        val dsdShort = com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry.dsdRateShortLabel(dsdBitRate)
+        val prefix = when (dsdMode) {
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NATIVE_DSD -> "Native $dsdShort"
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.DOP -> "DoP $dsdShort"
+            com.music.bitchord.playback.audio.bitperfect.DsdTransportMode.NONE -> dsdShort
+        }
+        val mhz = NerdStats.megahertzLabel(dsdBitRate)
+        if (mhz != null) "$prefix · $mhz" else prefix
     } else {
-        "$encoding · ${"%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")} kHz"
+        val encoding = when {
+            bitPerfect.active && bitPerfect.wireIsFloat -> "32-bit Float"
+            bitPerfect.active -> "${bitPerfect.outputBits}-bit PCM"
+            else -> AudioOutputStatus.encodingLabel(this)
+        }
+        val rate = (if (bitPerfect.active) bitPerfect.sampleRateHz else actualSampleRateHz)?.takeIf { it > 0 }
+        if (rate == null) {
+            encoding
+        } else {
+            "$encoding · ${"%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")} kHz"
+        }
     }
-    val dacLimited = bitPerfect.active && bitPerfect.dacLimited
+    val dacLimited = bitPerfect.active && bitPerfect.dacLimited && dsdMode == null
     return outputPathUi(routeKind, deviceName, bitPerfect, dsd, playingElsewhere)
         .copy(summary = if (dacLimited) "$format · DAC max" else format)
 }

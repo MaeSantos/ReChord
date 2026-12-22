@@ -72,12 +72,15 @@ internal class DirectAudioTrackTransport private constructor(
     override val sampleRate: Int,
     override val channelCount: Int,
     override val outputBits: Int,
+    override val validBits: Int,
+    override val wireIsFloat: Boolean,
     override val bufferSizeFrames: Long,
     routing: DirectRouting,
     progressTimeoutMs: Long,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
+    override val verification = TransportVerification(tier = VerificationTier.DIRECT_REQUESTED)
     override val startHeadroomFrames: Int get() = bufferSizeFrames.toInt()
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
@@ -113,10 +116,12 @@ internal class DirectAudioTrackTransport private constructor(
     companion object {
         private const val TAG = "DirectAudioTrack"
 
-        val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
+        val ATTRIBUTES: AudioAttributes by lazy {
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+        }
 
         /**
          * Probes every standard PCM rate up to 384 kHz for Direct AudioTrack support
@@ -128,22 +133,26 @@ internal class DirectAudioTrackTransport private constructor(
             val result = LinkedHashMap<Int, Set<Int>>()
             for (rate in BitPerfectPcm.STANDARD_RATES.filter { it <= 384_000 }) {
                 val supported = candidateDepths.filterTo(LinkedHashSet()) { bits ->
-                    val format = buildAudioFormat(rate, mask, bits) ?: return@filterTo false
-                    isDirectSupported(format)
+                    resolveSupportedAudioFormat(rate, mask, bits) != null
                 }
                 if (supported.isNotEmpty()) result[rate] = supported
             }
             return result
         }
 
-        /** Depths this build of Android can express, for capability queries. */
-        fun candidateDepths(): List<Int> =
-            if (Build.VERSION.SDK_INT >= 31) listOf(16, 24, 32) else listOf(16)
+        /**
+         * Depths this build of Android can express for Direct PCM capability queries.
+         *
+         * On Android 12+ (API 31+), integer 24-bit packed and 32-bit encodings are used.
+         * On Android 10-11 (API 29-30), 24-bit integer encodings do not exist in the SDK,
+         * so `24` maps to `ENCODING_PCM_FLOAT` (32-bit IEEE float, carrying 24-bit integer
+         * precision losslessly on LG Quad DAC and FiiO Android 10-11 `direct_pcm` HALs).
+         */
+        fun candidateDepths(sdkInt: Int = Build.VERSION.SDK_INT): List<Int> =
+            if (sdkInt >= 31) listOf(16, 24, 32) else listOf(16, 24)
 
-        fun supports(rate: Int, channels: Int, bits: Int): Boolean {
-            val format = buildAudioFormat(rate, channelMask(channels), bits) ?: return false
-            return isDirectSupported(format)
-        }
+        fun supports(rate: Int, channels: Int, bits: Int): Boolean =
+            resolveSupportedAudioFormat(rate, channelMask(channels), bits) != null
 
         /**
          * Opens exactly [rate] and [bits] on [device], or throws; the route
@@ -159,13 +168,19 @@ internal class DirectAudioTrackTransport private constructor(
             progressTimeoutMs: Long,
         ): DirectAudioTrackTransport {
             val mask = channelMask(channels)
-            val encoding = encodingForBits(bits) ?: throw rejected()
-            val audioFormat = buildAudioFormat(rate, mask, bits) ?: throw rejected()
+            val resolved = resolveSupportedAudioFormat(rate, mask, bits)
+                ?: candidateEncodingsForBits(bits).firstOrNull()?.let { enc ->
+                    buildAudioFormatForEncoding(rate, mask, enc)?.let { enc to it }
+                }
+                ?: throw rejected()
+            val (encoding, audioFormat) = resolved
             var track: AudioTrack? = null
             try {
+                val isFloat = encoding == AudioFormat.ENCODING_PCM_FLOAT
+                val containerBits = if (isFloat) 32 else bits
                 val minimum = AudioTrack.getMinBufferSize(rate, mask, encoding)
                 if (minimum <= 0) throw rejected()
-                val frameBytes = channels * (bits / 8)
+                val frameBytes = channels * (containerBits / 8)
                 val bufferBytes = maxOf(minimum * 2, (rate / 2) * frameBytes)
                     .let { (it / frameBytes) * frameBytes }
                     .coerceAtLeast(frameBytes)
@@ -198,12 +213,18 @@ internal class DirectAudioTrackTransport private constructor(
                     track = built,
                     sampleRate = rate,
                     channelCount = channels,
-                    outputBits = bits,
+                    outputBits = containerBits,
+                    validBits = bits,
+                    wireIsFloat = isFloat,
                     bufferSizeFrames = built.bufferSizeInFrames.toLong(),
                     routing = routing,
                     progressTimeoutMs = progressTimeoutMs,
                 )
-                Log.i(TAG, "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/${bits}-bit")
+                Log.i(
+                    TAG,
+                    "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/" +
+                        if (isFloat) "32-bit float (24-bit)" else "$bits-bit",
+                )
                 track = null
                 return transport
             } catch (error: BitPerfectTransportException) {
@@ -223,22 +244,32 @@ internal class DirectAudioTrackTransport private constructor(
         private fun channelMask(channels: Int): Int =
             if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
 
-        private fun encodingForBits(bits: Int): Int? = when (bits) {
-            16 -> AudioFormat.ENCODING_PCM_16BIT
-            24 -> if (Build.VERSION.SDK_INT >= 31) AudioFormat.ENCODING_PCM_24BIT_PACKED else null
-            32 -> if (Build.VERSION.SDK_INT >= 31) AudioFormat.ENCODING_PCM_32BIT else null
-            else -> null
+        internal fun candidateEncodingsForBits(bits: Int, sdkInt: Int = Build.VERSION.SDK_INT): List<Int> = when (bits) {
+            16 -> listOf(AudioFormat.ENCODING_PCM_16BIT)
+            24 -> if (sdkInt >= 31) {
+                listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT)
+            } else {
+                listOf(AudioFormat.ENCODING_PCM_FLOAT)
+            }
+            32 -> if (sdkInt >= 31) listOf(AudioFormat.ENCODING_PCM_32BIT) else emptyList()
+            else -> emptyList()
         }
 
-        private fun buildAudioFormat(rate: Int, mask: Int, bits: Int): AudioFormat? {
-            val encoding = encodingForBits(bits) ?: return null
-            return runCatching {
+        private fun buildAudioFormatForEncoding(rate: Int, mask: Int, encoding: Int): AudioFormat? =
+            runCatching {
                 AudioFormat.Builder()
                     .setEncoding(encoding)
                     .setSampleRate(rate)
                     .setChannelMask(mask)
                     .build()
             }.getOrNull()
+
+        private fun resolveSupportedAudioFormat(rate: Int, mask: Int, bits: Int): Pair<Int, AudioFormat>? {
+            for (encoding in candidateEncodingsForBits(bits)) {
+                val format = buildAudioFormatForEncoding(rate, mask, encoding) ?: continue
+                if (isDirectSupported(format)) return encoding to format
+            }
+            return null
         }
 
         private fun isDirectSupported(format: AudioFormat): Boolean =

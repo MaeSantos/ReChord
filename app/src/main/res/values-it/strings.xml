@@ -1967,4 +1967,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music non è riuscito ad aggiornare questa copertina. Il tuo account potrebbe richiedere la verifica.</string>
     <string name="artwork_crop_hint">Trascina per riposizionare · Pizzica per ingrandire</string>
     <string name="artwork_reset_crop">Reimposta ritaglio</string>
+    <string name="usb_dsd_mode">DSD su USB</string>
+    <string name="usb_dsd_mode_subtitle">Auto invia DSD nativo solo se il DAC lo supporta, altrimenti PCM 176,4 kHz. Salvato per questo DAC.</string>
+    <string name="usb_dsd_auto">Auto</string>
+    <string name="usb_dsd_native">Nativo</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">Compatibilità USB</string>
+    <string name="usb_compatibility_mode_subtitle">Estesa attiva 222 profili ALSA e tabelle DSD native classiche per DAC USB particolari. Salvato per questo DAC.</string>
+    <string name="usb_compatibility_standard">Standard</string>
+    <string name="usb_compatibility_extended">Estesa</string>
+    <string name="usb_buffer_profile">Profilo buffer USB</string>
+    <string name="usb_buffer_profile_subtitle">Controlla il flusso USB. Bilanciato va bene per quasi tutti i DAC; Bassa CPU riduce i consumi. Salvato per questo DAC.</string>
+    <string name="usb_buffer_balanced">Bilanciato</string>
+    <string name="usb_buffer_low_latency">Bassa latenza</string>
+    <string name="usb_buffer_low_cpu">Bassa CPU</string>
+    <string name="usb_strict_clock_verification">Verifica DAC rigorosa</string>
+    <string name="usb_strict_clock_verification_subtitle">Rifiuta DAC senza lettura clock o feedback. Lascia disattivo per far funzionare bene i dongle semplici. Salvato per questo DAC.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

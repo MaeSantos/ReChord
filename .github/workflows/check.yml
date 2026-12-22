@@ -49,12 +49,6 @@ jobs:
 
       - run: chmod +x gradlew
 
-      - name: Run native USB stream tests
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Iapp/src/main/cpp/bitperfect \
-            app/src/main/cpp/bitperfect/tests/usb_stream_test.cpp -o /tmp/usb_stream_test
-          /tmp/usb_stream_test
-
       - name: Run unit tests
         run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:compileDevDebugKotlin :tv:testDevDebugUnitTest --build-cache --max-workers=3
 

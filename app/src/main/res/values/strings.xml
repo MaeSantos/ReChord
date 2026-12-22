@@ -1906,4 +1906,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music couldn\'t update this cover. Your account may need verification.</string>
     <string name="artwork_crop_hint">Drag to reposition · Pinch to zoom</string>
     <string name="artwork_reset_crop">Reset crop</string>
+    <string name="usb_dsd_mode">DSD over USB</string>
+    <string name="usb_dsd_mode_subtitle">Auto sends Native DSD only when your DAC advertises it, else clean 176.4 kHz PCM. Saved for this DAC.</string>
+    <string name="usb_dsd_auto">Auto</string>
+    <string name="usb_dsd_native">Native</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">USB compatibility</string>
+    <string name="usb_compatibility_mode_subtitle">Extended enables 222 ALSA DAC quirks and legacy Native DSD tables for uncommon USB DACs. Saved for this DAC.</string>
+    <string name="usb_compatibility_standard">Standard</string>
+    <string name="usb_compatibility_extended">Extended</string>
+    <string name="usb_buffer_profile">USB buffer profile</string>
+    <string name="usb_buffer_profile_subtitle">Controls USB transfer pacing. Balanced fits most DACs; Low CPU reduces wakeups. Saved for this DAC.</string>
+    <string name="usb_buffer_balanced">Balanced</string>
+    <string name="usb_buffer_low_latency">Low Latency</string>
+    <string name="usb_buffer_low_cpu">Low CPU</string>
+    <string name="usb_strict_clock_verification">Strict DAC verification</string>
+    <string name="usb_strict_clock_verification_subtitle">Reject DACs without clock readback or feedback sync. Keep off so quirky dongles still play cleanly. Saved for this DAC.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

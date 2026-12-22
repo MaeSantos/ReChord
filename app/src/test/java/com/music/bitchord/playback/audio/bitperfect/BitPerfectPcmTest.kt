@@ -150,6 +150,34 @@ class BitPerfectPcmTest {
         assertEquals((-0x2345).toShort(), output.short)
     }
 
+    @Test
+    fun convertToFloatPreservesFloatAndInt24LosslesslyAndAppliesGain() {
+        val floatIn = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0.25f).putFloat(-0.75f)
+        floatIn.flip()
+        val floatOut = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        assertTrue(BitPerfectPcm.convertToFloat(floatIn, C.ENCODING_PCM_FLOAT, 2, floatOut))
+        floatOut.flip()
+        assertEquals(0.25f, floatOut.float, 0f)
+        assertEquals(-0.75f, floatOut.float, 0f)
+
+        val pcm24 = ByteBuffer.wrap(byteArrayOf(0, 0, -128, -1, -1, 127))
+        val pcm24Out = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+        assertTrue(BitPerfectPcm.convertToFloat(pcm24, C.ENCODING_PCM_24BIT, 1, pcm24Out, outputChannels = 2))
+        pcm24Out.flip()
+        assertEquals(-1.0f, pcm24Out.float, 1e-6f)
+        assertEquals(-1.0f, pcm24Out.float, 1e-6f)
+        assertEquals(8388607f / 8388608f, pcm24Out.float, 1e-6f)
+        assertEquals(8388607f / 8388608f, pcm24Out.float, 1e-6f)
+
+        val gainBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0.5f).putFloat(-0.5f)
+        gainBuf.flip()
+        BitPerfectPcm.applyFloatGain(gainBuf, 0, gainBuf, 0, 8, 0.5)
+        assertEquals(0.25f, gainBuf.float, 1e-6f)
+        assertEquals(-0.25f, gainBuf.float, 1e-6f)
+    }
+
     private fun sweep(): List<Int> {
         val random = Random(17)
         return listOf(-8388608, 8388607, -1, 0, 1) + List(10000) { random.nextInt(-8388608, 8388608) }

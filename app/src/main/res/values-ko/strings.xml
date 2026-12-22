@@ -1875,4 +1875,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music에서 이 커버를 업데이트할 수 없습니다. 계정 인증이 필요할 수 있습니다.</string>
     <string name="artwork_crop_hint">드래그하여 위치 이동 · 핀치하여 확대/축소</string>
     <string name="artwork_reset_crop">자르기 초기화</string>
+    <string name="usb_dsd_mode">USB DSD 출력</string>
+    <string name="usb_dsd_mode_subtitle">자동은 DAC가 지원할 때만 네이티브 DSD를 전송하며, 그 외에는 176.4 kHz PCM으로 재생합니다. 이 DAC에 저장됩니다.</string>
+    <string name="usb_dsd_auto">자동</string>
+    <string name="usb_dsd_native">네이티브</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">USB 호환 모드</string>
+    <string name="usb_compatibility_mode_subtitle">확장은 특수 USB DAC를 위해 222개 ALSA 보정 및 기존 네이티브 DSD 테이블을 활성화합니다. 이 DAC에 저장됩니다.</string>
+    <string name="usb_compatibility_standard">표준</string>
+    <string name="usb_compatibility_extended">확장</string>
+    <string name="usb_buffer_profile">USB 버퍼 프로필</string>
+    <string name="usb_buffer_profile_subtitle">USB 전송 주기를 조절합니다. 균형은 대부분 DAC에 적합하며 저CPU는 부하를 줄입니다. 이 DAC에 저장됩니다.</string>
+    <string name="usb_buffer_balanced">균형</string>
+    <string name="usb_buffer_low_latency">저지연</string>
+    <string name="usb_buffer_low_cpu">저CPU</string>
+    <string name="usb_strict_clock_verification">엄격한 DAC 검증</string>
+    <string name="usb_strict_clock_verification_subtitle">클럭 읽기나 피드백 동기화가 없는 DAC를 거부합니다. 일반 동글 호환을 위해 꺼 두세요. 이 DAC에 저장됩니다.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

@@ -184,10 +184,16 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.UsbBufferProfile
+import com.music.bitchord.data.settings.UsbCompatibilityMode
+import com.music.bitchord.data.settings.UsbDsdMode
+import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
+import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
@@ -455,6 +461,15 @@ internal fun SettingsPlaybackSection(
                     "silence",
                     "delay",
                     "start",
+                    "dsd",
+                    "dop",
+                    "quirk",
+                    "alsa",
+                    "clock",
+                    "buffer",
+                    "direct pcm",
+                    "quad dac",
+                    "fiio",
                 ) {
                     SettingsRow(
                         icon = SfIcons.Tune,
@@ -495,6 +510,85 @@ internal fun SettingsPlaybackSection(
                                     selectedIndex = usbDrivers.indexOf(usbBitPerfectDriver).coerceAtLeast(0),
                                     onSelect = { BitPerfectOutput.chooseUsbDriver(context, usbDrivers[it]) },
                                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+                            }
+                            if (bitPerfectEnabled && bitPerfectMode == BitPerfectMode.USB_DIRECT) {
+                                val usbDsdMode by BitPerfectOutput.usbDsdModeChoice.collectAsStateWithLifecycle()
+                                val usbCompatibility by BitPerfectOutput.usbCompatibilityChoice.collectAsStateWithLifecycle()
+                                val usbBufferProfile by BitPerfectOutput.usbBufferProfileChoice.collectAsStateWithLifecycle()
+                                val usbStrictClock by BitPerfectOutput.usbStrictClockChoice.collectAsStateWithLifecycle()
+
+                                SettingsRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.usb_dsd_mode),
+                                    subtitle = stringResource(R.string.usb_dsd_mode_subtitle),
+                                )
+                                val dsdModes = listOf(
+                                    UsbDsdMode.AUTO,
+                                    UsbDsdMode.NATIVE,
+                                    UsbDsdMode.DOP,
+                                    UsbDsdMode.PCM,
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.usb_dsd_auto),
+                                        stringResource(R.string.usb_dsd_native),
+                                        stringResource(R.string.usb_dsd_dop),
+                                        stringResource(R.string.usb_dsd_pcm),
+                                    ),
+                                    selectedIndex = dsdModes.indexOf(usbDsdMode).coerceAtLeast(0),
+                                    onSelect = { BitPerfectOutput.chooseUsbDsdMode(context, dsdModes[it]) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+
+                                SettingsRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.usb_compatibility_mode),
+                                    subtitle = stringResource(R.string.usb_compatibility_mode_subtitle),
+                                )
+                                val compatModes = listOf(
+                                    UsbCompatibilityMode.STANDARD,
+                                    UsbCompatibilityMode.EXTENDED,
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.usb_compatibility_standard),
+                                        stringResource(R.string.usb_compatibility_extended),
+                                    ),
+                                    selectedIndex = compatModes.indexOf(usbCompatibility).coerceAtLeast(0),
+                                    onSelect = { BitPerfectOutput.chooseUsbCompatibilityMode(context, compatModes[it]) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+
+                                SettingsRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.usb_buffer_profile),
+                                    subtitle = stringResource(R.string.usb_buffer_profile_subtitle),
+                                )
+                                val bufferProfiles = listOf(
+                                    UsbBufferProfile.BALANCED,
+                                    UsbBufferProfile.LOW_LATENCY,
+                                    UsbBufferProfile.LOW_CPU,
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        stringResource(R.string.usb_buffer_balanced),
+                                        stringResource(R.string.usb_buffer_low_latency),
+                                        stringResource(R.string.usb_buffer_low_cpu),
+                                    ),
+                                    selectedIndex = bufferProfiles.indexOf(usbBufferProfile).coerceAtLeast(0),
+                                    onSelect = { BitPerfectOutput.chooseUsbBufferProfile(context, bufferProfiles[it]) },
+                                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                                )
+
+                                SettingsSubRow(
+                                    icon = SfIcons.Usb,
+                                    title = stringResource(R.string.usb_strict_clock_verification),
+                                    subtitle = stringResource(R.string.usb_strict_clock_verification_subtitle),
+                                    checked = usbStrictClock,
+                                    onCheckedChange = {
+                                        BitPerfectOutput.chooseUsbStrictClockVerification(context, it)
+                                    },
                                 )
                             }
                             val reconnect = reconnectOnRateChange
@@ -543,14 +637,31 @@ internal fun SettingsPlaybackSection(
                                 title = wiredHiResTitle,
                                 subtitle = stringResource(R.string.wired_hires_output_subtitle),
                             )
-                            val wiredModes = listOf(
-                                com.music.bitchord.data.settings.WiredHiResDriver.AUTO,
-                                com.music.bitchord.data.settings.WiredHiResDriver.STANDARD_AUDIO_TRACK,
-                            )
-                            val wiredLabels = listOf(
-                                stringResource(R.string.wired_hires_auto),
-                                stringResource(R.string.wired_hires_standard),
-                            )
+                            val supportsDirectPcmOption = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            val wiredModes = if (supportsDirectPcmOption) {
+                                listOf(
+                                    WiredHiResDriver.AUTO,
+                                    WiredHiResDriver.DIRECT_PCM,
+                                    WiredHiResDriver.STANDARD_AUDIO_TRACK,
+                                )
+                            } else {
+                                listOf(
+                                    WiredHiResDriver.AUTO,
+                                    WiredHiResDriver.STANDARD_AUDIO_TRACK,
+                                )
+                            }
+                            val wiredLabels = if (supportsDirectPcmOption) {
+                                listOf(
+                                    stringResource(R.string.wired_hires_auto),
+                                    stringResource(R.string.wired_hires_direct_pcm),
+                                    stringResource(R.string.wired_hires_standard),
+                                )
+                            } else {
+                                listOf(
+                                    stringResource(R.string.wired_hires_auto),
+                                    stringResource(R.string.wired_hires_standard),
+                                )
+                            }
                             SegmentedControl(
                                 options = wiredLabels,
                                 selectedIndex = wiredModes.indexOf(wiredHiResDriver).coerceAtLeast(0),
@@ -564,9 +675,25 @@ internal fun SettingsPlaybackSection(
                                     title = outputPrecisionTitle,
                                     subtitle = when {
                                         bitPerfectStatus.dacOutputVerified || bitPerfectStatus.exclusiveOutputVerified ||
-                                            bitPerfectStatus.androidMixerOutputVerified ->
-                                            "${bitPerfectStatus.outputBits}-bit PCM · " +
-                                                "${bitPerfectStatus.sampleRateHz / 1000.0} kHz · ${bitPerfectStatus.driver}"
+                                            bitPerfectStatus.androidMixerOutputVerified -> {
+                                            val activeDsd = bitPerfectStatus.verification?.dsdMode
+                                                ?.takeIf { bitPerfectStatus.active && it != DsdTransportMode.NONE }
+                                            when {
+                                                activeDsd != null -> {
+                                                    val dsdShort = UsbdacTelemetry.dsdRateShortLabel(
+                                                        bitPerfectStatus.verification?.dsdBitRate ?: bitPerfectStatus.sourceRateHz,
+                                                    )
+                                                    val label = if (activeDsd == DsdTransportMode.NATIVE_DSD) "Native $dsdShort" else "DoP $dsdShort"
+                                                    "$label · ${bitPerfectStatus.driver}"
+                                                }
+                                                bitPerfectStatus.wireIsFloat ->
+                                                    "Float32 (${bitPerfectStatus.validOutputBits}-bit) · " +
+                                                        "${bitPerfectStatus.sampleRateHz / 1000.0} kHz · ${bitPerfectStatus.driver}"
+                                                else ->
+                                                    "${bitPerfectStatus.outputBits}-bit PCM · " +
+                                                        "${bitPerfectStatus.sampleRateHz / 1000.0} kHz · ${bitPerfectStatus.driver}"
+                                            }
+                                        }
                                         !bitPerfectStatus.active && outputStatus.actualEncoding != null ->
                                             listOfNotNull(
                                                 AudioOutputStatus.encodingLabel(outputStatus),
@@ -1046,34 +1173,44 @@ private fun BypassedByBitPerfect(bypassed: Boolean, content: @Composable () -> U
  * a mode can be on while the playing track still goes through the mixer.
  */
 @Composable
-internal fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.Status): String = when {
-    mode == BitPerfectMode.OFF || !mode.isSupported -> mode.description()
-    status.active && status.dacLimited -> stringResource(
-        R.string.bit_perfect_status_dac_limited,
-        status.deviceName.orEmpty(),
-        "%.1f".format(status.sampleRateHz / 1000.0),
-        status.outputBits,
-    )
-    status.active && !status.exact -> stringResource(
-        if (mode == BitPerfectMode.USB_ANDROID) R.string.bit_perfect_status_usb_pcm_changed
-        else R.string.bit_perfect_status_inexact,
-        status.deviceName.orEmpty(),
-    )
-    status.active -> stringResource(
-        R.string.bit_perfect_status_active,
-        status.deviceName.orEmpty(),
-        "%.1f".format(status.sampleRateHz / 1000.0),
-        status.outputBits,
-    )
-    mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.NO_ANDROID_MIXER_PROFILE ->
-        stringResource(R.string.bit_perfect_usb_no_profiles)
-    mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.ANDROID_MIXER_FORMAT_MISMATCH ->
-        stringResource(R.string.bit_perfect_usb_format_mismatch)
-    mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.ANDROID_MIXER_REJECTED ->
-        stringResource(R.string.bit_perfect_usb_request_failed)
-    status.fallbackReason == "exclusive_unavailable" -> stringResource(R.string.bit_perfect_standard_output)
-    status.fallbackReason != null -> stringResource(R.string.bit_perfect_status_unavailable, status.fallbackReason)
-    mode == BitPerfectMode.USB_ANDROID -> stringResource(R.string.bit_perfect_status_usb_waiting)
-    else -> stringResource(R.string.bit_perfect_status_waiting)
+internal fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.Status): String {
+    val dsdMode = status.verification?.dsdMode?.takeIf { status.active && it != DsdTransportMode.NONE }
+    return when {
+        mode == BitPerfectMode.OFF || !mode.isSupported -> mode.description()
+        dsdMode != null -> {
+            val dsdShort = UsbdacTelemetry.dsdRateShortLabel(status.verification?.dsdBitRate ?: status.sourceRateHz)
+            val prefix = if (dsdMode == DsdTransportMode.NATIVE_DSD) "Native $dsdShort" else "DoP $dsdShort"
+            "${status.deviceName.orEmpty()} · $prefix"
+        }
+        status.active && status.dacLimited -> stringResource(
+            R.string.bit_perfect_status_dac_limited,
+            status.deviceName.orEmpty(),
+            "%.1f".format(status.sampleRateHz / 1000.0),
+            status.outputBits,
+        )
+        status.active && !status.exact -> stringResource(
+            if (mode == BitPerfectMode.USB_ANDROID) R.string.bit_perfect_status_usb_pcm_changed
+            else R.string.bit_perfect_status_inexact,
+            status.deviceName.orEmpty(),
+        )
+        status.active && status.wireIsFloat ->
+            "${status.deviceName.orEmpty()} · ${"%.1f".format(status.sampleRateHz / 1000.0)} kHz · Float32"
+        status.active -> stringResource(
+            R.string.bit_perfect_status_active,
+            status.deviceName.orEmpty(),
+            "%.1f".format(status.sampleRateHz / 1000.0),
+            status.outputBits,
+        )
+        mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.NO_ANDROID_MIXER_PROFILE ->
+            stringResource(R.string.bit_perfect_usb_no_profiles)
+        mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.ANDROID_MIXER_FORMAT_MISMATCH ->
+            stringResource(R.string.bit_perfect_usb_format_mismatch)
+        mode == BitPerfectMode.USB_ANDROID && status.fallbackReason == BitPerfectOutput.ANDROID_MIXER_REJECTED ->
+            stringResource(R.string.bit_perfect_usb_request_failed)
+        status.fallbackReason == "exclusive_unavailable" -> stringResource(R.string.bit_perfect_standard_output)
+        status.fallbackReason != null -> stringResource(R.string.bit_perfect_status_unavailable, status.fallbackReason)
+        mode == BitPerfectMode.USB_ANDROID -> stringResource(R.string.bit_perfect_status_usb_waiting)
+        else -> stringResource(R.string.bit_perfect_status_waiting)
+    }
 }
 

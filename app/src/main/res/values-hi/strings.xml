@@ -2028,4 +2028,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music इस कवर को अपडेट नहीं कर सका। हो सकता है कि आपके खाते का सत्यापन आवश्यक हो।</string>
     <string name="artwork_crop_hint">स्थिति बदलने के लिए खींचें · ज़ूम करने के लिए पिंच करें</string>
     <string name="artwork_reset_crop">क्रॉप रीसेट करें</string>
+    <string name="usb_dsd_mode">USB पर DSD</string>
+    <string name="usb_dsd_mode_subtitle">ऑटो केवल DAC के समर्थन पर नेटिव DSD भेजता है, अन्यथा 176.4 kHz PCM। इस DAC के लिए सहेजा गया।</string>
+    <string name="usb_dsd_auto">ऑटो</string>
+    <string name="usb_dsd_native">नेटिव</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">USB संगतता</string>
+    <string name="usb_compatibility_mode_subtitle">विस्तारित 222 ALSA DAC क्विर्क्स और पुराने नेटिव DSD टेबल चालू करता है। इस DAC के लिए सहेजा गया।</string>
+    <string name="usb_compatibility_standard">मानक</string>
+    <string name="usb_compatibility_extended">विस्तारित</string>
+    <string name="usb_buffer_profile">USB बफ़र प्रोफ़ाइल</string>
+    <string name="usb_buffer_profile_subtitle">USB ट्रांसफ़र गति नियंत्रित करता है। संतुलित अधिकतर DAC के लिए ठीक है; कम CPU बैटरी बचाता है। इस DAC के लिए सहेजा गया।</string>
+    <string name="usb_buffer_balanced">संतुलित</string>
+    <string name="usb_buffer_low_latency">कम विलंबता</string>
+    <string name="usb_buffer_low_cpu">कम CPU</string>
+    <string name="usb_strict_clock_verification">कठोर DAC सत्यापन</string>
+    <string name="usb_strict_clock_verification_subtitle">क्लॉक रीडबैक या फ़ीडबैक सिंक बिना DAC अस्वीकार करता है। सामान्य डोंगल चलाने के लिए बंद रखें। इस DAC के लिए सहेजा गया।</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

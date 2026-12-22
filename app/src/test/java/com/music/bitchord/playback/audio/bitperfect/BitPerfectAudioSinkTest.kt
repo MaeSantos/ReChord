@@ -1689,7 +1689,7 @@ class BitPerfectAudioSinkTest {
                 attempts++
                 if (attempts == 1) {
                     throw BitPerfectTransportException(
-                        com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport.CANNOT_OPEN_MESSAGE,
+                        com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CANNOT_OPEN_MESSAGE,
                         awaitsHandback = true,
                         retrySame = true,
                     )

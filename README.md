@@ -48,7 +48,7 @@
 
 Built on upstream **[BitChord](docs/UPSTREAM-SYNC-POLICY.md)** (YouTube Music, synced lyrics, AutoMix, Listen Together, open add-ons), ReChord adds:
 
-- **Bit-Perfect & USB DAC Audio** — Direct USB (`libusb`) up to 32-bit/384 kHz, DAP hi-res PCM, gapless rate switching, quick-access 12-band EQ, ReplayGain, and live Fidelity Score.
+- **Bit-Perfect & USB DAC Audio** — Direct USB (`usbdac` v0.2.6) with PCM up to 32-bit/384 kHz, Native DSD & DoP passthrough, DAP hi-res Direct PCM, gapless rate switching, quick-access 12-band EQ, ReplayGain, and live Fidelity Score.
 - **Now Playing Skins (Phone & TV)** — **Default**, **Vinyl** (16 finishes + tonearm), **Poster** (interactive multi-line lyrics + motion artwork + rim visualizer), and **Tape deck** (reel-to-reel deck with 5 metallic finishes), plus audio-first music videos.
 - **Local Hi-Res & Downloads** — Multi-folder indexing (internal/SD/USB), AIFF/MKA/ALAC/FLAC/DSD support, `.cue` splitting, `.m3u8`/`.pls` playlists, safe atomic tag editing, and custom download templates.
 - **Lyrics & Discovery** — Distinct Lyrics Styles, Auto-translate, Auto-romanize, Swap translated lyrics, unlocked share cards & videos, per-song offset & Auto-Sync, and Familiar / Discovery Autoplay.

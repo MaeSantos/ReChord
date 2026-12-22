@@ -1,5 +1,6 @@
 package com.music.bitchord.playback.audio.bitperfect.route
 
+import android.media.AudioFormat
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioRouting
@@ -8,6 +9,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.AAUDIO_EXCL
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.ANDROID_MIXER
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.DIRECT_PCM
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.USB_DIRECT
+import com.music.bitchord.playback.audio.bitperfect.DirectAudioTrackTransport
 import com.music.bitchord.playback.audio.bitperfect.DirectRouting
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import org.junit.Assert.assertEquals
@@ -255,5 +257,114 @@ class OutputRoutePlannerTest {
         assertEquals(DirectRouting.SYSTEM, DirectRouting.of(wired = true, usbAttached = false))
         assertTrue(DirectRouting.REQUESTED.requiresReportedRoute)
         assertFalse(DirectRouting.SYSTEM.requiresReportedRoute)
+    }
+
+    @Test fun directPcmWiredDriverSkipsAAudioExclusiveForQuadDacsAndFiioDaps() {
+        val plan = OutputRoutePlanner.plan(
+            inputs(
+                sdk = 29,
+                jack = wired.copy(aaudioExclusive = true, directDepths = linkedMapOf(96_000 to setOf(16, 24))),
+                driver = WiredHiResDriver.DIRECT_PCM,
+            ),
+        )
+        assertEquals(listOf(DIRECT_PCM to 24), plan.candidates.map { it.driver to it.bits })
+        assertTrue(plan.candidates.none { it.driver == AAUDIO_EXCLUSIVE })
+    }
+
+    @Test fun rawDsdPlansOnlyDirectUsbExactNeverAndroidMixerOrDirectPcm() {
+        val rawDsdInputs = inputs(
+            mode = BitPerfectMode.USB_DIRECT,
+            usb = usbDirect,
+            android = androidUsb.copy(
+                mixerExact = true,
+                directDepths = linkedMapOf(352_800 to setOf(16, 24)),
+            ),
+            convert = true,
+        ).let {
+            it.copy(
+                format = StreamFormat(
+                    sampleRate = 352_800,
+                    channels = 2,
+                    sourceBits = 1,
+                    dsdBitRate = 2_822_400,
+                ),
+            )
+        }
+        val plan = OutputRoutePlanner.plan(rawDsdInputs)
+        assertEquals(1, plan.candidates.size)
+        assertEquals(USB_DIRECT, plan.candidates.single().driver)
+        assertFalse(plan.candidates.single().convert)
+    }
+
+    @Test fun lgQuadDacAndDapAutoProfilesPreferDirectPcmWithAaudioFallback() {
+        val lg = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-V600")
+        assertTrue(lg.preferDirectPcm)
+        assertEquals(listOf(24, 32, 16), lg.depthOrder)
+
+        val v30 = DeviceProfiles.forWiredJack("Headset", manufacturer = "lge", model = "LG-H930")
+        assertTrue(v30.preferDirectPcm)
+
+        val fiio = DeviceProfiles.forWiredJack("Headset", manufacturer = "FiiO", model = "M11 Plus")
+        assertTrue(fiio.preferDirectPcm)
+        assertNull(fiio.depthOrder)
+
+        val walkman = DeviceProfiles.forWiredJack("Headset", manufacturer = "Sony", model = "NW-A306")
+        assertTrue(walkman.preferDirectPcm)
+
+        val standardPhone = DeviceProfiles.forWiredJack("Headset", manufacturer = "Google", model = "Pixel 9")
+        assertFalse(standardPhone.preferDirectPcm)
+
+        val nonQuadLg = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-K410")
+        assertFalse(nonQuadLg.preferDirectPcm)
+
+        val velvet = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-G900")
+        assertFalse(velvet.preferDirectPcm)
+
+        val wing = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-F100")
+        assertFalse(wing.preferDirectPcm)
+
+        val externalUsb = DeviceProfiles.forUsbOutput("iBasso DC04U")
+        assertFalse(externalUsb.preferDirectPcm)
+
+        // LG Quad DAC in AUTO mode tries 24/32/16-bit Direct PCM before AAudio Exclusive for 16-bit tracks.
+        val lgJack = wired.copy(
+            aaudioExclusive = true,
+            directDepths = linkedMapOf(44_100 to setOf(16, 24, 32)),
+            profile = lg,
+        )
+        val lgInputs = inputs(sdk = 30, jack = lgJack, driver = WiredHiResDriver.AUTO, bits = 16).let {
+            it.copy(format = it.format.copy(sampleRate = 44_100))
+        }
+        assertEquals(
+            listOf(DIRECT_PCM to 24, DIRECT_PCM to 32, DIRECT_PCM to 16, AAUDIO_EXCLUSIVE to 16),
+            route(lgInputs),
+        )
+    }
+
+    @Test fun directPcmEncodingsAllowFloatFallbackOnApi31AndUp() {
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 29),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 30),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 31),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 34),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 30),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_32BIT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 31),
+        )
     }
 }

@@ -12,7 +12,12 @@ internal data class RoutingInputs(
     val format: StreamFormat,
 )
 
-internal data class StreamFormat(val sampleRate: Int, val channels: Int, val sourceBits: Int)
+internal data class StreamFormat(
+    val sampleRate: Int,
+    val channels: Int,
+    val sourceBits: Int,
+    val dsdBitRate: Int? = null,
+)
 
 internal data class SettingsSnapshot(
     val mode: BitPerfectMode,

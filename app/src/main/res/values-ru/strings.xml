@@ -2080,4 +2080,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music не удалось обновить обложку. Возможно, требуется подтверждение аккаунта.</string>
     <string name="artwork_crop_hint">Перетащите для сдвига · Сведите пальцы для масштаба</string>
     <string name="artwork_reset_crop">Сбросить кадрирование</string>
+    <string name="usb_dsd_mode">DSD через USB</string>
+    <string name="usb_dsd_mode_subtitle">Авто отправляет нативный DSD только при поддержке ЦАП, иначе PCM 176,4 кГц. Сохраняется для этого ЦАП.</string>
+    <string name="usb_dsd_auto">Авто</string>
+    <string name="usb_dsd_native">Нативный</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">Совместимость USB</string>
+    <string name="usb_compatibility_mode_subtitle">Расширенный включает 222 профиля ALSA и таблицы нативного DSD для редких ЦАП. Сохраняется для этого ЦАП.</string>
+    <string name="usb_compatibility_standard">Стандарт</string>
+    <string name="usb_compatibility_extended">Расширенный</string>
+    <string name="usb_buffer_profile">Профиль буфера USB</string>
+    <string name="usb_buffer_profile_subtitle">Управляет передачей USB. Сбалансированный подходит большинству ЦАП; Низкий CPU экономит заряд. Сохраняется для этого ЦАП.</string>
+    <string name="usb_buffer_balanced">Баланс</string>
+    <string name="usb_buffer_low_latency">Мин. задержка</string>
+    <string name="usb_buffer_low_cpu">Низкий CPU</string>
+    <string name="usb_strict_clock_verification">Строгая проверка ЦАП</string>
+    <string name="usb_strict_clock_verification_subtitle">Отклонять ЦАП без чтения частоты или обратной связи. Оставьте выключенным для простых донглов. Сохраняется для этого ЦАП.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

@@ -76,7 +76,10 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
+import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
 import dev.chrisbanes.haze.HazeState
@@ -122,7 +125,7 @@ internal fun directStatusText(
     directPlaybackSupported: Boolean,
 ): String = when {
     bitPerfectDriver != null -> "Active ($bitPerfectDriver, bypasses mixer)"
-    directPlaybackActual -> "Requested (Direct AudioTrack; mixer bypass unverified)"
+    directPlaybackActual -> "Requested (Direct AudioTrack path)"
     directPlaybackRejected -> "Rejected"
     directPlaybackSupported -> "Supported (Framework Mixed)"
     else -> "Not Supported (Mixed Path)"
@@ -141,35 +144,61 @@ internal fun bitExactVerdict(
     spatialActive: Boolean,
     bluetooth: Boolean = false,
     bluetoothCodec: String? = null,
-): String = when {
-    // Not a fault to fix: there is no DSD output path (native DSD or DoP)
-    // here, so the PCM conversion is a deviation every DSD track carries,
-    // whatever the stages after it do.
-    dsd -> "No — DSD converted to PCM"
-    bitPerfect.active && bitPerfect.dacLimited ->
-        "No — ${bitPerfect.sourceBits}-bit / ${rateText(bitPerfect.sourceRateHz)} converted to " +
-            "${bitPerfect.deviceName}'s max"
-    // Sample-rate conversion must be reported even when sample precision
-    // otherwise survives; bit-exact here means both format dimensions.
-    decodedRateHz != null && outputRateHz != null && decodedRateHz != outputRateHz ->
-        "No — sample rate converted ${rateText(decodedRateHz)} → ${rateText(outputRateHz)}"
-    bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain <= 0f ->
-        "No — USB software volume muted"
-    bitPerfect.active && bitPerfect.exact -> "Yes — exact decoded PCM to ${bitPerfect.deviceName}"
-    bitPerfect.active -> "No — transport altered decoded PCM"
-    channelChanged -> "No — channel count changed"
-    loudnessActive -> "No — loudness normalization"
-    eqActive -> "No — equalizer"
-    spatialActive -> "No — spatial audio"
-    // aptX Lossless is the one bit-exact A2DP codec; calling it a lossy
-    // re-encode here would be wrong. LDAC/LHDC pass the addon gate but are lossy.
-    bluetooth && bluetoothCodec?.let(LosslessOutput::isBitExactBluetoothCodec) != true ->
-        "No — lossy Bluetooth${bluetoothCodec?.let { " ($it)" }.orEmpty()} re-encode"
-    // Match BitChord: reports decoded PCM precision at AudioTrack.
-    // The negotiated sample rate is also checked above; hardware-level
-    // sample capture remains outside the scope of this readout.
-    outputExact -> "Yes${outputExactDetail?.let { " ($it)" }.orEmpty()}"
-    else -> "No — ${outputExactDetail ?: "converted downstream"}"
+): String {
+    val verification = bitPerfect.verification
+    val rawDsdMode = verification?.dsdMode?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
+    val rawDsdActive = rawDsdMode != null
+    return when {
+        dsd && !rawDsdActive -> "No — DSD converted to PCM"
+        bitPerfect.active && bitPerfect.dacLimited ->
+            "No — ${bitPerfect.sourceBits}-bit / ${rateText(bitPerfect.sourceRateHz)} converted to " +
+                "${bitPerfect.deviceName}'s max"
+        !rawDsdActive && decodedRateHz != null && outputRateHz != null && decodedRateHz != outputRateHz ->
+            "No — sample rate converted ${rateText(decodedRateHz)} → ${rateText(outputRateHz)}"
+        bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain <= 0f ->
+            "No — USB software volume muted"
+        bitPerfect.active && (
+            (bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain < 1f) ||
+                verification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
+            ) -> "No — USB software volume"
+        bitPerfect.active && (
+            verification?.blockerCode == UsbdacTelemetry.BLOCKER_LOST_FRAMES ||
+                (verification?.lostFrames ?: 0L) > 0L
+            ) -> "No — ${(verification?.lostFrames ?: 1L).coerceAtLeast(1L)} frames lost on USB"
+        bitPerfect.active && !bitPerfect.exact -> "No — transport altered decoded PCM"
+        bitPerfect.active && verification != null -> when (verification.tier) {
+            VerificationTier.VERIFIED -> when (rawDsdMode) {
+                DsdTransportMode.NATIVE_DSD ->
+                    "Yes — Native ${UsbdacTelemetry.dsdRateShortLabel(verification.dsdBitRate)} to ${bitPerfect.deviceName}"
+                DsdTransportMode.DOP ->
+                    "Yes — DoP ${UsbdacTelemetry.dsdRateShortLabel(verification.dsdBitRate)} to ${bitPerfect.deviceName}"
+                else -> "Yes — exact audio to ${bitPerfect.deviceName}"
+            }
+            VerificationTier.PLATFORM_REQUESTED -> "Requested — Android 14+ bit-perfect"
+            VerificationTier.DIRECT_REQUESTED -> "Requested — direct PCM path"
+            VerificationTier.EXCLUSIVE_REQUESTED -> "Requested — exclusive path"
+            VerificationTier.DIRECT_UNVERIFIED -> when (verification.blockerCode) {
+                UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB — syncing clock"
+                UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB — rate requested"
+                UsbdacTelemetry.BLOCKER_UNSYNCHRONIZED_ASYNC -> "Direct USB — host-paced"
+                UsbdacTelemetry.BLOCKER_NO_STREAM,
+                UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED,
+                -> "Direct USB — matching output"
+                else -> "Direct USB — direct path"
+            }
+        }
+        bitPerfect.active -> "Yes — exact audio to ${bitPerfect.deviceName}"
+        channelChanged -> "No — channel count changed"
+        loudnessActive -> "No — loudness normalization"
+        eqActive -> "No — equalizer"
+        spatialActive -> "No — spatial audio"
+        // aptX Lossless is the one bit-exact A2DP codec; calling it a lossy
+        // re-encode here would be wrong. LDAC/LHDC pass the addon gate but are lossy.
+        bluetooth && bluetoothCodec?.let(LosslessOutput::isBitExactBluetoothCodec) != true ->
+            "No — lossy Bluetooth${bluetoothCodec?.let { " ($it)" }.orEmpty()} re-encode"
+        outputExact -> "Yes${outputExactDetail?.let { " ($it)" }.orEmpty()}"
+        else -> "No — ${outputExactDetail ?: "converted downstream"}"
+    }
 }
 
 /**
@@ -327,6 +356,8 @@ fun AudioPipelineDialog(
             val comparableAudioTrackRate = outputStatus.actualSampleRateHz.takeIf { audioTrackMatchesSource }
             val verifiedUsb = bitPerfect.dacOutputVerified || bitPerfect.androidMixerOutputVerified
             val verifiedDedicated = verifiedUsb || bitPerfect.exclusiveOutputVerified
+            val rawDsdMode = bitPerfect.verification?.dsdMode
+                ?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
             val fidelity = AudioFidelity.assess(
                 AudioFidelity.Inputs(
                     routeKind = if (verifiedUsb) AudioRouting.Kind.USB else outputStatus.routeKind,
@@ -341,13 +372,14 @@ fun AudioPipelineDialog(
                     dacLimited = bitPerfect.active && bitPerfect.dacLimited,
                     sourceBits = bitPerfect.sourceBits.takeIf { bitPerfect.active && it > 0 },
                     outputBits = bitPerfect.validOutputBits.takeIf { verifiedDedicated && it > 0 },
+                    directPlaybackActual = !bitPerfect.active && outputStatus.directPlaybackActual,
                     outputExact = !bitPerfect.active && outputStatus.outputExact,
                     // reset() clears the exactness detail while a new decoder/sink
                     // is being configured. Unknown is not proof of PCM loss.
                     outputExactKnown = !bitPerfect.active && audioTrackMatchesSource &&
                         outputStatus.outputExactDetail != null,
                     dspAvailable = outputStatus.dspAvailable,
-                    // BitPerfectAudioSink routes decoded PCM around PrecisionAudioSink's
+                    // BitPerfectAudioSink routes decoded audio around PrecisionAudioSink's
                     // processing chain, including on a DAC-limited converted stream.
                     dspBypassed = bitPerfect.active,
                     loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
@@ -356,6 +388,8 @@ fun AudioPipelineDialog(
                     dsd = dsdRateHz != null,
                     sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
                     outputRateHz = if (bitPerfect.active) bitPerfect.sampleRateHz else comparableAudioTrackRate,
+                    verification = bitPerfect.verification.takeIf { bitPerfect.active },
+                    streamElapsedMs = bitPerfect.streamElapsedMs,
                 ),
             )
             FidelitySummary(fidelity)
@@ -379,10 +413,11 @@ fun AudioPipelineDialog(
             }
 
             // 2. Decoder Stage
-            val decoderName = if (dsdRateHz != null) {
-                "DSD to PCM (native FIR decimator)"
-            } else {
-                outputStatus.decoderName ?: "—"
+            val decoderName = when {
+                rawDsdMode == DsdTransportMode.NATIVE_DSD -> "Native DSD passthrough"
+                rawDsdMode == DsdTransportMode.DOP -> "DoP (DSD over PCM)"
+                dsdRateHz != null -> "DSD to PCM (native FIR decimator)"
+                else -> outputStatus.decoderName ?: "—"
             }
 
             PipelineRule()
@@ -395,19 +430,29 @@ fun AudioPipelineDialog(
                 onStageIconPositioned = onStageIconPositioned,
             ) {
                 PipelineRow(stringResource(R.string.pipeline_decoder_name), decoderName)
-                outputStatus.decoderOutputEncoding?.let {
-                    val withRate = if (dsdRateHz != null) "$it / ${rateText(DsdFormat.PCM_RATE)}" else it
-                    PipelineRow(stringResource(R.string.pipeline_format), withRate)
+                if (rawDsdMode != null) {
+                    val dsdShort = UsbdacTelemetry.dsdRateShortLabel(bitPerfect.verification?.dsdBitRate ?: dsdRateHz)
+                    val dsdRateLabel = (bitPerfect.verification?.dsdBitRate ?: dsdRateHz)?.let(::rateText)
+                    val formatText = listOfNotNull(dsdShort, dsdRateLabel).joinToString(" / ")
+                    PipelineRow(stringResource(R.string.pipeline_format), formatText)
+                } else {
+                    outputStatus.decoderOutputEncoding?.let {
+                        val withRate = if (dsdRateHz != null) "$it / ${rateText(DsdFormat.PCM_RATE)}" else it
+                        PipelineRow(stringResource(R.string.pipeline_format), withRate)
+                    }
                 }
             }
 
             // 3. Resampler Stage
-            // For DSD this is the decimation DsdExtractor did: the one
-            // step that actually changes the rate, so it is described
-            // as what it is rather than as a resample, and its output
-            // side is the PCM it produced, not the DSD rate.
-            val inRate = dsdRateHz ?: if (bitPerfect.active) bitPerfect.sourceRateHz else nerdStats?.sampleRateHz
+            val dsdDecimated = dsdRateHz != null && rawDsdMode == null
+            val inRate = when {
+                rawDsdMode != null -> dsdRateHz ?: bitPerfect.verification?.dsdBitRate
+                dsdRateHz != null -> dsdRateHz
+                bitPerfect.active -> bitPerfect.sourceRateHz
+                else -> nerdStats?.sampleRateHz
+            }
             val outRate = when {
+                rawDsdMode != null -> inRate
                 dsdRateHz != null -> DsdFormat.PCM_RATE
                 bitPerfect.active -> bitPerfect.sampleRateHz
                 else -> comparableAudioTrackRate
@@ -423,15 +468,15 @@ fun AudioPipelineDialog(
                 "—"
             }
             val resamplerType = when {
-                dsdRateHz != null ->
+                dsdDecimated ->
                     "FIR decimation ×${dsdRateHz / DsdFormat.PCM_RATE}, ${DsdFormat.tapsFor(dsdRateHz)} taps"
                 inRate == null || outRate == null -> "—"
                 isPassthrough -> "None"
                 else -> "Resampler"
             }
-            val cutoffText = if (dsdRateHz != null) rateText(DsdFilter.CUTOFF_HZ) else "—"
+            val cutoffText = if (dsdDecimated) rateText(DsdFilter.CUTOFF_HZ) else "—"
             val qualityText = when {
-                dsdRateHz != null -> "DSD to PCM, full band below the cutoff"
+                dsdDecimated -> "DSD to PCM, full band below the cutoff"
                 inRate == null || outRate == null -> "—"
                 isPassthrough -> "Passthrough"
                 else -> "Resampled"
@@ -441,7 +486,7 @@ fun AudioPipelineDialog(
             PipelineSection(
                 stageIndex = 2,
                 icon = Icons.Rounded.Tune,
-                title = if (dsdRateHz != null) "DSD to PCM" else stringResource(R.string.pipeline_resampler),
+                title = if (dsdDecimated) "DSD to PCM" else stringResource(R.string.pipeline_resampler),
                 columnCoordinates = columnCoordinates,
                 stageActivationProvider = stageActivation,
                 onStageIconPositioned = onStageIconPositioned,
@@ -630,20 +675,42 @@ fun AudioPipelineDialog(
                         2 -> stringResource(R.string.stereo)
                         else -> "${bitPerfect.channelCount} ch"
                     }
-                    PipelineRow("Decoded PCM", "${bitPerfect.sourceBits}-bit / ${rateText(bitPerfect.sourceRateHz)} / $channelText")
-                    val precision = when {
-                        bitPerfect.validOutputBits < bitPerfect.sourceBits ->
-                            "${bitPerfect.validOutputBits}-bit precision in ${bitPerfect.outputBits}-bit PCM"
-                        bitPerfect.sourceBits < bitPerfect.outputBits && bitPerfect.exact ->
-                            "${bitPerfect.sourceBits}-bit samples in ${bitPerfect.outputBits}-bit PCM"
-                        else -> "${bitPerfect.outputBits}-bit PCM"
+                    val v = bitPerfect.verification
+                    if (rawDsdMode != null) {
+                        val dsdBitRate = v?.dsdBitRate ?: bitPerfect.sourceRateHz
+                        val dsdShort = UsbdacTelemetry.dsdRateShortLabel(dsdBitRate)
+                        PipelineRow("Source DSD", "1-bit / ${rateText(dsdBitRate)} / $channelText")
+                        val activeDsdText = when (rawDsdMode) {
+                            DsdTransportMode.NATIVE_DSD -> "Native $dsdShort / ${rateText(dsdBitRate)} / $channelText"
+                            DsdTransportMode.DOP -> "DoP $dsdShort (${rateText(bitPerfect.sampleRateHz)} carrier) / $channelText"
+                            DsdTransportMode.NONE -> ""
+                        }
+                        PipelineRow("Active DAC output", activeDsdText)
+                    } else {
+                        PipelineRow("Decoded PCM", "${bitPerfect.sourceBits}-bit / ${rateText(bitPerfect.sourceRateHz)} / $channelText")
+                        val precision = when {
+                            bitPerfect.wireIsFloat ->
+                                "32-bit Float (${bitPerfect.validOutputBits}-bit PCM)"
+                            bitPerfect.validOutputBits < bitPerfect.sourceBits ->
+                                "${bitPerfect.validOutputBits}-bit precision in ${bitPerfect.outputBits}-bit PCM"
+                            bitPerfect.sourceBits < bitPerfect.outputBits && bitPerfect.exact ->
+                                "${bitPerfect.sourceBits}-bit samples in ${bitPerfect.outputBits}-bit PCM"
+                            else -> "${bitPerfect.outputBits}-bit PCM"
+                        }
+                        PipelineRow("Active DAC output", "$precision / ${rateText(bitPerfect.sampleRateHz)} / $channelText")
                     }
-                    PipelineRow("Active DAC output", "$precision / ${rateText(bitPerfect.sampleRateHz)} / $channelText")
+                    if (bitPerfect.dacOutputVerified && v != null) {
+                        v.uacVersion?.let { PipelineRow("USB Protocol", it) }
+                        UsbdacTelemetry.clockAndPacingSummary(v)?.let { PipelineRow("Clock & Pacing", it) }
+                        if (v.lostFrames > 0L) {
+                            PipelineRow("Lost Frames", v.lostFrames.toString())
+                        }
+                    }
                     val changes = buildList {
-                        if (bitPerfect.sourceRateHz != bitPerfect.sampleRateHz) {
+                        if (rawDsdMode == null && bitPerfect.sourceRateHz != bitPerfect.sampleRateHz) {
                             add("Resampled ${rateText(bitPerfect.sourceRateHz)} → ${rateText(bitPerfect.sampleRateHz)}")
                         }
-                        if (bitPerfect.sourceBits > bitPerfect.validOutputBits) {
+                        if (rawDsdMode == null && bitPerfect.sourceBits > bitPerfect.validOutputBits) {
                             add("Reduced ${bitPerfect.sourceBits} → ${bitPerfect.validOutputBits} bit")
                         }
                         if (isEmpty() && !bitPerfect.exact) {
@@ -929,29 +996,36 @@ private fun calculateStageActivation(
     return (raw * absorption * flowAlpha).coerceIn(0f, 1f)
 }
 
+private val BLUE_PATH_LABELS = setOf(
+    AudioFidelity.LABEL_DIRECT_USB,
+    AudioFidelity.LABEL_NATIVE_DSD,
+    AudioFidelity.LABEL_USB_DOP,
+    AudioFidelity.LABEL_ANDROID_USB,
+    AudioFidelity.LABEL_AAUDIO_EXCLUSIVE,
+    AudioFidelity.LABEL_DIRECT_PCM,
+    AudioFidelity.LABEL_USB_AUDIO,
+    AudioFidelity.LABEL_WIRED_HIRES,
+    AudioFidelity.LABEL_HDMI_HIRES,
+)
+
 // Fidelity card adapted from Auris by OreoMuncher45 (GPL-3.0).
 /** The one number, and the arithmetic behind it. */
 @Composable
 private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val isBluePath = assessment.outputLabel in BLUE_PATH_LABELS
     val badgeColor = when {
         assessment.verification == AudioFidelity.Verification.VERIFIED -> Color(0xFF84D9AE)
-        assessment.outputLabel == "Bluetooth Wireless" -> Color(0xFF9DB4FF)
+        assessment.outputLabel == AudioFidelity.LABEL_BLUETOOTH -> Color(0xFF9DB4FF)
         assessment.verification == AudioFidelity.Verification.MODIFIED -> Color(0xFFFFB86B)
-        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ||
-            assessment.outputLabel == AudioFidelity.LABEL_DIRECT_USB ||
-            assessment.outputLabel == AudioFidelity.LABEL_USB_AUDIO ->
-            Color(0xFF74C7FF)
+        isBluePath -> Color(0xFF74C7FF)
         else -> Color.White.copy(alpha = 0.78f)
     }
     val accent = when {
         assessment.verification == AudioFidelity.Verification.VERIFIED -> Color(0xFF84D9AE)
-        assessment.outputLabel == "Bluetooth Wireless" -> Color(0xFF9DB4FF)
+        assessment.outputLabel == AudioFidelity.LABEL_BLUETOOTH -> Color(0xFF9DB4FF)
         assessment.verification == AudioFidelity.Verification.MODIFIED -> Color(0xFFFFB86B)
-        assessment.outputLabel.startsWith("High-Precision") || assessment.outputLabel == "Direct Output" ||
-            assessment.outputLabel == AudioFidelity.LABEL_DIRECT_USB ||
-            assessment.outputLabel == AudioFidelity.LABEL_USB_AUDIO ->
-            Color(0xFF74C7FF)
+        isBluePath -> Color(0xFF74C7FF)
         else -> Color.White
     }
     val animatedTarget by animateFloatAsState(
@@ -1076,13 +1150,7 @@ private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
         val shown = assessment.deductions.sortedByDescending { it.points }.take(3)
         if (shown.isEmpty()) {
             Text(
-                text = when (assessment.verification) {
-                    AudioFidelity.Verification.VERIFIED -> "Exact audio sent to DAC"
-                    AudioFidelity.Verification.UNVERIFIED ->
-                        if (assessment.grade == AudioFidelity.GRADE_ORIGINAL) assessment.verificationDetail
-                        else "Checking output…"
-                    AudioFidelity.Verification.MODIFIED -> "Audio adjusted"
-                },
+                text = assessment.verificationDetail,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                 color = Color.White.copy(alpha = 0.68f),
                 modifier = Modifier.padding(top = 8.dp),

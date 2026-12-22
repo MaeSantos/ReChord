@@ -9,10 +9,19 @@
  */
 package com.music.bitchord.playback.audio.bitperfect
 
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbVolume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** Immutable snapshot of a USB DAC's hardware Feature Unit volume control. */
+internal data class HardwareVolumeSnapshot(
+    val available: Boolean = false,
+    val minDb: Double = 0.0,
+    val maxDb: Double = 0.0,
+    val stepDb: Double = 0.0,
+    val currentDb: Double = 0.0,
+    val restoreLimitDb: Double = 0.0,
+)
 
 /**
  * The DAC's hardware volume as one 0..1 level, for everything that is not a
@@ -53,11 +62,11 @@ internal object DacVolume {
         if (value != null || snapshot == null) _level.value = value
     }
 
-    private var snapshot: UsbVolume.Snapshot? = null
+    private var snapshot: HardwareVolumeSnapshot? = null
 
     /** Called by [BitPerfectOutput] whenever the DAC reports its volume, or stops having one. */
     @Synchronized
-    internal fun onSnapshot(value: UsbVolume.Snapshot?) {
+    internal fun onSnapshot(value: HardwareVolumeSnapshot?) {
         snapshot = value
         _level.value = value?.takeIf { it.available }?.let(::fractionOf)
     }
@@ -100,13 +109,13 @@ internal object DacVolume {
         return true
     }
 
-    internal fun fractionOf(volume: UsbVolume.Snapshot): Float {
+    internal fun fractionOf(volume: HardwareVolumeSnapshot): Float {
         val floor = maxOf(volume.minDb, FLOOR_DB)
         if (volume.maxDb <= floor || volume.currentDb <= floor) return 0f
         return ((volume.currentDb - floor) / (volume.maxDb - floor)).toFloat().coerceIn(0f, 1f)
     }
 
-    internal fun dbOf(volume: UsbVolume.Snapshot, fraction: Float): Double {
+    internal fun dbOf(volume: HardwareVolumeSnapshot, fraction: Float): Double {
         if (fraction <= 0f) return volume.minDb
         val floor = maxOf(volume.minDb, FLOOR_DB)
         return floor + fraction * (volume.maxDb - floor)

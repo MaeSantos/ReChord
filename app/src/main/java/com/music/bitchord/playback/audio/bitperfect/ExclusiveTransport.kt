@@ -60,6 +60,7 @@ internal class ExclusiveTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.AAUDIO_EXCLUSIVE
+    override val verification = TransportVerification(tier = VerificationTier.EXCLUSIVE_REQUESTED)
     override val bufferSizeFrames: Long = ExclusiveNative.capacity(handle).toLong()
 
     override val generation = nextTransportGeneration()

@@ -98,39 +98,5 @@ target_link_options(bitchord_exclusive PRIVATE
     "-Wl,--version-script,${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
 set_property(TARGET bitchord_exclusive APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
-
-# Direct USB output: a userspace USB Audio Class driver on libusb, so a DAC
-# can be streamed to without Android's mixer on any Android version. libusb
-# (LGPL-2.1) is built from its pinned release using the source list and
-# config.h it ships for Android (android/jni/libusb.mk). The transport is
-# adapted from Mornye's Rust driver (LGPL-3.0).
-FetchContent_Declare(libusb
-    URL https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
-    URL_HASH SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf)
-FetchContent_MakeAvailable(libusb)
-add_library(bitchord_libusb STATIC
-    ${libusb_SOURCE_DIR}/libusb/core.c
-    ${libusb_SOURCE_DIR}/libusb/descriptor.c
-    ${libusb_SOURCE_DIR}/libusb/hotplug.c
-    ${libusb_SOURCE_DIR}/libusb/io.c
-    ${libusb_SOURCE_DIR}/libusb/sync.c
-    ${libusb_SOURCE_DIR}/libusb/strerror.c
-    ${libusb_SOURCE_DIR}/libusb/os/linux_usbfs.c
-    ${libusb_SOURCE_DIR}/libusb/os/events_posix.c
-    ${libusb_SOURCE_DIR}/libusb/os/threads_posix.c
-    ${libusb_SOURCE_DIR}/libusb/os/linux_netlink.c)
-target_include_directories(bitchord_libusb
-    PRIVATE ${libusb_SOURCE_DIR}/android ${libusb_SOURCE_DIR}/libusb/os
-    PUBLIC ${libusb_SOURCE_DIR}/libusb)
-target_compile_options(bitchord_libusb PRIVATE -O2 -fvisibility=hidden -pthread -w)
-set_target_properties(bitchord_libusb PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-add_library(bitchord_usb SHARED bitperfect/usb_transport.cpp)
-target_compile_options(bitchord_usb PRIVATE -O2 -Wall -Wextra -fvisibility=hidden)
-target_link_libraries(bitchord_usb PRIVATE bitchord_libusb ${log-lib})
-target_link_options(bitchord_usb PRIVATE
-    "-Wl,-z,max-page-size=16384"
-    "-Wl,--gc-sections"
-    "-Wl,--version-script,${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
-set_property(TARGET bitchord_usb APPEND PROPERTY LINK_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
+# Direct USB DAC playback is provided by dev.usbdac (libusbdac.so, Rust
+# usbdac-core v0.2.6, bundled in usbdac-0.2.6.aar) instead of bitchord_usb.

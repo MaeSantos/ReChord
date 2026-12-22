@@ -97,8 +97,47 @@ enum class WiredHiResDriver {
     /** Automatically uses AAudio Exclusive or Direct Hi-Res PCM when supported. */
     AUTO,
 
+    /** Android 10+: skips AAudio Exclusive and opens Direct Hi-Res PCM directly (LG Quad DAC / FiiO DAPs). */
+    DIRECT_PCM,
+
     /** Skips exclusive/direct and uses standard AudioTrack with full 32-bit float precision. */
     STANDARD_AUDIO_TRACK,
+}
+
+/** How DSF/DFF/DST DSD tracks are delivered when a Direct USB DAC is active. */
+enum class UsbDsdMode {
+    /** Uses Native DSD when the DAC advertises a matching native DSD alternate; else safe 176.4 kHz PCM. */
+    AUTO,
+
+    /** Requests Native DSD; falls back to 176.4 kHz PCM if the DAC rejects the rate. */
+    NATIVE,
+
+    /** Uses DSD over PCM (DoP) for DACs known to decode DoP markers; falls back to PCM if unsupported. */
+    DOP,
+
+    /** Always decimates DSD to 176.4 kHz PCM. */
+    PCM,
+}
+
+/** Which ALSA quirk rules usbdac may apply on Direct USB DACs. */
+enum class UsbCompatibilityMode {
+    /** Safe built-in rules plus proven ALSA delay and UAC1 rate-readback flags. */
+    STANDARD,
+
+    /** Enables all 222 source-backed ALSA quirk rows and legacy native DSD layouts. */
+    EXTENDED,
+}
+
+/** USB isochronous transfer queue profile for Direct USB DACs. */
+enum class UsbBufferProfile {
+    /** 16 ms bus queue, 8 transfers, adaptive depth up to 255 packets. */
+    BALANCED,
+
+    /** Shorter 8 ms bus queue for faster seek/pause response. */
+    LOW_LATENCY,
+
+    /** Fewer, larger transfers (4x4 ms) for lower CPU wakeups and battery use. */
+    LOW_CPU,
 }
 
 enum class BitPerfectMode {
@@ -524,6 +563,10 @@ object AppSettings {
      * sample on the exclusive path is ever changed.
      */
     val convertForLimitedDac = MutableStateFlow(true)
+    val usbDsdMode = MutableStateFlow(UsbDsdMode.AUTO)
+    val usbCompatibilityMode = MutableStateFlow(UsbCompatibilityMode.STANDARD)
+    val usbStrictClockVerification = MutableStateFlow(false)
+    val usbBufferProfile = MutableStateFlow(UsbBufferProfile.BALANCED)
 
     /**
      * YouTube's normalization gain, when available. Off by default to preserve
@@ -1418,6 +1461,20 @@ object AppSettings {
         usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
+        usbDsdMode.value = runCatching {
+            UsbDsdMode.valueOf(prefs.getString(KEY_USB_DSD_MODE, null) ?: UsbDsdMode.AUTO.name)
+        }.getOrDefault(UsbDsdMode.AUTO)
+        usbCompatibilityMode.value = runCatching {
+            UsbCompatibilityMode.valueOf(
+                prefs.getString(KEY_USB_COMPATIBILITY_MODE, null) ?: UsbCompatibilityMode.STANDARD.name,
+            )
+        }.getOrDefault(UsbCompatibilityMode.STANDARD)
+        usbStrictClockVerification.value = prefs.getBoolean(KEY_USB_STRICT_CLOCK_VERIFICATION, false)
+        usbBufferProfile.value = runCatching {
+            UsbBufferProfile.valueOf(
+                prefs.getString(KEY_USB_BUFFER_PROFILE, null) ?: UsbBufferProfile.BALANCED.name,
+            )
+        }.getOrDefault(UsbBufferProfile.BALANCED)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, false)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
         replayGainMode.value = prefs.getString(KEY_REPLAYGAIN_MODE, null)
@@ -2811,6 +2868,26 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_CONVERT_FOR_LIMITED_DAC, value).apply()
     }
 
+    fun setUsbDsdMode(value: UsbDsdMode) {
+        usbDsdMode.value = value
+        prefs.edit().putString(KEY_USB_DSD_MODE, value.name).apply()
+    }
+
+    fun setUsbCompatibilityMode(value: UsbCompatibilityMode) {
+        usbCompatibilityMode.value = value
+        prefs.edit().putString(KEY_USB_COMPATIBILITY_MODE, value.name).apply()
+    }
+
+    fun setUsbStrictClockVerification(value: Boolean) {
+        usbStrictClockVerification.value = value
+        prefs.edit().putBoolean(KEY_USB_STRICT_CLOCK_VERIFICATION, value).apply()
+    }
+
+    fun setUsbBufferProfile(value: UsbBufferProfile) {
+        usbBufferProfile.value = value
+        prefs.edit().putString(KEY_USB_BUFFER_PROFILE, value.name).apply()
+    }
+
     fun setLoudnessOffOnSpeaker(value: Boolean) {
         loudnessOffOnSpeaker.value = value
         prefs.edit().putBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, value).apply()
@@ -3816,6 +3893,10 @@ object AppSettings {
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
+    private const val KEY_USB_DSD_MODE = "usb_dsd_mode"
+    private const val KEY_USB_COMPATIBILITY_MODE = "usb_compatibility_mode"
+    private const val KEY_USB_STRICT_CLOCK_VERIFICATION = "usb_strict_clock_verification"
+    private const val KEY_USB_BUFFER_PROFILE = "usb_buffer_profile"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
     private const val KEY_REPLAYGAIN_MODE = "replaygain_mode"
     private const val KEY_REPLAYGAIN_PREAMP_DB = "replaygain_preamp_db"

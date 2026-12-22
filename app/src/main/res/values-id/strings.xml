@@ -1995,4 +1995,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music tidak dapat memperbarui sampul ini. Akun Anda mungkin perlu diverifikasi.</string>
     <string name="artwork_crop_hint">Seret untuk memposisikan · Cubit untuk memperbesar</string>
     <string name="artwork_reset_crop">Atur ulang potongan</string>
+    <string name="usb_dsd_mode">DSD lewat USB</string>
+    <string name="usb_dsd_mode_subtitle">Otomatis mengirim Native DSD hanya jika DAC mendukungnya, selain itu PCM 176,4 kHz. Disimpan untuk DAC ini.</string>
+    <string name="usb_dsd_auto">Otomatis</string>
+    <string name="usb_dsd_native">Native</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">Kompatibilitas USB</string>
+    <string name="usb_compatibility_mode_subtitle">Diperluas mengaktifkan 222 quirk ALSA dan tabel Native DSD lama untuk DAC tertentu. Disimpan untuk DAC ini.</string>
+    <string name="usb_compatibility_standard">Standar</string>
+    <string name="usb_compatibility_extended">Diperluas</string>
+    <string name="usb_buffer_profile">Profil buffer USB</string>
+    <string name="usb_buffer_profile_subtitle">Mengatur pengiriman USB. Seimbang cocok untuk kebanyakan DAC; CPU Rendah hemat daya. Disimpan untuk DAC ini.</string>
+    <string name="usb_buffer_balanced">Seimbang</string>
+    <string name="usb_buffer_low_latency">Latensi Rendah</string>
+    <string name="usb_buffer_low_cpu">CPU Rendah</string>
+    <string name="usb_strict_clock_verification">Verifikasi DAC ketat</string>
+    <string name="usb_strict_clock_verification_subtitle">Menolak DAC tanpa pembacaan clock atau sinkronisasi feedback. Biarkan nonaktif agar dongle biasa tetap berjalan lancar. Disimpan untuk DAC ini.</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>

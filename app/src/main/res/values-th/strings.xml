@@ -2001,4 +2001,22 @@
     <string name="playlist_cover_upload_refused">YouTube Music ไม่สามารถอัปเดตปกนี้ได้ บัญชีของคุณอาจต้องได้รับการยืนยัน</string>
     <string name="artwork_crop_hint">ลากเพื่อปรับตำแหน่ง · จีบนิ้วเพื่อซูม</string>
     <string name="artwork_reset_crop">รีเซ็ตการครอบตัด</string>
+    <string name="usb_dsd_mode">DSD ผ่าน USB</string>
+    <string name="usb_dsd_mode_subtitle">อัตโนมัติจะส่ง Native DSD เฉพาะเมื่อ DAC รองรับ มิฉะนั้นจะใช้ PCM 176.4 kHz บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="usb_dsd_auto">อัตโนมัติ</string>
+    <string name="usb_dsd_native">Native</string>
+    <string name="usb_dsd_dop">DoP</string>
+    <string name="usb_dsd_pcm">PCM</string>
+    <string name="usb_compatibility_mode">ความเข้ากันได้ของ USB</string>
+    <string name="usb_compatibility_mode_subtitle">ขยายเปิดใช้งานโปรไฟล์ ALSA 222 รายการและตาราง Native DSD รุ่นเก่าสำหรับ DAC เฉพาะทาง บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="usb_compatibility_standard">มาตรฐาน</string>
+    <string name="usb_compatibility_extended">ขยาย</string>
+    <string name="usb_buffer_profile">โปรไฟล์บัฟเฟอร์ USB</string>
+    <string name="usb_buffer_profile_subtitle">ควบคุมจังหวะการส่ง USB สมดุลเหมาะกับ DAC ส่วนใหญ่ ส่วน CPU ต่ำช่วยประหยัดพลังงาน บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="usb_buffer_balanced">สมดุล</string>
+    <string name="usb_buffer_low_latency">หน่วงต่ำ</string>
+    <string name="usb_buffer_low_cpu">CPU ต่ำ</string>
+    <string name="usb_strict_clock_verification">ตรวจสอบ DAC อย่างเข้มงวด</string>
+    <string name="usb_strict_clock_verification_subtitle">ปฏิเสธ DAC ที่ไม่มีการอ่านนาฬิกากลับหรือซิงก์ฟีดแบ็ก ปิดไว้เพื่อให้ดองเกิลทั่วไปเล่นได้ราบรื่น บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="wired_hires_direct_pcm">Direct PCM</string>
 </resources>
