@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.buildReorderEntries
+import com.music.bitchord.ui.components.moveVisibleEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -97,6 +98,33 @@ class LocalPlaylistStoreReorderTest {
 
         assertEquals(listOf("a", "b", "a#2"), entries.map { it.key })
         assertEquals(listOf(a1, b, a2), entries.map { it.song })
+    }
+
+    @Test
+    fun addSongsRespectsDedupeAndAllowDuplicates() {
+        val a = song("a")
+        val b = song("b")
+        val created = LocalPlaylistStore.savePlaylist("Imported", listOf(a))
+
+        assertEquals(1, LocalPlaylistStore.addSongs(created.browseId, listOf(a, b), allowDuplicates = false))
+        assertEquals(listOf("a", "b"), LocalPlaylistStore.getPlaylist(created.browseId)?.songs?.map { it.videoId })
+
+        assertEquals(1, LocalPlaylistStore.addSongs(created.browseId, listOf(a), allowDuplicates = true))
+        assertEquals(listOf("a", "b", "a"), LocalPlaylistStore.getPlaylist(created.browseId)?.songs?.map { it.videoId })
+    }
+
+    @Test
+    fun rapidUpwardDragWaitsForTheNewPositionsOfDuplicateTracks() {
+        val entries = buildReorderEntries(listOf(song("a"), song("b"), song("c"), song("a"))).toMutableList()
+
+        assertTrue(entries.moveVisibleEntry(3, "a#2", 2, "c"))
+        assertFalse(entries.moveVisibleEntry(3, "a#2", 1, "b"))
+        assertFalse(entries.moveVisibleEntry(2, "a#2", 3, "a#2"))
+        assertEquals(listOf("a", "b", "a#2", "c"), entries.map { it.key })
+
+        assertTrue(entries.moveVisibleEntry(2, "a#2", 1, "b"))
+        assertTrue(entries.moveVisibleEntry(1, "a#2", 0, "a"))
+        assertEquals(listOf("a#2", "a", "b", "c"), entries.map { it.key })
     }
 
     @Test

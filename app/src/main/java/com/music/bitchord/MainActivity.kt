@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.listentogether.JamInviteLink
@@ -142,9 +143,11 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        PlayerDeepLink.consume(intent)
-        JamInviteLink.consume(intent)
-        MusicLink.consume(intent)
+        if (!DiscordOAuthFlow.handleCallback(intent)) {
+            PlayerDeepLink.consume(intent)
+            JamInviteLink.consume(intent)
+            MusicLink.consume(intent)
+        }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -215,9 +218,11 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        PlayerDeepLink.consume(intent)
-        JamInviteLink.consume(intent)
-        MusicLink.consume(intent)
+        if (!DiscordOAuthFlow.handleCallback(intent)) {
+            PlayerDeepLink.consume(intent)
+            JamInviteLink.consume(intent)
+            MusicLink.consume(intent)
+        }
     }
 }
 

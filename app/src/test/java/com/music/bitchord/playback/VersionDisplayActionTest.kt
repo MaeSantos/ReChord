@@ -17,14 +17,23 @@ class VersionDisplayActionTest {
     }
 
     @Test
-    fun nativeVideoDisablesAudioSwapWhenPreferMusicOnlyIsOff() {
+    fun nativeVideoTogglesPictureEvenWhenPreferMusicOnlyIsOff() {
         assertEquals(
-            VersionDisplayAction.AUDIO_UNAVAILABLE,
+            VersionDisplayAction.HIDE_NATIVE_PICTURE,
             VersionDisplayAction.forPlayback(
                 isVideo = true,
                 hasCompanionPicture = false,
                 preferMusicOnlyActive = false,
                 showsNativePicture = true,
+            ),
+        )
+        assertEquals(
+            VersionDisplayAction.SHOW_PICTURE,
+            VersionDisplayAction.forPlayback(
+                isVideo = true,
+                hasCompanionPicture = false,
+                preferMusicOnlyActive = false,
+                showsNativePicture = false,
             ),
         )
         assertEquals(

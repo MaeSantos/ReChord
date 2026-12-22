@@ -58,6 +58,7 @@ import androidx.media3.session.MediaController
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalAlphabet
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.model.Account
@@ -361,11 +362,12 @@ internal fun resolveDetailTopBarFlags(
     isOnlineArtistChannel: Boolean,
     showLibraryHistory: Boolean,
     showHomeUpdate: Boolean,
+    isPlaylistDetail: Boolean = false,
 ): DetailTopBarFlags {
     if (isLibraryShowAll) {
         return DetailTopBarFlags(
             showSearch = libraryShowAllHasItems,
-            showSort = true,
+            showSort = libraryShowAllHasItems,
         )
     }
     if (hasActiveArtistShelf) {
@@ -379,7 +381,7 @@ internal fun resolveDetailTopBarFlags(
     return DetailTopBarFlags(
         showSearch = showDetailActions && releaseHasSongs,
         showSort = showDetailActions,
-        showMore = threeSlotReleaseBar && releaseHasSongs,
+        showMore = threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail),
         showShare = isOnlineArtistChannel,
         showHistory = showLibraryHistory,
         showUpdate = showHomeUpdate,
@@ -411,10 +413,23 @@ private fun AppTopBarActions(
     }
     val inSettings = route != null && AppRoute.Settings in navigator
     val libraryShelfRoute = route as? AppRoute.LibraryShowAll
+    val liveLibraryShowAllItems = if (libraryShelfRoute != null) {
+        val libraryState by viewModel.library.collectAsStateWithLifecycle()
+        val liveShelf = (libraryState as? UiState.Success)?.data?.shelves
+            ?.firstOrNull { it.title == libraryShelfRoute.shelf.title }
+        when {
+            liveShelf != null -> liveShelf.items
+            libraryShelfRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF && libraryState is UiState.Success ->
+                emptyList()
+            else -> libraryShelfRoute.shelf.items
+        }
+    } else {
+        emptyList()
+    }
     val releaseSongs = (activeLocalPage?.songs as? UiState.Success)?.data.orEmpty()
     val flags = resolveDetailTopBarFlags(
         isLibraryShowAll = libraryShelfRoute != null,
-        libraryShowAllHasItems = libraryShelfRoute?.shelf?.items?.isNotEmpty() == true,
+        libraryShowAllHasItems = liveLibraryShowAllItems.isNotEmpty(),
         hasActiveArtistShelf = detailActiveShelf != null,
         activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true,
         isReleaseDetail = isReleaseDetail,
@@ -426,6 +441,7 @@ private fun AppTopBarActions(
             detailActiveShelf == null && detail.browseId.startsWith("UC"),
         showLibraryHistory = !localOnly && route == null && detail == null && shell.selectedTab == TAB_LIBRARY,
         showHomeUpdate = route == null && detail == null && shell.selectedTab == TAB_HOME && updateNotice != null,
+        isPlaylistDetail = detail != null && detail.type == BrowseType.PLAYLIST && detail.songs !is UiState.Loading,
     )
     if (flags.showUpdate) {
         updateNotice?.let { update ->

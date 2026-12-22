@@ -597,16 +597,16 @@ internal fun ArtworkMeshBackdrop(
         // more. The old backdrop needed a heavier one because it lightened
         // every colour it drew to a fixed band; these are the sleeve's own,
         // and a sleeve that ends dark should leave a dark screen.
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Black.copy(alpha = 0.08f),
-                    Color.Black.copy(alpha = 0.32f),
-                ),
-            ),
-        )
+        drawRect(brush = MESH_SCRIM_BRUSH)
     }
 }
+
+private val MESH_SCRIM_BRUSH = Brush.verticalGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.08f),
+        Color.Black.copy(alpha = 0.32f),
+    ),
+)
 
 private data class DrawnMesh(
     var wasDrawn: Boolean = false,

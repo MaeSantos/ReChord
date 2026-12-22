@@ -93,11 +93,33 @@ fun reelCoverLabel(cover: ReelCover): String = when (cover) {
     ReelCover.FULL -> "Full"
 }
 
+fun tvSpeakerAppearance(
+    finish: SpeakerConeFinish,
+    colorMode: SpeakerColorMode,
+    fullSpeaker: Boolean,
+    moveWithMusic: Boolean,
+): SpeakerAppearance = SpeakerAppearance(
+    finish = finish,
+    colorMode = if (colorMode == SpeakerColorMode.ALBUM) SpeakerColorMode.ALBUM else SpeakerColorMode.GRAPHITE,
+    fullSpeaker = fullSpeaker,
+    moveWithMusic = moveWithMusic,
+)
+
+fun speakerConeFinishLabel(finish: SpeakerConeFinish): String = when (finish) {
+    SpeakerConeFinish.PAPER -> "Paper"
+    SpeakerConeFinish.WOVEN -> "Woven"
+    SpeakerConeFinish.ALUMINUM -> "Aluminum"
+}
+
+fun speakerColorModeLabel(mode: SpeakerColorMode): String =
+    if (mode == SpeakerColorMode.ALBUM) "Album Color" else "Graphite"
+
 fun tvPlayerLayoutSummary(
     layout: NowPlayingLayout,
     fullDisc: Boolean,
     tapeDeckWholeReels: Boolean = true,
     tapeDeckReelsLevel: Boolean = false,
+    speakerFull: Boolean = true,
 ): String = when (layout) {
     NowPlayingLayout.DEFAULT -> "Default"
     NowPlayingLayout.VINYL -> if (fullDisc) "Vinyl · Full Disc" else "Vinyl · Cropped"
@@ -107,6 +129,7 @@ fun tvPlayerLayoutSummary(
         tapeDeckReelsLevel -> "Tape deck · Level"
         else -> "Tape deck · Whole"
     }
+    NowPlayingLayout.SPEAKER -> if (speakerFull) "Speaker · Whole" else "Speaker · Cropped"
 }
 
 val TvSelectableLyricsStyles: List<LyricsStyle> = listOf(
@@ -166,6 +189,10 @@ object TvSettings {
     val tvTapeDeckColorMode = MutableStateFlow(ReelColorMode.NATURAL)
     val tvTapeDeckTapeColor = MutableStateFlow(TapeColor.BROWN)
     val tvTapeDeckReelCover = MutableStateFlow(ReelCover.CENTER)
+    val tvSpeakerFull = MutableStateFlow(true)
+    val tvSpeakerConeFinish = MutableStateFlow(SpeakerConeFinish.PAPER)
+    val tvSpeakerColorMode = MutableStateFlow(SpeakerColorMode.GRAPHITE)
+    val tvSpeakerMoveWithMusic = MutableStateFlow(true)
 
     /** UI density/scale multiplier for the TV layout: 0.8 (Small) → 1.0 (Normal) → 1.2 (Large) → 1.4 (XL). */
     val tvUiScale = MutableStateFlow(1.0f)
@@ -225,6 +252,17 @@ object TvSettings {
         tvTapeDeckReelCover.value = runCatching {
             ReelCover.valueOf(prefs.getString(KEY_TV_TAPE_DECK_REEL_COVER, null) ?: ReelCover.CENTER.name)
         }.getOrDefault(ReelCover.CENTER)
+        tvSpeakerFull.value = prefs.getBoolean(KEY_TV_SPEAKER_FULL, true)
+        tvSpeakerConeFinish.value = runCatching {
+            SpeakerConeFinish.valueOf(prefs.getString(KEY_TV_SPEAKER_CONE_FINISH, null) ?: SpeakerConeFinish.PAPER.name)
+        }.getOrDefault(SpeakerConeFinish.PAPER)
+        tvSpeakerColorMode.value = runCatching {
+            when (SpeakerColorMode.valueOf(prefs.getString(KEY_TV_SPEAKER_COLOR_MODE, null) ?: SpeakerColorMode.GRAPHITE.name)) {
+                SpeakerColorMode.ALBUM -> SpeakerColorMode.ALBUM
+                else -> SpeakerColorMode.GRAPHITE
+            }
+        }.getOrDefault(SpeakerColorMode.GRAPHITE)
+        tvSpeakerMoveWithMusic.value = prefs.getBoolean(KEY_TV_SPEAKER_MOVE_WITH_MUSIC, true)
     }
 
     fun init(context: Context) {
@@ -387,6 +425,27 @@ object TvSettings {
         save { putString(KEY_TV_TAPE_DECK_REEL_COVER, cover.name) }
     }
 
+    fun setTvSpeakerFull(full: Boolean) {
+        tvSpeakerFull.value = full
+        save { putBoolean(KEY_TV_SPEAKER_FULL, full) }
+    }
+
+    fun setTvSpeakerConeFinish(finish: SpeakerConeFinish) {
+        tvSpeakerConeFinish.value = finish
+        save { putString(KEY_TV_SPEAKER_CONE_FINISH, finish.name) }
+    }
+
+    fun setTvSpeakerColorMode(mode: SpeakerColorMode) {
+        val normalized = if (mode == SpeakerColorMode.ALBUM) SpeakerColorMode.ALBUM else SpeakerColorMode.GRAPHITE
+        tvSpeakerColorMode.value = normalized
+        save { putString(KEY_TV_SPEAKER_COLOR_MODE, normalized.name) }
+    }
+
+    fun setTvSpeakerMoveWithMusic(enabled: Boolean) {
+        tvSpeakerMoveWithMusic.value = enabled
+        save { putBoolean(KEY_TV_SPEAKER_MOVE_WITH_MUSIC, enabled) }
+    }
+
     /**
      * Stores a PBKDF2-HMAC-SHA256 salted hash of the given PIN per profile, or clears it if null/blank.
      */
@@ -536,4 +595,8 @@ object TvSettings {
     private const val KEY_TV_TAPE_DECK_COLOR_MODE = "tv_tape_deck_color_mode"
     private const val KEY_TV_TAPE_DECK_TAPE_COLOR = "tv_tape_deck_tape_color"
     private const val KEY_TV_TAPE_DECK_REEL_COVER = "tv_tape_deck_reel_cover"
+    private const val KEY_TV_SPEAKER_FULL = "tv_speaker_full"
+    private const val KEY_TV_SPEAKER_CONE_FINISH = "tv_speaker_cone_finish"
+    private const val KEY_TV_SPEAKER_COLOR_MODE = "tv_speaker_color_mode"
+    private const val KEY_TV_SPEAKER_MOVE_WITH_MUSIC = "tv_speaker_move_with_music"
 }

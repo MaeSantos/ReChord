@@ -11,4 +11,9 @@ package com.music.bitchord.data.discord
  */
 object DiscordApplication {
     const val ID = "1581905664471732328"
+    const val OAUTH_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
+    const val OAUTH_TOKEN_URL = "https://discord.com/api/v10/oauth2/token"
+    const val OAUTH_USER_INFO_URL = "https://discord.com/api/v10/users/@me"
+    const val OAUTH_REDIRECT_URI = "rechord-auth://discord/callback"
+    const val OAUTH_SCOPES = "openid sdk.social_layer_presence"
 }

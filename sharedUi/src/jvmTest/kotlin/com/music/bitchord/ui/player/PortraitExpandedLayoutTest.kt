@@ -129,4 +129,23 @@ class PortraitExpandedLayoutTest {
         assertEquals(540.dp, tablet.titleTop)
         assertTrue(tablet.artTop + tablet.fullArt <= tablet.titleTop - 48.dp)
     }
+
+    @Test
+    fun portraitLayoutPreviewStageUsesFullFramedArtworkWidth() {
+        // 408.dp x 776.dp preview stage with 30.dp horizontal gutter -> maxWidth = 348.dp,
+        // preview framedLift = 14.dp (clears centered drag handle pill), maxArtWidth = 384.dp.
+        val preview = computePortraitExpandedLayout(
+            maxHeight = 456.dp,
+            roomy = 456.dp,
+            maxArtWidth = 384.dp,
+            artTitleGap = 18.dp,
+            expandedHeaderHeight = 76.dp,
+            topLift = 14.dp,
+        )
+
+        assertEquals(376.dp, preview.wantArt)
+        assertEquals(376.dp, preview.fullArt)
+        assertTrue("Preview framed art should clear credits", preview.artTop + preview.fullArt <= preview.titleTop - 18.dp)
+        assertTrue("Preview framed art should stay clear of drag handle pill", preview.artTop >= (-14).dp)
+    }
 }

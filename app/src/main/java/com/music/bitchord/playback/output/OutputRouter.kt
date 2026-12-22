@@ -167,8 +167,9 @@ internal class OutputRouter(
             }
         }
 
-        val sourceEncoding = if (inputFormat.sampleMimeType != null && inputFormat.sampleMimeType != "audio/raw") {
-            inputFormat.sampleMimeType!!
+        val inputMime = inputFormat.sampleMimeType
+        val sourceEncoding = if (inputMime != null && inputMime != "audio/raw") {
+            inputMime
         } else {
             format.sampleMimeType ?: "audio/raw"
         }

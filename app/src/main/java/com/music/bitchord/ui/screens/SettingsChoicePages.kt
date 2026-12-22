@@ -110,6 +110,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.SecureDnsMode
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import com.music.bitchord.ui.components.IosSwitch
@@ -205,6 +213,7 @@ import com.music.bitchord.ui.player.NowPlayingLayoutPicker
 import com.music.bitchord.ui.player.lyricsStyleLabel
 import com.music.bitchord.ui.player.nowPlayingLayoutLabel
 import com.music.bitchord.ui.player.VinylAppearanceEditor
+import com.music.bitchord.ui.player.SpeakerAppearanceEditor
 import com.music.bitchord.ui.player.TapeDeckAppearanceEditor
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import com.music.bitchord.data.AppDiagnostics
@@ -479,19 +488,22 @@ fun SettingsChoicePage(
     val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
     val localOnly = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
     val landscapeWindow = windowWidth > windowHeight && windowWidth >= 560.dp
-    val fixedPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE || (
+    val editorPage = choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE ||
+        choice == SettingsChoiceKind.SPEAKER_APPEARANCE
+    val fixedPage = editorPage || (
         landscapeWindow && choice in listOf(
             SettingsChoiceKind.NOW_PLAYING_LAYOUT,
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
             SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
+            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS,
         )
         )
     val pageScroll = rememberScrollState()
     // In landscape the tabs and mini player share one row, so a fixed page
     // reserves only that much instead of the scrolling pages' deeper clearance.
-    val pagePadding = if ((choice == SettingsChoiceKind.VINYL_APPEARANCE || choice == SettingsChoiceKind.TAPE_DECK_APPEARANCE) && !landscapeWindow) {
+    val pagePadding = if (editorPage && !landscapeWindow) {
         val direction = LocalLayoutDirection.current
         PaddingValues(
             start = contentPadding.calculateStartPadding(direction),
@@ -614,7 +626,8 @@ fun SettingsChoicePage(
             SettingsChoiceKind.DEFAULT_LAYOUT_SETTINGS,
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS,
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS,
-            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
+            SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS,
+            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS -> NowPlayingLayoutChoiceSection(
                 choice = choice,
                 fixedPage = fixedPage,
                 localOnly = localOnly,
@@ -636,6 +649,9 @@ fun SettingsChoicePage(
                 )
             }
             SettingsChoiceKind.TAPE_DECK_APPEARANCE -> TapeDeckAppearancePage(
+                currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
+            )
+            SettingsChoiceKind.SPEAKER_APPEARANCE -> SpeakerAppearancePage(
                 currentArtwork, windowHeight, if (landscapeWindow) 0.dp else contentPadding.calculateBottomPadding(),
             )
             SettingsChoiceKind.LYRICS_STYLE -> {
@@ -662,8 +678,111 @@ fun SettingsChoicePage(
                     onChosen()
                 }
             }
+
+            SettingsChoiceKind.SECURE_DNS -> {
+                SecureDnsChoiceSection(onChosen = onChosen)
+            }
         }
         if (!fixedPage) Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun SecureDnsChoiceSection(onChosen: () -> Unit) {
+    val savedMode by AppSettings.secureDnsMode.collectAsStateWithLifecycle()
+    val savedCustomUrl by AppSettings.secureDnsCustomUrl.collectAsStateWithLifecycle()
+    var customExpanded by rememberSaveable { mutableStateOf(savedMode == SecureDnsMode.CUSTOM) }
+    var draftUrl by rememberSaveable(savedCustomUrl) { mutableStateOf(savedCustomUrl) }
+    var showError by rememberSaveable { mutableStateOf(false) }
+
+    val saveCustom: () -> Unit = {
+        val normalized = SecureDns.normalizeCustomUrl(draftUrl)
+        if (normalized != null) {
+            showError = false
+            AppSettings.setSecureDns(SecureDnsMode.CUSTOM, normalized)
+            onChosen()
+        } else {
+            showError = true
+        }
+    }
+
+    ChoiceGroup(
+        options = SecureDnsMode.entries,
+        selected = if (customExpanded) SecureDnsMode.CUSTOM else savedMode,
+        label = { it.localizedLabel() },
+        detail = { mode ->
+            when (mode) {
+                SecureDnsMode.OFF -> stringResource(R.string.secure_dns_off_detail)
+                SecureDnsMode.CUSTOM -> savedCustomUrl.ifBlank { stringResource(R.string.secure_dns_custom_detail) }
+                else -> mode.endpointUrl.orEmpty().removePrefix("https://")
+            }
+        },
+        footer = if (customExpanded) null else stringResource(R.string.secure_dns_footer),
+    ) { picked ->
+        if (picked == SecureDnsMode.CUSTOM) {
+            customExpanded = true
+            showError = false
+        } else {
+            customExpanded = false
+            showError = false
+            AppSettings.setSecureDnsMode(picked)
+            onChosen()
+        }
+    }
+
+    if (customExpanded) {
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ROW_INSET),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = draftUrl,
+                    onValueChange = {
+                        draftUrl = it
+                        if (showError) showError = false
+                    },
+                    label = { Text(stringResource(R.string.secure_dns_custom_url_label)) },
+                    placeholder = { Text(stringResource(R.string.secure_dns_custom_url_placeholder)) },
+                    singleLine = true,
+                    isError = showError,
+                    supportingText = if (showError) {
+                        { Text(stringResource(R.string.secure_dns_custom_url_invalid)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { saveCustom() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(onClick = saveCustom) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.secure_dns_footer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = ROW_INSET + 4.dp, vertical = 12.dp),
+        )
     }
 }
 
@@ -684,6 +803,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
     var vinylHide by rememberSaveable { mutableStateOf(AppSettings.hideVinylVolumeBar.value) }
     var posterHide by rememberSaveable { mutableStateOf(AppSettings.hidePosterVolumeBar.value) }
     var tapeDeckHide by rememberSaveable { mutableStateOf(AppSettings.hideTapeDeckVolumeBar.value) }
+    var speakerHide by rememberSaveable { mutableStateOf(AppSettings.hideSpeakerVolumeBar.value) }
     var fullBleed by rememberSaveable { mutableStateOf(AppSettings.fullBleedArtwork.value) }
     var theme by rememberSaveable { mutableStateOf(AppSettings.playerTheme.value) }
     var cellular by rememberSaveable { mutableStateOf(AppSettings.canvasOverCellular.value) }
@@ -700,6 +820,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             NowPlayingLayout.VINYL -> vinylHide
             NowPlayingLayout.POSTER -> posterHide
             NowPlayingLayout.TAPE_DECK -> tapeDeckHide
+            NowPlayingLayout.SPEAKER -> speakerHide
         }
     }
     NowPlayingLayoutPicker(
@@ -709,11 +830,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
             SettingsChoiceKind.VINYL_LAYOUT_SETTINGS -> NowPlayingLayout.VINYL
             SettingsChoiceKind.POSTER_LAYOUT_SETTINGS -> NowPlayingLayout.POSTER
             SettingsChoiceKind.TAPE_DECK_LAYOUT_SETTINGS -> NowPlayingLayout.TAPE_DECK
+            SettingsChoiceKind.SPEAKER_LAYOUT_SETTINGS -> NowPlayingLayout.SPEAKER
             else -> layout
         },
         onApply = {
             AppSettings.applyNowPlayingLayoutSettings(
                 it, defaultHide, vinylHide, posterHide, fullBleed, theme, cellular, autoHide, tapeDeckHide,
+                speakerHide,
             )
             onChosen()
         },
@@ -738,6 +861,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                 if (skin == NowPlayingLayout.TAPE_DECK) {
                     TapeDeckAppearanceRow { onOpenChoice(SettingsChoiceKind.TAPE_DECK_APPEARANCE) }
                 }
+                if (skin == NowPlayingLayout.SPEAKER) {
+                    SettingsRow(
+                        icon = SfIcons.Appearance,
+                        title = stringResource(R.string.speaker_appearance),
+                        trailing = { Chevron() },
+                        onClick = { onOpenChoice(SettingsChoiceKind.SPEAKER_APPEARANCE) },
+                    )
+                }
                 val volumeHidden = hideVolume(skin)
                 val setVolumeHidden: (Boolean) -> Unit = { hidden ->
                     when (skin) {
@@ -745,6 +876,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                         NowPlayingLayout.VINYL -> vinylHide = hidden
                         NowPlayingLayout.POSTER -> posterHide = hidden
                         NowPlayingLayout.TAPE_DECK -> tapeDeckHide = hidden
+                        NowPlayingLayout.SPEAKER -> speakerHide = hidden
                     }
                 }
                 SettingsRow(
@@ -918,4 +1050,41 @@ private fun androidx.compose.foundation.layout.ColumnScope.TapeDeckAppearancePag
         availableHeight = windowHeight,
         bottomContentPadding = bottomClearance,
     )
+}
+
+/** The Speaker appearance page, laid out as the Tape Deck one is, with the cone's "Move with the music" switch. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SpeakerAppearancePage(
+    artwork: String?,
+    windowHeight: androidx.compose.ui.unit.Dp,
+    bottomClearance: androidx.compose.ui.unit.Dp,
+) {
+    val appearance by AppSettings.speakerAppearance.collectAsStateWithLifecycle()
+    SpeakerAppearanceEditor(
+        appearance, AppSettings::setSpeakerAppearance, artwork,
+        Modifier.fillMaxWidth().weight(1f).padding(horizontal = ROW_INSET),
+        availableHeight = windowHeight,
+        bottomContentPadding = bottomClearance,
+    ) {
+        val full = appearance.fullSpeaker
+        SettingsRow(
+            icon = SfIcons.Fullscreen,
+            title = stringResource(R.string.speaker_show_whole),
+            subtitle = stringResource(R.string.speaker_show_whole_subtitle),
+            trailing = {
+                IosSwitch(checked = full, onCheckedChange = { AppSettings.setSpeakerAppearance(appearance.copy(fullSpeaker = it)) })
+            },
+            onClick = { AppSettings.setSpeakerAppearance(appearance.copy(fullSpeaker = !full)) },
+        )
+        val moving = appearance.moveWithMusic
+        SettingsRow(
+            icon = SfIcons.GraphicEq,
+            title = stringResource(R.string.speaker_move_with_music),
+            subtitle = stringResource(R.string.speaker_move_with_music_subtitle),
+            trailing = {
+                IosSwitch(checked = moving, onCheckedChange = { AppSettings.setSpeakerAppearance(appearance.copy(moveWithMusic = it)) })
+            },
+            onClick = { AppSettings.setSpeakerAppearance(appearance.copy(moveWithMusic = !moving)) },
+        )
+    }
 }

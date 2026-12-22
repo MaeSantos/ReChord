@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Clock
@@ -24,6 +25,11 @@ import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.playback.audio.AudioBlock
+import com.music.bitchord.playback.audio.HeardSpectrum
+import com.music.bitchord.playback.audio.PcmBoundary
+import com.music.bitchord.playback.audio.PosterSpectrumTap
+import com.music.bitchord.playback.audio.PrecisionAudioSink
 import java.nio.ByteBuffer
 
 /**
@@ -40,6 +46,10 @@ import java.nio.ByteBuffer
 internal class BitPerfectRoutingSink(
     private val normal: AudioSink,
     private val bitPerfect: BitPerfectAudioSink,
+    /** Where the visualizers read what is playing; shared with [normal], which files its own audio. */
+    private val heard: HeardSpectrum = HeardSpectrum(),
+    /** Whether this is the output the listener can hear; see [PrecisionAudioSink]. */
+    private val isAudible: () -> Boolean = { true },
 ) : AudioSink {
     private var active: AudioSink = normal
     private var requestedVolume = 1f
@@ -54,6 +64,8 @@ internal class BitPerfectRoutingSink(
     private var normalDrainStarted = false
     private var playing = false
     private var deferredNormalError: Exception? = null
+    private var observedTimeUs = C.TIME_UNSET
+    private var observedBlock: AudioBlock? = null
 
     /** Whether the newly configured stream will use the exclusive output. */
     val isBitPerfect: Boolean
@@ -105,6 +117,8 @@ internal class BitPerfectRoutingSink(
         throwDeferredNormalError()
         if (!advanceConfiguration()) return false
         if (active === bitPerfect) {
+            PhoneVolume.scalable = false
+            observe(buffer, presentationTimeUs)
             try {
                 return bitPerfect.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             } catch (error: AudioSink.InitializationException) {
@@ -126,6 +140,31 @@ internal class BitPerfectRoutingSink(
         return true
     }
 
+    /**
+     * Files the audio in [buffer] for the visualizers and leaves the buffer as it was. A buffer the output only takes
+     * in part comes back with the same [presentationTimeUs], and has been filed whole already.
+     */
+    private fun observe(buffer: ByteBuffer, presentationTimeUs: Long) {
+        if (!PosterSpectrumTap.observing || presentationTimeUs == observedTimeUs) return
+        val format = activeConfig?.format ?: return
+        val encoding = PrecisionAudioSink.mapToPcmEncoding(format.pcmEncoding) ?: return
+        observedTimeUs = presentationTimeUs
+        val block = observedBlock?.takeIf { it.channelCount == format.channelCount }
+            ?: AudioBlock(channelCount = format.channelCount).also { observedBlock = it }
+        val position = buffer.position()
+        val order = buffer.order()
+        var frames = 0L
+        while (true) {
+            val decoded = PcmBoundary.decode(buffer, encoding, block)
+            if (decoded <= 0) break
+            val timeUs = presentationTimeUs + frames * 1_000_000L / format.sampleRate
+            heard.observe(block.samples, block.channelCount, decoded, format.sampleRate, timeUs)
+            frames += decoded
+        }
+        buffer.order(order)
+        buffer.position(position)
+    }
+
     private fun advanceConfiguration(): Boolean {
         val pending = nextConfig ?: return true
         if (!drainActive()) return false
@@ -144,6 +183,7 @@ internal class BitPerfectRoutingSink(
         // Android must reclaim the USB interface before normal output starts,
         // including the first buffer after an exclusive transport fails.
         if (bitPerfect.holdsNormalOutput()) return false
+        PhoneVolume.scalable = true
         syncReduction()
         if (reportNormalConfig) {
             reportNormalConfig = false
@@ -202,7 +242,13 @@ internal class BitPerfectRoutingSink(
                     }
                 }
             }
-            if (active === bitPerfect) return outgoingPosition
+            if (active === bitPerfect) {
+                if (outgoingPosition != AudioSink.CURRENT_POSITION_NOT_SET) {
+                    heard.heardAt(outgoingPosition)
+                    if (isAudible()) PosterSpectrumTap.audible = heard
+                }
+                return outgoingPosition
+            }
         }
         if (deferredNormalError == null && replay != null) {
             runNormalOnPositionTick {
@@ -238,6 +284,8 @@ internal class BitPerfectRoutingSink(
     }
 
     override fun flush() {
+        heard.clear()
+        observedTimeUs = C.TIME_UNSET
         active.flush()
         replay = if (failedOver) replay?.fresh() else null
         endRequested = false
@@ -252,6 +300,8 @@ internal class BitPerfectRoutingSink(
     }
 
     override fun reset() {
+        heard.clear()
+        observedTimeUs = C.TIME_UNSET
         nextConfig = null
         activeConfig = null
         replay = null
@@ -322,14 +372,16 @@ internal class BitPerfectRoutingSink(
         both { it.setOutputStreamOffsetUs(outputStreamOffsetUs) }
     override fun setVolume(volume: Float) {
         requestedVolume = volume
-        appliedReduction = bitPerfect.normalReductionGain()
+        appliedReduction = reductionGain()
         normal.setVolume(volume * appliedReduction)
         bitPerfect.setVolume(volume)
     }
 
+    private fun reductionGain() = bitPerfect.normalReductionGain() * PhoneVolume.gain
+
     /** Keeps normal output at the reduction in force, before more audio reaches it. */
     private fun syncReduction() {
-        val reduction = bitPerfect.normalReductionGain()
+        val reduction = reductionGain()
         if (reduction == appliedReduction) return
         appliedReduction = reduction
         normal.setVolume(requestedVolume * reduction)

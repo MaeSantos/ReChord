@@ -184,6 +184,12 @@
     <string name="layout_vinyl">แผ่นเสียง</string>
     <string name="layout_poster">โปสเตอร์</string>
     <string name="layout_tape_deck">เครื่องเล่นเทป</string>
+    <string name="layout_speaker">ลำโพง</string>
+    <string name="speaker_cone_finish">วัสดุกรวยลำโพง</string>
+    <string name="speaker_finish_paper">กระดาษ</string>
+    <string name="speaker_finish_woven">ถักทอ</string>
+    <string name="speaker_color">สีลำโพง</string>
+    <string name="speaker_color_graphite">กราไฟต์</string>
     <string name="apply_layout">ใช้</string>
     <string name="video_mode">โหมดวิดีโอ</string>
     <string name="video_searching">กำลังค้นหามิวสิกวิดีโอ…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">ตามจังหวะไป</string>
     <string name="enter_full_screen">เต็มหน้าจอ</string>
     <string name="exit_full_screen">ออกจากโหมดเต็มหน้าจอ</string>
+    <string name="video_aspect_square">วิดีโอสี่เหลี่ยมจัตุรัส</string>
+    <string name="video_aspect_original">อัตราส่วนภาพเดิม</string>
     <string name="vinyl_appearance">รูปลักษณ์แผ่นเสียง</string>
     <string name="vinyl_color">สีแผ่นเสียง</string>
     <string name="vinyl_black">ดำ</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">สีเนื้อเทป</string>
     <string name="tape_deck_tape_brown">น้ำตาลคลาสสิก</string>
     <string name="tape_deck_tape_black">ดำสนิท</string>
+    <string name="already_in_playlist">อยู่ในเพลย์ลิสต์แล้ว</string>
 </resources>

@@ -1142,17 +1142,34 @@ object Innertube {
                 putJsonArray("videoIds") { videoIds.forEach { add(it) } }
             }
         }
+        checkPlaylistMutationResponse(response)
         // Normally a bare top-level id; occasionally only inside the command
         // that would navigate the web client to the new page, so fall back to
         // finding it by name rather than by a path that would rot.
-        return response["playlistId"]?.jsonPrimitive?.contentOrNull
+        return ((response["playlistId"] as? JsonPrimitive)?.contentOrNull
             ?: findString(response, "playlistId")
-            ?: error("playlist created but no id came back")
+            ?: error("playlist created but no id came back"))
+            .removePrefix("VL")
     }
 
     suspend fun deletePlaylist(playlistId: String) {
         requireSession()
-        postMusic("playlist/delete") { put("playlistId", playlistId.removePrefix("VL")) }
+        val response = postMusic("playlist/delete") { put("playlistId", playlistId.removePrefix("VL")) }
+        checkPlaylistMutationResponse(response)
+    }
+
+    private fun checkPlaylistMutationResponse(response: JsonObject) {
+        val errorObj = response["error"] as? JsonObject
+        if (errorObj != null) {
+            val status = (errorObj["status"] as? JsonPrimitive)?.contentOrNull
+                ?: (errorObj["message"] as? JsonPrimitive)?.contentOrNull
+                ?: "ERROR"
+            throw PlaylistEditRefusedException(status)
+        }
+        val status = (response["status"] as? JsonPrimitive)?.contentOrNull
+        if (status != null && status != "STATUS_SUCCEEDED") {
+            throw PlaylistEditRefusedException(status)
+        }
     }
 
     /**
@@ -1180,10 +1197,7 @@ object Innertube {
             put("playlistId", playlistId.removePrefix("VL"))
             putJsonArray("actions", actions)
         }
-        val status = response["status"]?.jsonPrimitive?.contentOrNull
-        if (status != null && status != "STATUS_SUCCEEDED") {
-            throw PlaylistEditRefusedException(status)
-        }
+        checkPlaylistMutationResponse(response)
         return response
     }
 
@@ -1201,12 +1215,19 @@ object Innertube {
      * Absences are normal and not an error — the add still happened; only the
      * id for undoing it is unknown.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
+    suspend fun addToPlaylist(
+        playlistId: String,
+        videoIds: List<String>,
+        allowDuplicates: Boolean = false,
+    ): Map<String, String> {
         val response = editPlaylist(playlistId) {
             videoIds.forEach { videoId ->
                 addJsonObject {
                     put("action", "ACTION_ADD_VIDEO")
                     put("addedVideoId", videoId)
+                    if (allowDuplicates) {
+                        put("dedupeOption", "DEDUPE_OPTION_SKIP")
+                    }
                 }
             }
         }
@@ -1268,6 +1289,119 @@ object Innertube {
             }
         }
     }
+
+    /**
+     * Uploads a square JPEG/PNG cover to YouTube Music's Scotty resumable
+     * endpoint and binds the returned blob id to an owned playlist.
+     *
+     * Returns the raw `browse/edit_playlist` JSON response so callers can
+     * inspect any updated header thumbnail without waiting for a CDN refresh.
+     */
+    suspend fun setPlaylistCustomThumbnail(
+        playlistId: String,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg",
+    ): JsonObject {
+        require(bytes.isNotEmpty()) { "Playlist cover image is empty" }
+        val blobId = uploadPlaylistCustomThumbnail(bytes, mimeType)
+        return editPlaylist(playlistId) {
+            add(buildSetCustomThumbnailAction(blobId))
+        }
+    }
+
+    internal fun buildSetCustomThumbnailAction(blobId: String): JsonObject = buildJsonObject {
+        put("action", "ACTION_SET_CUSTOM_THUMBNAIL")
+        putJsonObject("addedCustomThumbnail") {
+            putJsonObject("imageKey") {
+                put("type", "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL")
+                put("name", "studio_square_thumbnail")
+            }
+            put("playlistScottyEncryptedBlobId", blobId)
+        }
+    }
+
+    internal fun parseScottyBlobId(rawBody: String): String? {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("<")) return null
+        val json = runCatching { Json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+            ?: return null
+        return ((json["encryptedBlobId"] ?: json["playlistScottyEncryptedBlobId"]) as? JsonPrimitive)
+            ?.contentOrNull?.takeIf(String::isNotBlank)
+            ?: (json["data"] as? JsonObject)?.let { nested ->
+                ((nested["encryptedBlobId"] ?: nested["playlistScottyEncryptedBlobId"]) as? JsonPrimitive)
+                    ?.contentOrNull?.takeIf(String::isNotBlank)
+            }
+    }
+
+    internal fun isAllowedUploadUrl(rawUrl: String): Boolean {
+        val uri = runCatching { java.net.URI(rawUrl) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        return host == "youtube.com" || host.endsWith(".youtube.com") ||
+            host == "google.com" || host.endsWith(".google.com")
+    }
+
+    private suspend fun uploadPlaylistCustomThumbnail(
+        bytes: ByteArray,
+        mimeType: String,
+    ): String {
+        requireSession()
+        ensureSessionScope()
+        val session = scope
+        val clientVersion = webRemixVersion
+        val cookieHeader = cookie ?: throw IllegalStateException("Not signed in to YouTube Music")
+        val parsedContentType = ContentType.parse(mimeType)
+
+        fun HttpRequestBuilder.applyUploadAuthHeaders() {
+            header("X-Origin", MUSIC_ORIGIN)
+            header("Origin", MUSIC_ORIGIN)
+            header("Referer", "$MUSIC_ORIGIN/")
+            header("X-YouTube-Client-Name", WEB_REMIX_CLIENT_ID)
+            header("X-YouTube-Client-Version", clientVersion)
+            visitorData?.let { header("X-Goog-Visitor-Id", it) }
+            header("Cookie", cookieHeader)
+            header("X-Goog-AuthUser", authUserFor(session))
+            pageIdFor(session)?.let { header("X-Goog-PageId", it) }
+            sapisidFrom(cookieHeader)?.let { header("Authorization", sapisidHash(it)) }
+        }
+
+        val startResponse = client.post(PLAYLIST_IMAGE_UPLOAD_URL) {
+            timeout {
+                requestTimeoutMillis = PLAYLIST_IMAGE_UPLOAD_TIMEOUT_MS
+                socketTimeoutMillis = PLAYLIST_IMAGE_UPLOAD_TIMEOUT_MS
+            }
+            applyUploadAuthHeaders()
+            header("X-Goog-Upload-Command", "start")
+            header("X-Goog-Upload-Protocol", "resumable")
+            header("X-Goog-Upload-Header-Content-Length", bytes.size.toString())
+            header("X-Goog-Upload-Header-Content-Type", mimeType)
+        }
+        val uploadUrl = startResponse.headers["X-Goog-Upload-URL"]
+            ?.takeIf(String::isNotBlank)
+            ?: throw IOException("YouTube Music did not return an upload URL")
+        if (!isAllowedUploadUrl(uploadUrl)) {
+            throw IOException("Refusing to upload cover to untrusted host")
+        }
+
+        val finalizeResponse = client.post(uploadUrl) {
+            timeout {
+                requestTimeoutMillis = PLAYLIST_IMAGE_UPLOAD_TIMEOUT_MS
+                socketTimeoutMillis = PLAYLIST_IMAGE_UPLOAD_TIMEOUT_MS
+            }
+            applyUploadAuthHeaders()
+            header("X-Goog-Upload-Command", "upload, finalize")
+            header("X-Goog-Upload-Offset", "0")
+            contentType(parsedContentType)
+            setBody(bytes)
+        }
+        val bodyText = finalizeResponse.bodyAsText()
+        return parseScottyBlobId(bodyText)
+            ?: throw IOException("YouTube Music did not return a cover upload token")
+    }
+
+    private const val PLAYLIST_IMAGE_UPLOAD_URL =
+        "$MUSIC_ORIGIN/playlist_image_upload/playlist_custom_thumbnail"
+    private const val PLAYLIST_IMAGE_UPLOAD_TIMEOUT_MS = 30_000L
 
     /** A fresh client-playback-nonce, identifying one play of one track. */
     fun newCpn(): String = (1..16).map { CPN_ALPHABET.random() }.joinToString("")

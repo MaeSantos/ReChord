@@ -184,6 +184,12 @@
     <string name="layout_vinyl">黑膠</string>
     <string name="layout_poster">海報</string>
     <string name="layout_tape_deck">磁帶機</string>
+    <string name="layout_speaker">喇叭</string>
+    <string name="speaker_cone_finish">喇叭紙盆物料</string>
+    <string name="speaker_finish_paper">紙</string>
+    <string name="speaker_finish_woven">編織</string>
+    <string name="speaker_color">喇叭顏色</string>
+    <string name="speaker_color_graphite">石墨灰</string>
     <string name="apply_layout">套用</string>
     <string name="video_mode">影片模式</string>
     <string name="video_searching">正在尋找音樂短片…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">跟著節奏</string>
     <string name="enter_full_screen">全螢幕</string>
     <string name="exit_full_screen">離開全螢幕</string>
+    <string name="video_aspect_square">正方形影片</string>
+    <string name="video_aspect_original">原始影片比例</string>
     <string name="vinyl_appearance">黑膠外觀</string>
     <string name="vinyl_color">唱片顏色</string>
     <string name="vinyl_black">黑色</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">磁帶顏色</string>
     <string name="tape_deck_tape_brown">經典棕</string>
     <string name="tape_deck_tape_black">烏黑</string>
+    <string name="already_in_playlist">已在播放清單中</string>
 </resources>

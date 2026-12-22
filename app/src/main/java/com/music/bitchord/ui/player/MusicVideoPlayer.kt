@@ -201,6 +201,9 @@ object MusicVideoEngine {
             MusicOnlyPlayback.keptVideoIds.drop(1).collect { refresh() }
         }
         scope.launch {
+            MusicOnlyPlayback.hiddenVideoIds.drop(1).collect { refresh() }
+        }
+        scope.launch {
             ListenTogether.state.drop(1).collect { refresh() }
         }
     }

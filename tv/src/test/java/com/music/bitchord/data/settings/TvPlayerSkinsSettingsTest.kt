@@ -33,17 +33,24 @@ class TvPlayerSkinsSettingsTest {
         assertEquals(TapeColor.BROWN, TvSettings.tvTapeDeckTapeColor.value)
         assertEquals(ReelCover.CENTER, TvSettings.tvTapeDeckReelCover.value)
 
+        assertTrue(TvSettings.tvSpeakerFull.value)
+        assertEquals(SpeakerConeFinish.PAPER, TvSettings.tvSpeakerConeFinish.value)
+        assertEquals(SpeakerColorMode.GRAPHITE, TvSettings.tvSpeakerColorMode.value)
+        assertTrue(TvSettings.tvSpeakerMoveWithMusic.value)
+
         // Smart defaults when explicit mode is null
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.DEFAULT, null))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.VINYL, null))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.POSTER, null))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.TAPE_DECK, null))
+        assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.SPEAKER, null))
 
-        // Explicit selection overrides across all 4 skins
+        // Explicit selection overrides across all 5 skins
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.DEFAULT, TvLyricsMode.INTERACTIVE))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.VINYL, TvLyricsMode.INTERACTIVE))
         assertEquals(TvLyricsMode.NORMAL, effectiveTvLyricsMode(NowPlayingLayout.POSTER, TvLyricsMode.NORMAL))
         assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.TAPE_DECK, TvLyricsMode.INTERACTIVE))
+        assertEquals(TvLyricsMode.INTERACTIVE, effectiveTvLyricsMode(NowPlayingLayout.SPEAKER, TvLyricsMode.INTERACTIVE))
     }
 
     @Test
@@ -83,6 +90,26 @@ class TvPlayerSkinsSettingsTest {
     }
 
     @Test
+    fun speakerChoicesPersistAcrossReinit() {
+        TvSettings.setTvPlayerLayout(NowPlayingLayout.SPEAKER)
+        TvSettings.setTvSpeakerFull(false)
+        TvSettings.setTvSpeakerConeFinish(SpeakerConeFinish.ALUMINUM)
+        TvSettings.setTvSpeakerColorMode(SpeakerColorMode.ALBUM)
+        TvSettings.setTvSpeakerMoveWithMusic(false)
+
+        TvSettings.init(FakeSharedPreferences())
+        assertEquals(NowPlayingLayout.DEFAULT, TvSettings.tvPlayerLayout.value)
+        assertTrue(TvSettings.tvSpeakerFull.value)
+
+        TvSettings.init(fakePrefs)
+        assertEquals(NowPlayingLayout.SPEAKER, TvSettings.tvPlayerLayout.value)
+        assertFalse(TvSettings.tvSpeakerFull.value)
+        assertEquals(SpeakerConeFinish.ALUMINUM, TvSettings.tvSpeakerConeFinish.value)
+        assertEquals(SpeakerColorMode.ALBUM, TvSettings.tvSpeakerColorMode.value)
+        assertFalse(TvSettings.tvSpeakerMoveWithMusic.value)
+    }
+
+    @Test
     fun corruptStoredEnumStringsFallBackSafely() {
         fakePrefs.edit()
             .putString("tv_player_layout", "BOGUS_SKIN")
@@ -93,6 +120,8 @@ class TvPlayerSkinsSettingsTest {
             .putString("tv_tape_deck_color_mode", "CUSTOM")
             .putString("tv_tape_deck_tape_color", "NEON")
             .putString("tv_tape_deck_reel_cover", "INVALID")
+            .putString("tv_speaker_cone_finish", "WOOD")
+            .putString("tv_speaker_color_mode", "CUSTOM")
             .apply()
 
         TvSettings.init(fakePrefs)
@@ -105,6 +134,8 @@ class TvPlayerSkinsSettingsTest {
         assertEquals(ReelColorMode.NATURAL, TvSettings.tvTapeDeckColorMode.value)
         assertEquals(TapeColor.BROWN, TvSettings.tvTapeDeckTapeColor.value)
         assertEquals(ReelCover.CENTER, TvSettings.tvTapeDeckReelCover.value)
+        assertEquals(SpeakerConeFinish.PAPER, TvSettings.tvSpeakerConeFinish.value)
+        assertEquals(SpeakerColorMode.GRAPHITE, TvSettings.tvSpeakerColorMode.value)
     }
 
     @Test
@@ -121,6 +152,18 @@ class TvPlayerSkinsSettingsTest {
         assertEquals("Tape deck · Whole", tvPlayerLayoutSummary(NowPlayingLayout.TAPE_DECK, true, tapeDeckWholeReels = true, tapeDeckReelsLevel = false))
         assertEquals("Tape deck · Level", tvPlayerLayoutSummary(NowPlayingLayout.TAPE_DECK, true, tapeDeckWholeReels = true, tapeDeckReelsLevel = true))
         assertEquals("Tape deck · Cropped", tvPlayerLayoutSummary(NowPlayingLayout.TAPE_DECK, true, tapeDeckWholeReels = false, tapeDeckReelsLevel = true))
+
+        assertEquals("Speaker · Whole", tvPlayerLayoutSummary(NowPlayingLayout.SPEAKER, true, speakerFull = true))
+        assertEquals("Speaker · Cropped", tvPlayerLayoutSummary(NowPlayingLayout.SPEAKER, true, speakerFull = false))
+
+        assertEquals(3, SpeakerConeFinish.entries.map(::speakerConeFinishLabel).toSet().size)
+        assertEquals("Graphite", speakerColorModeLabel(SpeakerColorMode.CUSTOM))
+        assertEquals("Album Color", speakerColorModeLabel(SpeakerColorMode.ALBUM))
+        val speaker = tvSpeakerAppearance(SpeakerConeFinish.WOVEN, SpeakerColorMode.CUSTOM, fullSpeaker = true, moveWithMusic = false)
+        assertEquals(SpeakerConeFinish.WOVEN, speaker.finish)
+        assertEquals(SpeakerColorMode.GRAPHITE, speaker.colorMode)
+        assertTrue(speaker.fullSpeaker)
+        assertFalse(speaker.moveWithMusic)
 
         assertEquals(5, ReelFinish.entries.map(::reelFinishLabel).toSet().size)
         assertEquals("Natural", reelColorModeLabel(ReelColorMode.NATURAL))

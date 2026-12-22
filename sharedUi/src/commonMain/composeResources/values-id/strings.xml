@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinil</string>
     <string name="layout_poster">Poster</string>
     <string name="layout_tape_deck">Tape deck</string>
+    <string name="layout_speaker">Speaker</string>
+    <string name="speaker_cone_finish">Finis kerucut</string>
+    <string name="speaker_finish_paper">Kertas</string>
+    <string name="speaker_finish_woven">Anyaman</string>
+    <string name="speaker_color">Warna speaker</string>
+    <string name="speaker_color_graphite">Grafit</string>
     <string name="apply_layout">Terapkan</string>
     <string name="video_mode">Mode video</string>
     <string name="video_searching">Mencari video musik…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Ikuti irama</string>
     <string name="enter_full_screen">Layar penuh</string>
     <string name="exit_full_screen">Keluar dari layar penuh</string>
+    <string name="video_aspect_square">Video persegi</string>
+    <string name="video_aspect_original">Rasio aspek asli</string>
     <string name="vinyl_appearance">Tampilan vinil</string>
     <string name="vinyl_color">Warna piringan</string>
     <string name="vinyl_black">Hitam</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Warna pita</string>
     <string name="tape_deck_tape_brown">Cokelat klasik</string>
     <string name="tape_deck_tape_black">Hitam pekat</string>
+    <string name="already_in_playlist">Sudah ada di playlist</string>
 </resources>

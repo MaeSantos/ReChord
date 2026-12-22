@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.app
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -62,8 +64,10 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
+import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
+import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
@@ -364,7 +368,21 @@ private fun AppRoutePage(
             )
         }
         pageRoute is AppRoute.LibraryShowAll -> {
-            val shelf = pageRoute.shelf
+            val context = LocalContext.current
+            val libraryState by viewModel.library.collectAsStateWithLifecycle()
+            val appMode by AppSettings.appMode.collectAsStateWithLifecycle()
+            val localOnlyMode = appMode == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY
+            val routeShelf = pageRoute.shelf
+            val shelf = remember(routeShelf, libraryState) {
+                val liveLibraryShelf = (libraryState as? UiState.Success)?.data?.shelves
+                    ?.firstOrNull { it.title == routeShelf.title }
+                when {
+                    liveLibraryShelf != null -> liveLibraryShelf
+                    routeShelf.title == YtMusicRepository.PLAYLISTS_SHELF && libraryState is UiState.Success ->
+                        HomeShelf(routeShelf.title, emptyList())
+                    else -> routeShelf
+                }
+            }
             val libraryShelfSorts by AppSettings.libraryShelfSorts.collectAsStateWithLifecycle()
             val shelfQuery = androidx.compose.runtime.saveable.rememberSaveable(shelf.title) {
                 androidx.compose.runtime.mutableStateOf("")
@@ -381,7 +399,16 @@ private fun AppRoutePage(
                 onItemClick = actions::onLibraryItemClick,
                 onItemLongPress = actions::onBrowseLongPress,
                 onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                    { shell.creatingPlaylist = true }
+                    {
+                        when {
+                            signedIn -> shell.creatingPlaylist = true
+                            localOnlyMode -> shell.creatingOfflinePlaylist = true
+                            else -> {
+                                Toast.makeText(context, R.string.sign_in_youtube_music, Toast.LENGTH_SHORT).show()
+                                shell.webSession = WebSessionMode.SIGN_IN
+                            }
+                        }
+                    }
                 } else {
                     null
                 },
@@ -587,6 +614,7 @@ private fun AppReleaseDetailPage(
                 onOpenFolderPicker = { shell.showLocalFolderPicker = true },
                 playSongsNext = actions::playSongsNext,
                 addSongsToQueue = actions::addSongsToQueue,
+                onOpenDownloadsPlaylistPicker = actions::openBulkPlaylistPicker,
                 onOpenOfflinePlaylistPicker = { sel -> shell.offlinePlaylistTarget = sel },
                 playFrom = { songs, idx, src -> actions.playFrom(songs, idx, src) },
                 showQueueNotice = shell::showQueueNotice,
@@ -760,19 +788,30 @@ private fun playDetailPageSongs(
         ?.let { (it.songs as? UiState.Success)?.data.orEmpty() }
         ?.let { if (page.type == BrowseType.ALBUM) it.map(withAlbum) else it }
         ?.takeIf { it.isNotEmpty() }
-    val queue = latestSongs ?: if (page.type == BrowseType.ALBUM) songs.map(withAlbum) else songs
-    if (queue.isEmpty()) return
-    val queueIndex = if (latestSongs != null && selected != null) {
-        queue.indexOfFirst { it.contextEntryKey() == selected.contextEntryKey() }
-            .takeIf { it >= 0 } ?: index
+    val selectedKey = selected?.contextEntryKey()
+    val matchedLatestIndex = if (latestSongs != null && selectedKey != null) {
+        if (latestSongs.getOrNull(index)?.contextEntryKey() == selectedKey) {
+            index
+        } else {
+            latestSongs.indexOfFirst { it.contextEntryKey() == selectedKey }.takeIf { it >= 0 }
+        }
     } else {
-        index
+        null
     }
+    // Only bind latestSongs when the tapped song is actually found in it; otherwise
+    // keep the displayed songs list so raw index fallback never starts a different song.
+    val queue = if (latestSongs != null && matchedLatestIndex != null) {
+        latestSongs
+    } else {
+        if (page.type == BrowseType.ALBUM) songs.map(withAlbum) else songs
+    }
+    if (queue.isEmpty()) return
+    val queueIndex = matchedLatestIndex ?: index
     actions.playFrom(
         queue,
         queueIndex.coerceIn(queue.indices),
         source,
-        boundedContext = useBounded,
+        boundedContext = useBounded && (latestSongs == null || matchedLatestIndex != null),
         continuationToken = latestPage?.continuation ?: page.continuation,
     )
 }
@@ -960,6 +999,7 @@ private fun SearchTabContent(
     searchLabel: String,
 ) {
     val context = LocalContext.current
+    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -1034,8 +1074,17 @@ private fun SearchTabContent(
                     isVideo = song.isVideo,
                 ),
             )
-            viewModel.loadPlaylists()
-            shell.playlistTarget = song
+            when (song.resolveMutationTarget(signedIn = signedIn, localOnlyMode = localOnly)) {
+                TrackMutationTarget.OFFLINE -> shell.offlinePlaylistTarget = listOf(song)
+                TrackMutationTarget.YOUTUBE -> {
+                    viewModel.loadPlaylists()
+                    shell.playlistTarget = song
+                }
+                TrackMutationTarget.NONE -> if (!signedIn && !localOnly) {
+                    Toast.makeText(context, R.string.sign_in_youtube_music, Toast.LENGTH_SHORT).show()
+                    shell.webSession = WebSessionMode.SIGN_IN
+                }
+            }
         },
         onBrowseClick = { item ->
             viewModel.recordEntity(
@@ -1180,6 +1229,7 @@ private fun LibraryTabContent(
     downloadedReleases: List<SavedCollection>,
     localPlaylistItems: List<ShelfItem>,
 ) {
+    val context = LocalContext.current
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val navigator = viewModel.navigator
     LibraryScreen(
@@ -1188,7 +1238,16 @@ private fun LibraryTabContent(
         listState = shell.libraryListState,
         onShelfItemClick = actions::onLibraryItemClick,
         onShelfItemLongPress = actions::onBrowseLongPress,
-        onNewPlaylist = { shell.creatingPlaylist = true },
+        onNewPlaylist = {
+            when {
+                signedIn -> shell.creatingPlaylist = true
+                localOnly -> shell.creatingOfflinePlaylist = true
+                else -> {
+                    Toast.makeText(context, R.string.sign_in_youtube_music, Toast.LENGTH_SHORT).show()
+                    shell.webSession = WebSessionMode.SIGN_IN
+                }
+            }
+        },
         onImportSpotifyPlaylist = { shell.showSpotifyImportDialog = true },
         onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
         replay = {
@@ -1274,7 +1333,7 @@ internal fun SettingsAndIntegrationRoute(
                 song = player.song,
                 positionMs = player.position.positionMs,
                 durationMs = player.durationMs,
-                onOpenLogin = { showDiscordLogin = true },
+                onOpenLogin = { DiscordOAuthFlow.startLogin(context) },
                 onOpenDialog = { discordDialog = it },
                 contentPadding = contentPadding,
             )
@@ -1509,7 +1568,11 @@ internal fun DetailReorderContent(
         ) {
             {
                 onSetSaving(true)
-                viewModel.resetLikedOrder {
+                viewModel.resetLikedOrder(
+                    onOrderRestored = { natural ->
+                        onReordered(YtMusicRepository.LIKED_MUSIC, natural)
+                    },
+                ) {
                     onSetSaving(false)
                     onClearIfSame()
                 }
@@ -1565,7 +1628,7 @@ internal fun localReorderTarget(
     target: BrowseTarget,
     importEditable: LocalPlaylist?,
 ): Pair<UserPlaylist, List<Song>>? {
-    val offline = OfflinePlaylists.get(target.browseId)?.takeIf { it.songs.size > 1 }
+    val offline = OfflinePlaylists.get(target.browseId)?.takeIf { !it.isLiked && it.songs.size > 1 }
     if (offline != null) {
         return UserPlaylist(
             playlistId = offline.browseId,

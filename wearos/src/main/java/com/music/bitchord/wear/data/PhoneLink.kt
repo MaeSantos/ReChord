@@ -99,6 +99,8 @@ class PhoneLink(context: Context, private val scope: CoroutineScope) :
 
     private var pendingSteps = 0
     private var volumeJob: Job? = null
+    private var heardVolume: Volume? = null
+    private var settleJob: Job? = null
 
     fun start() {
         if (started) return
@@ -200,6 +202,7 @@ class PhoneLink(context: Context, private val scope: CoroutineScope) :
         if (steps == 0) return
         holdVolumeUntil = System.currentTimeMillis() + VOLUME_HOLD_MS
         _volume.update { v -> v?.copy(level = (v.level + steps).coerceIn(0, v.max)) }
+        settleVolume()
         pendingSteps += steps
         if (volumeJob?.isActive == true) return
         volumeJob = scope.launch {
@@ -207,6 +210,24 @@ class PhoneLink(context: Context, private val scope: CoroutineScope) :
             val batch = pendingSteps
             pendingSteps = 0
             if (batch != 0) sendNow(P.CMD_VOLUME, batch.toString())
+        }
+    }
+
+    /**
+     * Shows what the phone last said, once the crown has been still a moment.
+     * Asked for after every turn and not only when word comes: a phone that
+     * refused the step has nothing new to say, and the data layer passes on
+     * only what changed.
+     */
+    private fun settleVolume() {
+        if (settleJob?.isActive == true) return
+        settleJob = scope.launch {
+            while (true) {
+                val wait = holdVolumeUntil - System.currentTimeMillis()
+                if (wait <= 0) break
+                delay(wait)
+            }
+            heardVolume?.let { _volume.value = it }
         }
     }
 
@@ -328,8 +349,9 @@ class PhoneLink(context: Context, private val scope: CoroutineScope) :
         val now = System.currentTimeMillis()
         _nowPlaying.value = NowPlaying.from(map)?.let { merge(it, now) }
 
-        if (now >= holdVolumeUntil && map.containsKey(P.KEY_VOLUME)) {
-            _volume.value = Volume(map.getInt(P.KEY_VOLUME), map.getInt(P.KEY_VOLUME_MAX))
+        if (map.containsKey(P.KEY_VOLUME)) {
+            heardVolume = Volume(map.getInt(P.KEY_VOLUME), map.getInt(P.KEY_VOLUME_MAX))
+            settleVolume()
         }
 
         val id = map.getString(P.KEY_ART_ID)

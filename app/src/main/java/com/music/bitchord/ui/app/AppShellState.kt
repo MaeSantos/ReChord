@@ -76,6 +76,7 @@ import com.music.bitchord.playback.SessionTasteFeedback
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.SearchSource
 import com.music.bitchord.ui.components.BrowseTarget
+import com.music.bitchord.ui.components.BulkPlaylistPickerState
 import com.music.bitchord.ui.components.HeldItem
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
@@ -94,7 +95,6 @@ import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DriveBackupAlerts
 import com.music.bitchord.ui.screens.LocalFolderState
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -292,8 +292,7 @@ internal class AppShellState(
     var linksLoading by mutableStateOf(false)
     var playlistTarget by mutableStateOf<Song?>(null)
     var albumPlaylistTarget by mutableStateOf<BrowseTarget?>(null)
-    var queuePlaylistSongs by mutableStateOf<List<Song>?>(null)
-    var queuePlaylistCompletion by mutableStateOf<CompletableDeferred<Boolean>?>(null)
+    val bulkPlaylistPicker = BulkPlaylistPickerState()
     var creatingPlaylist by mutableStateOf(false)
     var offlinePlaylistTarget by mutableStateOf<List<Song>>(emptyList())
     var creatingOfflinePlaylist by mutableStateOf(false)

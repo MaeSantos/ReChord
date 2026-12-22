@@ -264,6 +264,12 @@
     <string name="layout_vinyl">바이닐</string>
     <string name="layout_poster">포스터</string>
     <string name="layout_tape_deck">테이프 데크</string>
+    <string name="layout_speaker">스피커</string>
+    <string name="speaker_cone_finish">콘 마감</string>
+    <string name="speaker_finish_paper">종이</string>
+    <string name="speaker_finish_woven">직조</string>
+    <string name="speaker_color">스피커 색상</string>
+    <string name="speaker_color_graphite">흑연</string>
     <string name="apply_layout">적용</string>
     <string name="video_mode">동영상 모드</string>
     <string name="video_searching">뮤직비디오 검색 중…</string>
@@ -276,6 +282,8 @@
     <string name="lyrics_style_sample">리듬을 따라가요</string>
     <string name="enter_full_screen">전체 화면</string>
     <string name="exit_full_screen">전체 화면 종료</string>
+    <string name="video_aspect_square">정사각형 동영상</string>
+    <string name="video_aspect_original">원본 동영상 화면비</string>
     <string name="vinyl_appearance">바이닐 모양</string>
     <string name="vinyl_color">레코드 색상</string>
     <string name="vinyl_black">검정</string>
@@ -345,4 +353,5 @@
     <string name="tape_deck_tape_color">테이프 색상</string>
     <string name="tape_deck_tape_brown">클래식 브라운</string>
     <string name="tape_deck_tape_black">제트 블랙</string>
+    <string name="already_in_playlist">이미 재생목록에 있음</string>
 </resources>

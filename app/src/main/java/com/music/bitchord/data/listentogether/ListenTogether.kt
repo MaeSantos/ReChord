@@ -9,6 +9,7 @@ import com.music.bitchord.BitChordApplication
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.EncryptedPrefs
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.settings.AppSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -230,6 +231,7 @@ object ListenTogether {
                 // connection is not in trouble — the server's own heartbeat and
                 // the ping below are what say whether it is.
                 readTimeout(0, TimeUnit.MILLISECONDS)
+                dns(SecureDns)
                 connectTimeout(15, TimeUnit.SECONDS)
                 pingInterval(20, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)

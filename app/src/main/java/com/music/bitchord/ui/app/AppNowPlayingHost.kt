@@ -775,19 +775,11 @@ internal fun PlayerWindowEffects(
     fullVideoMode: MutableState<Boolean>,
     playerOrientationOverride: MutableIntState,
 ) {
-    var previousLayout by remember { mutableStateOf(nowPlayingLayout) }
     LaunchedEffect(showNowPlaying, nowPlayingLayout, playerOrientationOverride.intValue) {
         if (!showNowPlaying) {
             showPlayerLayouts.value = false
             fullVideoMode.value = false
             playerOrientationOverride.intValue = 0
-        }
-        if (nowPlayingLayout != previousLayout) {
-            previousLayout = nowPlayingLayout
-            if (nowPlayingLayout != NowPlayingLayout.DEFAULT) {
-                fullVideoMode.value = false
-                MusicVideoEngine.clearCompanion()
-            }
         }
         val active = showNowPlaying && nowPlayingLayout != NowPlayingLayout.DEFAULT
         hostActivity?.requestedOrientation = when {
@@ -830,20 +822,7 @@ internal fun effectiveNowPlayingLayout(
     song: Song,
     companionVideoId: String?,
     fullVideoMode: Boolean,
-): NowPlayingLayout {
-    val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
-    val party by ListenTogether.state.collectAsStateWithLifecycle()
-    val kept by MusicOnlyPlayback.keptVideoIds.collectAsStateWithLifecycle()
-    val noPicture by MusicVideoEngine.noPictureIds.collectAsStateWithLifecycle()
-    val directVideo = song.isVideo &&
-        (!preferMusicOnly || party.inParty || song.videoId in kept) &&
-        song.videoId !in noPicture
-    return if (companionVideoId != null || fullVideoMode || directVideo) {
-        NowPlayingLayout.DEFAULT
-    } else {
-        savedLayout
-    }
-}
+): NowPlayingLayout = savedLayout
 
 internal suspend fun resolveVideoPicture(song: Song, knownVideo: Song? = null): Song? = knownVideo ?: try {
     YtMusicRepository.resolveVideo(song)

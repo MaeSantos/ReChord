@@ -87,7 +87,7 @@
 
     <application
         android:name=".BitChordApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:appCategory="audio"
         android:banner="@drawable/tv_banner"
         android:usesCleartextTraffic="false"
@@ -435,6 +435,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name=".playback.ArtworkContentProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- Where the Cast framework asks how this app wants to cast. -->
         <meta-data

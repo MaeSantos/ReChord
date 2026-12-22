@@ -6,7 +6,7 @@
     <!-- Always-on: keeps the player up while the screen is dimmed. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- The watch-face icon while the phone plays (NowPlayingListener). -->
+    <!-- Playback on this watch (WatchPlaybackService) and updates (SelfUpdate). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- The watch as the speaker: WatchPlaybackService plays on with the screen off. -->
@@ -62,23 +62,34 @@
                     android:path="/update"
                     android:scheme="bitchord-wear" />
             </intent-filter>
+            <!-- Opened by the phone as music starts on it (WearBridge). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${applicationId}"
+                    android:path="/player"
+                    android:scheme="bitchord-wear" />
+            </intent-filter>
+            <!--
+              This app is the player for what its phone app plays. Wear OS matches
+              the two by package and signature, and its own now-playing entry then
+              opens this rather than the system's media controls.
+            -->
+            <intent-filter>
+                <action android:name="com.google.android.wearable.action.MEDIA_CONTROLS" />
+                <action android:name="com.google.wear.services.media.action.REMOTE_MEDIA_ACTIVITY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!--
-          Puts BitChord's own ongoing icon on the watch face while the phone
-          plays, so tapping it opens this app rather than the system's media
-          controller. Woken only by the phone's now-playing writes.
+          What the phone sends while the app may be closed.
         -->
         <service
             android:name=".data.NowPlayingListener"
             android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
-                <data
-                    android:host="*"
-                    android:path="/bitchord/now_playing"
-                    android:scheme="wear" />
-            </intent-filter>
             <!-- The phone driving this watch as its speaker (Speaker). -->
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />

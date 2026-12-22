@@ -320,6 +320,16 @@ private fun ArtworkKeyColors.toSeed() = Seed(
 private const val SWATCH_COUNT = 24
 
 /**
+ * The player's ink for [bitmap], for a player drawn somewhere this code doesn't
+ * run: the watch app is sent this, as it is the mesh colours. Null when nothing
+ * can be read off the cover, which the player answers with white.
+ */
+fun artworkPlayerAccent(bitmap: ImageBitmap): Color? = seedOf(bitmap)?.toPalette(dark = true)?.accent
+
+/** The size the player reads its colours at; a caller with a larger cover scales to it first. */
+const val ARTWORK_ACCENT_PX = PALETTE_PX
+
+/**
  * The mean of the artwork's bottom band — what a blur wide enough to lose the
  * picture leaves behind at that edge.
  *
@@ -415,10 +425,7 @@ private fun Seed.toPalette(dark: Boolean): ArtworkPalette {
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.74f) },
                 lightness = { (it * 0.36f + 0.08f).coerceIn(0.22f, 0.31f) },
             ),
-            accent = vibrant.withHsl(
-                saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-                lightness = { it.coerceIn(0.62f, 0.78f) },
-            ).liftLuminance(DARK_ACCENT_MIN_LUMINANCE),
+            accent = vibrant.toDarkAccent(),
             onBackground = Color.White,
             onBackgroundVariant = dominant.withHsl(
                 saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.52f) },
@@ -484,6 +491,12 @@ private fun Color.withHsl(
     hsl[2] = lightness(hsl[2]).coerceIn(0f, 1f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
+
+/** The cover's vibrant colour as ink on a dark page: light enough to read, grey left grey. */
+internal fun Color.toDarkAccent(): Color = withHsl(
+    saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+    lightness = { it.coerceIn(0.62f, 0.78f) },
+).liftLuminance(DARK_ACCENT_MIN_LUMINANCE)
 
 /** Minimum WCAG relative luminance for dark-theme [ArtworkPalette.accent] over matching gradients. */
 internal const val DARK_ACCENT_MIN_LUMINANCE = 0.56f

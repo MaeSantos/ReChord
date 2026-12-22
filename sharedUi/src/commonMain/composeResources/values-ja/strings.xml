@@ -184,6 +184,12 @@
     <string name="layout_vinyl">レコード</string>
     <string name="layout_poster">ポスター</string>
     <string name="layout_tape_deck">テープデッキ</string>
+    <string name="layout_speaker">スピーカー</string>
+    <string name="speaker_cone_finish">コーン素材</string>
+    <string name="speaker_finish_paper">紙</string>
+    <string name="speaker_finish_woven">織物</string>
+    <string name="speaker_color">スピーカーの色</string>
+    <string name="speaker_color_graphite">グラファイト</string>
     <string name="apply_layout">適用</string>
     <string name="video_mode">ビデオモード</string>
     <string name="video_searching">ミュージックビデオを検索中…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">リズムに合わせて</string>
     <string name="enter_full_screen">全画面</string>
     <string name="exit_full_screen">全画面を終了</string>
+    <string name="video_aspect_square">正方形ビデオ</string>
+    <string name="video_aspect_original">元のアスペクト比</string>
     <string name="vinyl_appearance">レコードの外観</string>
     <string name="vinyl_color">レコードの色</string>
     <string name="vinyl_black">ブラック</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">テープの色</string>
     <string name="tape_deck_tape_brown">クラシックブラウン</string>
     <string name="tape_deck_tape_black">ジェットブラック</string>
+    <string name="already_in_playlist">すでにプレイリストにあります</string>
 </resources>

@@ -22,6 +22,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog
+import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.appcompat.app.AppCompatDelegate
@@ -67,6 +68,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        com.music.bitchord.playback.ArtworkContentProvider.init(this)
         com.music.bitchord.data.AppDiagnostics.install(this)
         // Begin preference parsing before the first dependent read, as in Auris.
         listOf("bitchord_auth", "bitchord_auth_plain", "bitchord_settings",
@@ -79,6 +81,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
+        com.music.bitchord.data.PlaylistMembershipIndex.startOfflineObserver()
         PlayerPlatform.install(AndroidPlayerHost(this))
         com.music.bitchord.ui.AppUi.install(com.music.bitchord.ui.AndroidAppUiHost)
         DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
@@ -225,6 +228,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            com.music.bitchord.data.EmbeddedArtDiskCache.trimToBudgetAsync(
+                java.io.File(this@BitChordApplication.cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
+            )
+            com.music.bitchord.data.LocalTagWriter.reclaimOrphanedCustomArt(this@BitChordApplication)
+            com.music.bitchord.playback.smart.AutomixModelStore.init(this@BitChordApplication)
         }
         ScrobbleRetry.flushAsync()
     }
@@ -239,6 +247,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      */
     private val coilHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(SecureDns)
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
@@ -308,6 +317,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 java.io.File(cacheDir, com.music.bitchord.data.EmbeddedArtDiskCache.DIR_NAME),
             )
             com.music.bitchord.data.LocalSongSharer.trimStagedShareCacheAsync(this)
+            com.music.bitchord.playback.ArtworkContentProvider.trimCache(this)
             com.music.bitchord.data.backup.DriveBackup.trimMemory()
         }
         com.music.bitchord.data.LocalGroups.clearCaches()
@@ -318,6 +328,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.discord.DiscordArtworkLookup.trimMemory()
         com.my.kizzy.rpc.KizzyRPC.trimArtworkCache()
         com.music.bitchord.data.PlaylistSnapshotCache.trimMemory()
+        com.music.bitchord.data.PlaylistMembershipIndex.trimMemory()
         com.music.bitchord.data.spotify.SpotifySnapshotCache.trimMemory()
         com.music.bitchord.data.YtMusicRepository.trimMemory()
     }

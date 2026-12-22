@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Đĩa vinyl</string>
     <string name="layout_poster">Áp phích</string>
     <string name="layout_tape_deck">Đầu băng</string>
+    <string name="layout_speaker">Loa</string>
+    <string name="speaker_cone_finish">Lớp phủ màng loa</string>
+    <string name="speaker_finish_paper">Giấy</string>
+    <string name="speaker_finish_woven">Dệt</string>
+    <string name="speaker_color">Màu loa</string>
+    <string name="speaker_color_graphite">Than chì</string>
     <string name="apply_layout">Áp dụng</string>
     <string name="video_mode">Chế độ video</string>
     <string name="video_searching">Đang tìm video âm nhạc…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Theo nhịp điệu</string>
     <string name="enter_full_screen">Toàn màn hình</string>
     <string name="exit_full_screen">Thoát toàn màn hình</string>
+    <string name="video_aspect_square">Video hình vuông</string>
+    <string name="video_aspect_original">Tỷ lệ khung hình gốc</string>
     <string name="vinyl_appearance">Giao diện đĩa than</string>
     <string name="vinyl_color">Màu đĩa</string>
     <string name="vinyl_black">Đen</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Màu băng từ</string>
     <string name="tape_deck_tape_brown">Nâu cổ điển</string>
     <string name="tape_deck_tape_black">Đen tuyền</string>
+    <string name="already_in_playlist">Đã có trong danh sách phát</string>
 </resources>

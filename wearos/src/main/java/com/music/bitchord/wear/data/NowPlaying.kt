@@ -27,6 +27,8 @@ data class NowPlaying(
     val shuffle: Boolean,
     val repeatMode: Int,
     val colors: List<Color>,
+    /** The phone player's ink for this cover. Null where the phone draws in white. */
+    val accent: Color?,
     val artId: String?,
 ) {
     /** Where the playhead is now, run on from the phone's last reading while it is moving. */
@@ -61,6 +63,7 @@ data class NowPlaying(
                 shuffle = map.getBoolean(P.KEY_SHUFFLE),
                 repeatMode = map.getInt(P.KEY_REPEAT),
                 colors = map.getIntegerArrayList(P.KEY_COLORS)?.map { Color(it) }.orEmpty(),
+                accent = if (map.containsKey(P.KEY_ACCENT)) Color(map.getInt(P.KEY_ACCENT)) else null,
                 artId = map.getString(P.KEY_ART_ID),
             )
         }

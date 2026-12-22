@@ -14,7 +14,6 @@ Do **not** port or reintroduce any of the following upstream features, dependenc
 
 | Upstream Feature | Why ReChord Omits It | Files, Symbols, Dependencies & Keys to Skip |
 | --- | --- | --- |
-| **On-Demand AutoMix AI Model Downloads** | APK size is not a concern; bundling `.onnx` models directly inside the APK guarantees offline AutoMix with zero external hosting or download failures. | `AutomixModels`, `ignoreAssetsPattern` excluding `*.onnx` in `app/build.gradle.kts` and `tv/build.gradle.kts`, stripped `onnxruntime-android-*-automix.aar`, `native/onnxruntime/*`, `automix_model*` string keys, and model-download changes in `TrackAnalyzer`, `BeatTracker`, `VocalTracker`, `SettingsSheet`, and `TvSettingsScreen`. Keep `beat_this_final0_q8.onnx` and `vocals_umxhq_int8.onnx` bundled in `app/src/main/assets/`. *(Packaging excludes for unused BouncyCastle data are fine to keep.)* |
 | **Radio Tab in Bottom Navigation Bar** | ReChord keeps its cleaner 4-tab bottom navigation bar (**Home**, **Library**, **Local**, **Search**) and places Radio below Explore on Home instead. | `TAB_RADIO`, 5-tab `FloatingTabBar` merges (`mergeStandaloneWhenExpanded`). Keep Radio as `AppRoute.Radio` launched from Home below Explore. |
 | **Seasonal / Festive Overlays** | ReChord keeps its Obsidian Vinyl R branding consistent year-round. | `DiwaliGate`, `DiwaliGreetingScreen`, `DiwaliGateTest`, `GoldenLogo`, `diwali_greeting.jpg`, and festive logo branches in `MainActivity.kt`. |
 | **Manual YouTube Premium Audio Opt-In Toggle** | ReChord already handles YouTube Premium audio automatically and account-safely via `ResolveKey`. | `youtubePremiumAudio` preference and setter in `AppSettings.kt`, toggle in `AccountAndScrobblingScreen.kt`, `youtube_premium_audio*` string keys, and manual Premium gating in `StreamResolver.kt`, `InnerTubeXResolver.kt`, and `AndroidStreamHooks.kt`. |
@@ -25,6 +24,11 @@ Do **not** port or reintroduce any of the following upstream features, dependenc
 ## 2. Scoped / Gated Upstream Features
 
 Features adopted from BitChord with explicit ReChord scope boundaries that must be preserved on future syncs:
+
+- **On-Demand AutoMix AI Models (`AutomixModelStore`):**
+  - ReChord uses its own `AutomixModelStore` (`app/src/main/java/com/music/bitchord/playback/smart/AutomixModelStore.kt`) to download `beat_this_final0_q8.onnx` and `vocals_umxhq_int8.onnx` on demand from the immutable `v1.30.0` release tag with exact byte-length + SHA-256 verification, atomic promotion, offline retry cooldown, and immediate `ReentrantReadWriteLock`-guarded session teardown + `filesDir/automix/` reclamation whenever Automix is turned off.
+  - While offline, in `LOCAL_ONLY` mode, or mid-download, `TrackAnalyzer` falls back seamlessly to the built-in C++ DSP analyzer.
+  - Still skip upstream's `AutomixModels`, `ignoreAssetsPattern` excluding `*.onnx`, stripped `onnxruntime-android-*-automix.aar`, `native/onnxruntime/*`, and `automix_model*` string keys so ReChord's `AutomixModelStore` stays the single source of truth.
 
 - **AutoMix Artwork Transitions (`#1870`):**
   - Enabled **only** on the **Default** Now Playing skin when Video Mode and layout previews are inactive.

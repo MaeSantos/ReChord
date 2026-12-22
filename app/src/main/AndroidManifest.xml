@@ -83,7 +83,7 @@
 
     <application
         android:name=".BitChordApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:appCategory="audio"
         android:usesCleartextTraffic="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -277,6 +277,17 @@
                 <data android:scheme="rechord" android:host="party" />
                 <!-- Legacy invitation links still work for existing users. -->
                 <data android:scheme="bitchord" android:host="party" />
+            </intent-filter>
+
+            <!-- Official Discord Social SDK OAuth2 PKCE callback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="rechord-auth"
+                    android:host="discord"
+                    android:path="/callback" />
             </intent-filter>
 
             <!--
@@ -806,6 +817,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name=".playback.ArtworkContentProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- Where the Cast framework asks how this app wants to cast. -->
         <meta-data

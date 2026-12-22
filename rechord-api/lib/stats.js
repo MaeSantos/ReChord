@@ -2,8 +2,15 @@ import { timingSafeEqual } from 'node:crypto';
 
 const HASH_HEX_LENGTH = 64;
 const MAX_BODY_BYTES = 8 * 1024;
-const PING_RATE_PER_MIN = 10;
+const PING_RATE_PER_MIN = 5;
 const PING_RATE_MAX_IPS = 2_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SEEN_IDS_MAX = 20_000;
+const MERGE_BATCH_DAYS = 60;
+const SUMMARY_CACHE_MS = 60_000;
+const BADGE_CACHE_MS = 300_000;
+const QUOTA_COOLDOWN_MS = 60_000;
+const SUMMARY_QUOTA_COOLDOWN_MS = 30_000;
 
 function isValidFingerprint(fp) {
   return typeof fp === 'string' && fp.length === HASH_HEX_LENGTH && /^[0-9a-f]{64}$/.test(fp);
@@ -75,6 +82,49 @@ export function utcMonthKey(nowMs = Date.now()) {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
+}
+
+export function parseUtcDayMs(dayStr) {
+  if (typeof dayStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) return null;
+  const [y, m, d] = dayStr.split('-').map(Number);
+  const ms = Date.UTC(y, m - 1, d);
+  return utcDayKey(ms) === dayStr ? ms : null;
+}
+
+export function utcDayKeysInMonth(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const todayDate = d.getUTCDate();
+  const prefix = `${y}-${String(m + 1).padStart(2, '0')}-`;
+  const keys = [];
+  for (let day = 1; day <= todayDate; day += 1) {
+    keys.push(`stats:dau:${prefix}${String(day).padStart(2, '0')}`);
+  }
+  return keys;
+}
+
+export function utcCompletedDaysRange(afterDay, upToDay, maxDays = MERGE_BATCH_DAYS) {
+  const upToMs = parseUtcDayMs(upToDay);
+  if (upToMs === null || maxDays <= 0) return [];
+  const afterMs = parseUtcDayMs(afterDay);
+  let startMs;
+  if (afterMs !== null) {
+    startMs = afterMs + DAY_MS;
+  } else {
+    const d = new Date(upToMs);
+    startMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  }
+  if (startMs > upToMs) return [];
+  const days = [];
+  for (let ms = startMs; ms <= upToMs && days.length < maxDays; ms += DAY_MS) {
+    days.push(utcDayKey(ms));
+  }
+  return days;
+}
+
+function isQuotaExceededError(err) {
+  return /max requests limit exceeded/i.test(String(err?.message || err));
 }
 
 /**
@@ -153,8 +203,38 @@ const BADGE_METRICS = {
   total: { label: 'total devices', color: '#7c3aed' },
 };
 
-export function createStatsService({ kv, statsToken = '', now = () => Date.now(), pingRatePerMinute = PING_RATE_PER_MIN }) {
+export function createStatsService({
+  kv,
+  statsToken = '',
+  now = () => Date.now(),
+  pingRatePerMinute = PING_RATE_PER_MIN,
+  summaryCacheMs = SUMMARY_CACHE_MS,
+  badgeCacheMs = BADGE_CACHE_MS,
+  quotaCooldownMs = QUOTA_COOLDOWN_MS,
+  summaryQuotaCooldownMs = SUMMARY_QUOTA_COOLDOWN_MS,
+  logError = (...args) => console.error(...args),
+}) {
   const ipHits = new Map();
+  let seenDay = '';
+  const seenIds = new Set();
+  let mergedUpToDay = null;
+  let mergeInFlight = null;
+  let summaryCache = null;
+  let summaryInFlight = null;
+  const badgeCache = new Map();
+  const badgeInFlight = new Map();
+  let quotaBlockedAt = 0;
+
+  function isQuotaBlocked(ts, cooldownMs) {
+    return cooldownMs > 0 && quotaBlockedAt > 0 && ts - quotaBlockedAt < cooldownMs;
+  }
+
+  function recordKvError(op, err) {
+    if (isQuotaExceededError(err)) {
+      quotaBlockedAt = now();
+    }
+    logError(`[stats] ${op} kv failure:`, err?.message || String(err));
+  }
 
   function allowPingIp(ip) {
     if (!ip || pingRatePerMinute <= 0) return true;
@@ -169,6 +249,46 @@ export function createStatsService({ kv, statsToken = '', now = () => Date.now()
     return entry.count <= pingRatePerMinute;
   }
 
+  async function ensureTotalMerged(ts) {
+    const yesterday = utcDayKey(ts - DAY_MS);
+    if (mergedUpToDay === yesterday) return;
+    if (mergeInFlight) {
+      await mergeInFlight;
+      if (mergedUpToDay === yesterday) return;
+    }
+    const run = (async () => {
+      const [storedDay] = await kv.pipeline([['GET', 'stats:total_merged_day']]);
+      quotaBlockedAt = 0;
+      const yesterdayMs = parseUtcDayMs(yesterday);
+      const storedMs = parseUtcDayMs(storedDay);
+      if (storedMs !== null && storedMs >= yesterdayMs) {
+        mergedUpToDay = yesterday;
+        return;
+      }
+      let cursor = storedMs !== null ? storedDay : null;
+      while (true) {
+        const batch = utcCompletedDaysRange(cursor, yesterday, MERGE_BATCH_DAYS);
+        if (batch.length === 0) break;
+        const batchLast = batch[batch.length - 1];
+        const sourceKeys = batch.map((day) => `stats:dau:${day}`);
+        await kv.pipeline([
+          ['PFMERGE', 'stats:total', 'stats:total', ...sourceKeys],
+          ['SET', 'stats:total_merged_day', batchLast],
+        ]);
+        quotaBlockedAt = 0;
+        cursor = batchLast;
+        if (batchLast === yesterday) break;
+      }
+      mergedUpToDay = yesterday;
+    })();
+    mergeInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (mergeInFlight === run) mergeInFlight = null;
+    }
+  }
+
   async function ping({ id, ip = '' }) {
     const clean = typeof id === 'string' ? id.trim().toLowerCase() : '';
     if (!isValidFingerprint(clean)) {
@@ -181,16 +301,32 @@ export function createStatsService({ kv, statsToken = '', now = () => Date.now()
       return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is not configured.' } };
     }
     const ts = now();
-    const dauKey = `stats:dau:${utcDayKey(ts)}`;
-    const mauKey = `stats:mau:${utcMonthKey(ts)}`;
-    try {
-      await kv.pipeline([
-        ['PFADD', dauKey, clean],
-        ['PFADD', mauKey, clean],
-        ['PFADD', 'stats:total', clean],
-      ]);
+    const day = utcDayKey(ts);
+    if (seenDay !== day) {
+      seenIds.clear();
+      seenDay = day;
+    }
+    if (seenIds.has(clean)) {
       return { status: 204, body: null };
-    } catch {
+    }
+    if (isQuotaBlocked(ts, quotaCooldownMs)) {
+      return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is temporarily unavailable.' } };
+    }
+    const dauKey = `stats:dau:${day}`;
+    try {
+      await kv.pipeline([['PFADD', dauKey, clean]]);
+      quotaBlockedAt = 0;
+      if (seenDay !== day) {
+        seenIds.clear();
+        seenDay = day;
+      }
+      if (seenIds.size >= SEEN_IDS_MAX) {
+        seenIds.delete(seenIds.values().next().value);
+      }
+      seenIds.add(clean);
+      return { status: 204, body: null };
+    } catch (err) {
+      recordKvError('ping', err);
       return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is temporarily unavailable.' } };
     }
   }
@@ -207,22 +343,44 @@ export function createStatsService({ kv, statsToken = '', now = () => Date.now()
       return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is not configured.' } };
     }
     const ts = now();
-    try {
-      const [today, month, total] = await kv.pipeline([
-        ['PFCOUNT', `stats:dau:${utcDayKey(ts)}`],
-        ['PFCOUNT', `stats:mau:${utcMonthKey(ts)}`],
-        ['PFCOUNT', 'stats:total'],
-      ]);
-      return {
-        status: 200,
-        body: {
+    const day = utcDayKey(ts);
+    if (summaryCache && summaryCache.day === day && summaryCacheMs > 0 && ts - summaryCache.ts < summaryCacheMs) {
+      return { status: 200, body: summaryCache.body };
+    }
+    if (isQuotaBlocked(ts, summaryQuotaCooldownMs)) {
+      return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is temporarily unavailable.' } };
+    }
+    if (summaryInFlight && summaryInFlight.day === day) {
+      return summaryInFlight.promise;
+    }
+    const promise = (async () => {
+      try {
+        await ensureTotalMerged(ts);
+        const todayKey = `stats:dau:${day}`;
+        const monthKey = `stats:mau:${utcMonthKey(ts)}`;
+        const [today, month, total] = await kv.pipeline([
+          ['PFCOUNT', todayKey],
+          ['PFCOUNT', monthKey, ...utcDayKeysInMonth(ts)],
+          ['PFCOUNT', 'stats:total', todayKey],
+        ]);
+        quotaBlockedAt = 0;
+        const body = {
           today: Number(today) || 0,
           this_month: Number(month) || 0,
           total: Number(total) || 0,
-        },
-      };
-    } catch {
-      return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is temporarily unavailable.' } };
+        };
+        summaryCache = { day, ts: now(), body };
+        return { status: 200, body };
+      } catch (err) {
+        recordKvError('summary', err);
+        return { status: 503, body: { error: 'storage_unavailable', message: 'Stats storage is temporarily unavailable.' } };
+      }
+    })();
+    summaryInFlight = { day, promise };
+    try {
+      return await promise;
+    } finally {
+      if (summaryInFlight?.promise === promise) summaryInFlight = null;
     }
   }
 
@@ -233,16 +391,44 @@ export function createStatsService({ kv, statsToken = '', now = () => Date.now()
       return { status: 200, cacheable: false, svg: renderBadgeSvg(meta.label, 'n/a', '#9f9f9f') };
     }
     const ts = now();
-    const redisKey = key === 'today'
-      ? `stats:dau:${utcDayKey(ts)}`
-      : key === 'total'
-        ? 'stats:total'
-        : `stats:mau:${utcMonthKey(ts)}`;
-    try {
-      const [count] = await kv.pipeline([['PFCOUNT', redisKey]]);
-      return { status: 200, cacheable: true, svg: renderBadgeSvg(meta.label, String(Number(count) || 0), meta.color) };
-    } catch {
+    const day = utcDayKey(ts);
+    const cached = badgeCache.get(key);
+    if (cached && cached.day === day && badgeCacheMs > 0 && ts - cached.ts < badgeCacheMs) {
+      return { status: 200, cacheable: true, svg: cached.svg };
+    }
+    if (isQuotaBlocked(ts, quotaCooldownMs)) {
       return { status: 200, cacheable: false, svg: renderBadgeSvg(meta.label, 'n/a', '#9f9f9f') };
+    }
+    const inFlight = badgeInFlight.get(key);
+    if (inFlight && inFlight.day === day) {
+      return inFlight.promise;
+    }
+    const promise = (async () => {
+      try {
+        if (key === 'total') {
+          await ensureTotalMerged(ts);
+        }
+        const todayKey = `stats:dau:${day}`;
+        const cmd = key === 'today'
+          ? ['PFCOUNT', todayKey]
+          : key === 'total'
+            ? ['PFCOUNT', 'stats:total', todayKey]
+            : ['PFCOUNT', `stats:mau:${utcMonthKey(ts)}`, ...utcDayKeysInMonth(ts)];
+        const [count] = await kv.pipeline([cmd]);
+        quotaBlockedAt = 0;
+        const svg = renderBadgeSvg(meta.label, String(Number(count) || 0), meta.color);
+        badgeCache.set(key, { day, ts: now(), svg });
+        return { status: 200, cacheable: true, svg };
+      } catch (err) {
+        recordKvError(`badge:${key}`, err);
+        return { status: 200, cacheable: false, svg: renderBadgeSvg(meta.label, 'n/a', '#9f9f9f') };
+      }
+    })();
+    badgeInFlight.set(key, { day, promise });
+    try {
+      return await promise;
+    } finally {
+      if (badgeInFlight.get(key)?.promise === promise) badgeInFlight.delete(key);
     }
   }
 
@@ -318,17 +504,17 @@ export async function handleStatsSummary(req, res) {
   sendJson(res, result.status, result.body);
 }
 
-export async function handleStatsBadge(req, res) {
+export async function handleStatsBadge(req, res, service = getDefaultStatsService()) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     sendJson(res, 405, { error: 'method_not_allowed', message: 'Use GET.' });
     return;
   }
-  const result = await getDefaultStatsService().badge({ metric: extractMetric(req) });
+  const result = await service.badge({ metric: extractMetric(req) });
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   res.setHeader(
     'Cache-Control',
-    result.cacheable ? 'public, max-age=300, s-maxage=900, stale-while-revalidate=900' : 'no-store',
+    result.cacheable ? 'public, max-age=600, s-maxage=3600, stale-while-revalidate=3600' : 'public, max-age=60, s-maxage=300',
   );
   res.status(result.status).send(result.svg);
 }

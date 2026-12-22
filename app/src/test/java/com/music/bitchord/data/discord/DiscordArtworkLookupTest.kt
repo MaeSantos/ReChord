@@ -164,4 +164,91 @@ class DiscordArtworkLookupTest {
         assertNull(DiscordRPC.watchUrl(smbSong))
         assertNull(DiscordRPC.watchUrl(webDavSong))
     }
+
+    @Test
+    fun discordRpc_sanitizesFieldsAndClampsButtonLabels() {
+        val longTitle = "A".repeat(160)
+        assertEquals(128, DiscordRPC.sanitizePresenceField(longTitle)?.length)
+        assertEquals("X\u200B", DiscordRPC.sanitizePresenceField("X"))
+        assertNull(DiscordRPC.sanitizePresenceField("   "))
+
+        val longButton = "Listen to a very long song title on YouTube Music"
+        val clamped = DiscordRPC.sanitizeButtonLabel(longButton, DiscordRPC.DEFAULT_BUTTON_1)
+        assertTrue(clamped.length <= 32)
+        assertEquals(DiscordRPC.DEFAULT_BUTTON_1, DiscordRPC.sanitizeButtonLabel("   ", DiscordRPC.DEFAULT_BUTTON_1))
+    }
+
+    @Test
+    fun discordRpc_computeTimestampsHandlesUnknownDurationAndPlaybackSpeed() {
+        val now = 1_000_000L
+        val (startUnknown, endUnknown) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 15_000L,
+            durationMs = 0L,
+            songDurationMs = 0L,
+            playbackSpeed = 1.0f,
+        )
+        assertEquals(now - 15_000L, startUnknown)
+        assertNull(endUnknown)
+
+        val (startFallback, endFallback) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 30_000L,
+            durationMs = 0L,
+            songDurationMs = 180_000L,
+            playbackSpeed = 1.5f,
+        )
+        assertEquals(now - 20_000L, startFallback)
+        assertEquals(now + 100_000L, endFallback)
+
+        val (startBadSpeed, endBadSpeed) = DiscordRPC.computeTimestamps(
+            nowMs = now,
+            positionMs = 10_000L,
+            durationMs = 60_000L,
+            songDurationMs = 0L,
+            playbackSpeed = 0f,
+        )
+        assertEquals(now - 10_000L, startBadSpeed)
+        assertEquals(now + 50_000L, endBadSpeed)
+    }
+
+    @Test
+    fun discordRpc_publicHttpUrlAndWebpNormalization() {
+        assertTrue(DiscordRPC.isPublicHttpUrl("https://lh3.googleusercontent.com/cover=w480-h480"))
+        assertTrue(DiscordRPC.isPublicHttpUrl("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://192.168.1.50:4533/rest/getCoverArt"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://10.0.0.8/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://172.16.5.2/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://127.0.0.1:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://localhost:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://nas.local/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[::1]:8080/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[fe80::1]/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("http://[fd00::1]/art.jpg"))
+        assertFalse(DiscordRPC.isPublicHttpUrl("content://media/external/audio/albumart/1"))
+
+        assertEquals(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+            DiscordRPC.normalizeArtworkUrlForDiscord("https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/hq720.webp?sqp=abc"),
+        )
+    }
+
+    @Test
+    fun superProperties_usesNativeDiscordAndroidIdentity() {
+        assertEquals("Discord-Android/314013;RNA", SuperProperties.userAgent)
+
+        val props = SuperProperties.gatewayProperties
+        assertEquals("Android", props.os)
+        assertEquals("Discord Android", props.browser)
+        assertTrue(props.device.isNotBlank())
+
+        val decoded = String(java.util.Base64.getDecoder().decode(SuperProperties.superPropertiesBase64))
+        assertTrue(decoded.contains("\"browser\":\"Discord Android\""))
+        assertTrue(decoded.contains("\"client_build_number\":314013"))
+        assertTrue(decoded.contains("\"release_channel\":\"googleRelease\""))
+        assertFalse(decoded.contains("\"browser\":\"Chrome\""))
+
+        // Process-cached UUIDs must stay stable across repeated reads.
+        assertEquals(SuperProperties.superPropertiesBase64, SuperProperties.superPropertiesBase64)
+    }
 }

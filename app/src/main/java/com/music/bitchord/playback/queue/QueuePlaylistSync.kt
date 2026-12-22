@@ -138,6 +138,11 @@ private fun SessionQueue.syncDeletedPlaylist(
 ): Boolean {
     var updated = false
     if (boundedContextSource?.id?.let(::normalizePlaylistBrowseId) == normalizedTarget) {
+        boundedContinuationJob?.cancel()
+        boundedContinuationJob = null
+        boundedContextWindow = null
+        boundedContextToken = null
+        boundedContextRequest = null
         boundedContextSource = boundedContextSource?.copy(id = null)
         updated = true
     }
@@ -162,12 +167,46 @@ private fun SessionQueue.syncReorderedPlaylist(
     normalizedTarget: String,
     orderedIds: List<String>,
 ): Boolean {
-    if (orderedIds.size < 2 || QueueShuffle.enabled.value) return false
+    if (orderedIds.size < 2) return false
+    // Preserve every occurrence's rank so duplicate videoIds in a playlist do not collapse.
+    val ranksById = HashMap<String, ArrayList<Int>>(orderedIds.size)
+    orderedIds.forEachIndexed { idx, id ->
+        ranksById.getOrPut(id) { ArrayList(1) }.add(idx)
+    }
+
+    // Always synchronize the full boundedContextWindow (including when shuffle is active or
+    // playback is at the tail) so unshuffling, top-ups, and Repeat-All follow the new order.
+    val window = boundedContextWindow
+    var windowChanged = false
+    var rankByCanonical: Map<Int, Int>? = null
+    if (window != null) {
+        val snapshot = boundedContextRegistry.snapshot()
+        if (snapshot != null && snapshot.contextToken == boundedContextToken) {
+            val rankCursors = HashMap<String, Int>(ranksById.size)
+            val canonicalMap = HashMap<Int, Int>(snapshot.songs.size)
+            snapshot.songs.forEachIndexed { cIdx, song ->
+                val list = ranksById[song.videoId] ?: return@forEachIndexed
+                val cursor = rankCursors[song.videoId] ?: 0
+                val rank = list.getOrElse(cursor) { list.last() }
+                rankCursors[song.videoId] = cursor + 1
+                canonicalMap[cIdx] = rank
+            }
+            rankByCanonical = canonicalMap
+            windowChanged = window.reorderUpcomingByRank(canonicalMap)
+        }
+    }
+
+    if (QueueShuffle.enabled.value) {
+        if (windowChanged) saveQueueSnapshotImmediately(exo)
+        return windowChanged
+    }
+
     val current = exo.currentMediaItemIndex
     val start = current + 1
-    if (start >= exo.mediaItemCount) return false
-    val orderRank = HashMap<String, Int>(orderedIds.size)
-    orderedIds.forEachIndexed { idx, id -> orderRank.putIfAbsent(id, idx) }
+    if (start >= exo.mediaItemCount) {
+        if (windowChanged) saveQueueSnapshotImmediately(exo)
+        return windowChanged
+    }
 
     val upcoming = (start until exo.mediaItemCount).map(exo::getMediaItemAt)
     val contextPositions = upcoming.indices.filter { idx ->
@@ -181,27 +220,37 @@ private fun SessionQueue.syncReorderedPlaylist(
     // next-cycle slices never interleave or cross APPEND_QUEUE items between cycles.
     val rebuilt = upcoming.toMutableList()
     val positionsByCycle = contextPositions.groupBy { upcoming[it].contextCycleId }
-    positionsByCycle.values.forEach { cyclePositions ->
+    positionsByCycle.forEach { (cycleId, cyclePositions) ->
         if (cyclePositions.size < 2) return@forEach
-        val sortedCycle: List<MediaItem> = cyclePositions
-            .map { upcoming[it] }
-            .sortedBy { orderRank[it.mediaId] ?: Int.MAX_VALUE }
-        cyclePositions.forEachIndexed { slot, pos -> rebuilt[pos] = sortedCycle[slot] }
-    }
-
-    // Synchronize the full boundedContextWindow (both materialized and unmaterialized tracks)
-    // before mutating ExoPlayer so top-ups, shuffle toggles, and Repeat-All reflect the new order.
-    val window = boundedContextWindow
-    var windowChanged = false
-    if (window != null) {
-        val snapshot = boundedContextRegistry.snapshot()
-        if (snapshot != null && snapshot.contextToken == boundedContextToken) {
-            val rankByCanonical = HashMap<Int, Int>(snapshot.songs.size)
-            snapshot.songs.forEachIndexed { cIdx, song ->
-                orderRank[song.videoId]?.let { rank -> rankByCanonical[cIdx] = rank }
+        // For unbounded queues without canonicalIndex, offset cursors by occurrences already
+        // in 0..current of this same cycle so duplicate videoIds stay aligned with the full list.
+        val cycleCursors = HashMap<String, Int>(cyclePositions.size)
+        for (i in 0..current.coerceAtMost(exo.mediaItemCount - 1)) {
+            val past = exo.getMediaItemAt(i)
+            if (past.queueTier == QueueTier.CONTEXT && past.contextCycleId == cycleId) {
+                val srcId = past.mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID)
+                    ?.let(::normalizePlaylistBrowseId)
+                if (srcId == null || srcId == normalizedTarget) {
+                    cycleCursors[past.mediaId] = (cycleCursors[past.mediaId] ?: 0) + 1
+                }
             }
-            windowChanged = window.reorderUpcomingByRank(rankByCanonical)
         }
+        val rankedCycle = cyclePositions.map { pos ->
+            val item = upcoming[pos]
+            val canonicalRank = item.canonicalIndex?.let { rankByCanonical?.get(it) }
+            val rank = canonicalRank ?: run {
+                val list = ranksById[item.mediaId]
+                if (list != null) {
+                    val cursor = cycleCursors[item.mediaId] ?: 0
+                    cycleCursors[item.mediaId] = cursor + 1
+                    list.getOrElse(cursor) { list.last() }
+                } else {
+                    Int.MAX_VALUE
+                }
+            }
+            item to rank
+        }.sortedBy { it.second }
+        cyclePositions.forEachIndexed { slot, pos -> rebuilt[pos] = rankedCycle[slot].first }
     }
 
     val playerChanged = if (rebuilt != upcoming) {

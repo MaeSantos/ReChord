@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.SecureDnsMode
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -661,6 +663,12 @@ object AppSettings {
     /** Put the playing track's codec, bitrate and sample rate on the player. */
     val showNerdStats = MutableStateFlow(false)
 
+    /** Built-in DNS-over-HTTPS resolver mode (Off = system DNS). */
+    val secureDnsMode = MutableStateFlow(SecureDnsMode.OFF)
+
+    /** User-configured custom DNS-over-HTTPS endpoint URL (`https://...`). */
+    val secureDnsCustomUrl = MutableStateFlow("")
+
     /**
      * The "Best Part" button on the player's artwork, which skips to the part of
      * the song listeners replay most. On unless turned off.
@@ -697,6 +705,7 @@ object AppSettings {
     val hideVinylVolumeBar = MutableStateFlow(false)
     val hidePosterVolumeBar = MutableStateFlow(false)
     val hideTapeDeckVolumeBar = MutableStateFlow(false)
+    val hideSpeakerVolumeBar = MutableStateFlow(false)
     val posterVisualizer = MutableStateFlow(false)
     val posterInteractiveLyrics = MutableStateFlow(true)
     val posterAnimatedArtwork = MutableStateFlow(true)
@@ -745,6 +754,9 @@ object AppSettings {
 
     /** Music videos are square wherever they show — see [com.music.bitchord.ui.components.VideoThumbnails]. */
     val squareVideoThumbnails = MutableStateFlow(false)
+
+    /** Remembered Now Playing video container aspect ratio: true = square crop, false = original video aspect. */
+    val videoSquareAspect = MutableStateFlow(false)
 
     /** Analyzes audio waveform/envelope to align matching playback moment between versions. */
     val smartVersionAlignment = MutableStateFlow(true)
@@ -899,6 +911,12 @@ object AppSettings {
     private const val TAPE_DECK_CUSTOM_COLOR = "tape_deck_custom_color"
     private const val TAPE_DECK_TAPE_COLOR = "tape_deck_tape_color"
     private const val TAPE_DECK_ALBUM_COVER = "tape_deck_album_cover"
+    val speakerAppearance = MutableStateFlow(SpeakerAppearance())
+    private const val SPEAKER_CONE_FINISH = "speaker_cone_finish"
+    private const val SPEAKER_COLOR_MODE = "speaker_color_mode"
+    private const val SPEAKER_CUSTOM_COLOR = "speaker_custom_color"
+    private const val SPEAKER_FULL = "speaker_full"
+    private const val SPEAKER_MOVE_WITH_MUSIC = "speaker_move_with_music"
     private const val VINYL_COLOR_MODE = "vinyl_color_mode"
     private const val VINYL_FINISH = "vinyl_finish"
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
@@ -1070,7 +1088,34 @@ object AppSettings {
      * Only the mirror is here — the persisted copy is encrypted, because unlike
      * a scrobbler key this one is the account itself.
      */
+    enum class DiscordAuthKind { NONE, OAUTH, LEGACY_TOKEN }
+
+    data class DiscordTokenSession(
+        val token: String,
+        val epoch: Long,
+        val authKind: DiscordAuthKind = DiscordAuthKind.NONE,
+    )
+
     val discordToken = MutableStateFlow("")
+    val discordAuthKind = MutableStateFlow(DiscordAuthKind.NONE)
+    val discordOAuthExpiresAtMs = MutableStateFlow(0L)
+
+    /**
+     * Ephemeral runtime flag raised when Discord explicitly rejects the saved
+     * token (gateway close 4004 or HTTP 401). Cleared when a token is saved,
+     * cleared, or confirmed by gateway `READY`. Never persisted.
+     */
+    val discordSessionExpired = MutableStateFlow(false)
+
+    /**
+     * Atomic `(token, epoch)` state observed by [ScrobblePresence] so saving or
+     * re-authenticating emits once (avoiding a double gateway rebuild) and
+     * still reconnects after a fatal close (e.g. 4004) even if the token string
+     * did not change.
+     */
+    private val discordReconnectCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private val discordAuthLock = Any()
+    val discordTokenSession = MutableStateFlow(DiscordTokenSession("", 0L))
 
     /**
      * Who the token belongs to, cached at login. Kept so the settings screen
@@ -1088,6 +1133,9 @@ object AppSettings {
 
     /** Show measured Hi-Res, Lossless, or Dolby specs on the presence card. */
     val discordShowAudioQuality = MutableStateFlow(true)
+
+    /** Show active USB DAC or Bluetooth output device on the presence card. */
+    val discordShowOutputDevice = MutableStateFlow(true)
 
     /** Online catalog used to look up album covers for local tracks on Discord. */
     val discordArtworkSource = MutableStateFlow("auto")
@@ -1448,6 +1496,7 @@ object AppSettings {
         hideVinylVolumeBar.value = prefs.getBoolean(KEY_HIDE_VINYL_VOLUME_BAR, false)
         hidePosterVolumeBar.value = prefs.getBoolean(KEY_HIDE_POSTER_VOLUME_BAR, false)
         hideTapeDeckVolumeBar.value = prefs.getBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, false)
+        hideSpeakerVolumeBar.value = prefs.getBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, false)
         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
         posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, true)
@@ -1496,6 +1545,7 @@ object AppSettings {
         }
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
         VideoThumbnails.square = squareVideoThumbnails.value
+        videoSquareAspect.value = prefs.getBoolean(KEY_VIDEO_SQUARE_ASPECT, false)
         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
@@ -1549,6 +1599,16 @@ object AppSettings {
             customColor = prefs.getInt(TAPE_DECK_CUSTOM_COLOR, defaultTapeDeck.customColor),
             tape = TapeColor.entries.firstOrNull { it.name == tapeColor } ?: defaultTapeDeck.tape,
             cover = ReelCover.entries.firstOrNull { it.name == reelCover } ?: defaultTapeDeck.cover,
+        )
+        val defaultSpeaker = SpeakerAppearance()
+        val coneFinish = prefs.getString(SPEAKER_CONE_FINISH, null)
+        val speakerColor = prefs.getString(SPEAKER_COLOR_MODE, null)
+        speakerAppearance.value = SpeakerAppearance(
+            finish = SpeakerConeFinish.entries.firstOrNull { it.name == coneFinish } ?: defaultSpeaker.finish,
+            colorMode = SpeakerColorMode.entries.firstOrNull { it.name == speakerColor } ?: defaultSpeaker.colorMode,
+            customColor = prefs.getInt(SPEAKER_CUSTOM_COLOR, defaultSpeaker.customColor),
+            fullSpeaker = prefs.getBoolean(SPEAKER_FULL, defaultSpeaker.fullSpeaker),
+            moveWithMusic = prefs.getBoolean(SPEAKER_MOVE_WITH_MUSIC, defaultSpeaker.moveWithMusic),
         )
         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
@@ -1640,13 +1700,49 @@ object AppSettings {
             webdavPassword.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
-        discordToken.value = authStore.discordToken.orEmpty()
+        val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
+        val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
+        val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
+        val initialLegacyToken = authStore.discordToken.orEmpty()
+        when {
+            initialOAuthAccess.isNotEmpty() || initialOAuthRefresh.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.OAUTH
+                discordOAuthExpiresAtMs.value = initialOAuthExpires
+                discordToken.value = initialOAuthAccess
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialOAuthAccess,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.OAUTH,
+                )
+            }
+            initialLegacyToken.isNotEmpty() -> {
+                discordAuthKind.value = DiscordAuthKind.LEGACY_TOKEN
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = initialLegacyToken
+                discordTokenSession.value = DiscordTokenSession(
+                    token = initialLegacyToken,
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.LEGACY_TOKEN,
+                )
+            }
+            else -> {
+                discordAuthKind.value = DiscordAuthKind.NONE
+                discordOAuthExpiresAtMs.value = 0L
+                discordToken.value = ""
+                discordTokenSession.value = DiscordTokenSession(
+                    token = "",
+                    epoch = discordReconnectCounter.get(),
+                    authKind = DiscordAuthKind.NONE,
+                )
+            }
+        }
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
         discordAvatar.value = prefs.getString(KEY_DISCORD_AVATAR, "").orEmpty()
         discordRpcEnabled.value = prefs.getBoolean(KEY_DISCORD_RPC_ENABLED, true)
         discordUseDetails.value = prefs.getBoolean(KEY_DISCORD_USE_DETAILS, false)
         discordShowAudioQuality.value = prefs.getBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
+        discordShowOutputDevice.value = prefs.getBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, true)
         discordArtworkSource.value = prefs.getString(KEY_DISCORD_ARTWORK_SOURCE, "auto").orEmpty()
         discordAdvancedMode.value = prefs.getBoolean(KEY_DISCORD_ADVANCED_MODE, false)
         discordStatus.value = prefs.getString(KEY_DISCORD_STATUS, "online").orEmpty()
@@ -1657,6 +1753,9 @@ object AppSettings {
         discordButton2Text.value = prefs.getString(KEY_DISCORD_BUTTON_2_TEXT, "").orEmpty()
         discordButton2Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_2_VISIBLE, true)
         discordInfoDismissed.value = prefs.getBoolean(KEY_DISCORD_INFO_DISMISSED, false)
+        secureDnsMode.value = SecureDnsMode.fromStored(prefs.getString(KEY_SECURE_DNS_MODE, null))
+        secureDnsCustomUrl.value = prefs.getString(KEY_SECURE_DNS_CUSTOM_URL, "").orEmpty()
+        SecureDns.configure(secureDnsMode.value, secureDnsCustomUrl.value)
     }
 
     /**
@@ -2078,6 +2177,27 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_NERD_STATS, value).apply()
     }
 
+    fun setSecureDnsMode(mode: SecureDnsMode) {
+        secureDnsMode.value = mode
+        prefs.edit().putString(KEY_SECURE_DNS_MODE, mode.name).apply()
+        SecureDns.configure(mode, secureDnsCustomUrl.value)
+    }
+
+    fun setSecureDns(mode: SecureDnsMode, customUrl: String) {
+        val normalized = if (mode == SecureDnsMode.CUSTOM) {
+            SecureDns.normalizeCustomUrl(customUrl).orEmpty()
+        } else {
+            customUrl.trim()
+        }
+        secureDnsMode.value = mode
+        secureDnsCustomUrl.value = normalized
+        prefs.edit()
+            .putString(KEY_SECURE_DNS_MODE, mode.name)
+            .putString(KEY_SECURE_DNS_CUSTOM_URL, normalized)
+            .apply()
+        SecureDns.configure(mode, normalized)
+    }
+
     fun setShowBestPart(value: Boolean) {
         showBestPart.value = value
         prefs.edit().putBoolean(KEY_BEST_PART, value).apply()
@@ -2210,6 +2330,12 @@ object AppSettings {
         squareVideoThumbnails.value = value
         VideoThumbnails.square = value
         prefs.edit().putBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, value).apply()
+    }
+
+    fun setVideoSquareAspect(square: Boolean) {
+        if (videoSquareAspect.value == square) return
+        videoSquareAspect.value = square
+        prefs.edit().putBoolean(KEY_VIDEO_SQUARE_ASPECT, square).apply()
     }
 
     fun setSmartVersionAlignment(value: Boolean) {
@@ -2450,6 +2576,7 @@ object AppSettings {
         coverOverCellular: Boolean,
         canvasAutoHide: Boolean,
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
+        speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2457,6 +2584,7 @@ object AppSettings {
             .putBoolean(KEY_HIDE_VINYL_VOLUME_BAR, vinylHideVolume)
             .putBoolean(KEY_HIDE_POSTER_VOLUME_BAR, posterHideVolume)
             .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
+            .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
@@ -2466,6 +2594,7 @@ object AppSettings {
         hideVinylVolumeBar.value = vinylHideVolume
         hidePosterVolumeBar.value = posterHideVolume
         hideTapeDeckVolumeBar.value = tapeDeckHideVolume
+        hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
@@ -2519,6 +2648,18 @@ object AppSettings {
             .putInt(TAPE_DECK_CUSTOM_COLOR, value.customColor)
             .putString(TAPE_DECK_TAPE_COLOR, value.tape.name)
             .putString(TAPE_DECK_ALBUM_COVER, value.cover.name)
+            .apply()
+    }
+
+    fun setSpeakerAppearance(value: SpeakerAppearance) {
+        if (speakerAppearance.value == value) return
+        speakerAppearance.value = value
+        prefs.edit()
+            .putString(SPEAKER_CONE_FINISH, value.finish.name)
+            .putString(SPEAKER_COLOR_MODE, value.colorMode.name)
+            .putInt(SPEAKER_CUSTOM_COLOR, value.customColor)
+            .putBoolean(SPEAKER_FULL, value.fullSpeaker)
+            .putBoolean(SPEAKER_MOVE_WITH_MUSIC, value.moveWithMusic)
             .apply()
     }
 
@@ -2795,10 +2936,92 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
     }
 
-    /** Writes through to the encrypted store; pass "" to disconnect. */
+    /** Writes a legacy raw user token through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
-        discordToken.value = value
-        authStore.discordToken = value.ifEmpty { null }
+        val tokenChanged = synchronized(discordAuthLock) {
+            val nextKind = if (value.isNotEmpty()) DiscordAuthKind.LEGACY_TOKEN else DiscordAuthKind.NONE
+            val changed = value != discordToken.value || discordAuthKind.value != nextKind
+            discordToken.value = value
+            discordAuthKind.value = nextKind
+            discordOAuthExpiresAtMs.value = 0L
+            discordSessionExpired.value = false
+            authStore.clearDiscordOAuth()
+            authStore.discordToken = value.ifEmpty { null }
+            discordTokenSession.value = DiscordTokenSession(
+                token = value,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = nextKind,
+            )
+            changed
+        }
+        if (tokenChanged) {
+            setDiscordAccount("", "", null)
+        }
+    }
+
+    /** Saves a fresh official Discord Social SDK OAuth2 session and reconnects the gateway. */
+    fun setDiscordOAuthSession(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ) {
+        val kindChanged = synchronized(discordAuthLock) {
+            val prevKind = discordAuthKind.value
+            discordToken.value = accessToken
+            discordAuthKind.value = DiscordAuthKind.OAUTH
+            discordOAuthExpiresAtMs.value = expiresAtMs
+            discordSessionExpired.value = false
+            authStore.discordToken = null
+            authStore.saveDiscordOAuthSession(accessToken, refreshToken, expiresAtMs)
+            discordTokenSession.value = DiscordTokenSession(
+                token = accessToken,
+                epoch = discordReconnectCounter.incrementAndGet(),
+                authKind = DiscordAuthKind.OAUTH,
+            )
+            prevKind != DiscordAuthKind.OAUTH
+        }
+        if (kindChanged) {
+            setDiscordAccount("", "", null)
+        }
+    }
+
+    /**
+     * Rotates OAuth2 tokens in place during routine background refresh without
+     * bumping [discordTokenSession], so an active gateway session is not torn
+     * down mid-request. Serialized with [discordAuthLock] so a concurrent
+     * disconnect cannot interleave and have OAuth tokens resurrected on disk.
+     */
+    fun updateDiscordOAuthTokensInPlace(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAtMs: Long,
+    ): Boolean = synchronized(discordAuthLock) {
+        if (discordAuthKind.value != DiscordAuthKind.OAUTH) return@synchronized false
+        val effectiveRefresh = refreshToken?.takeIf { it.isNotBlank() }
+            ?: authStore.discordOAuthRefreshToken
+        discordToken.value = accessToken
+        discordOAuthExpiresAtMs.value = expiresAtMs
+        discordSessionExpired.value = false
+        authStore.saveDiscordOAuthSession(accessToken, effectiveRefresh, expiresAtMs)
+        true
+    }
+
+    fun getDiscordOAuthRefreshToken(): String? = synchronized(discordAuthLock) {
+        if (discordAuthKind.value == DiscordAuthKind.OAUTH) authStore.discordOAuthRefreshToken else null
+    }
+
+    fun saveDiscordOAuthPending(codeVerifier: String, state: String, createdAtMs: Long) {
+        authStore.saveDiscordOAuthPending(codeVerifier, state, createdAtMs)
+    }
+
+    fun consumeDiscordOAuthPendingIfStateMatches(
+        returnedState: String,
+        nowMs: Long,
+        ttlMs: Long,
+    ) = authStore.consumeDiscordOAuthPendingIfStateMatches(returnedState, nowMs, ttlMs)
+
+    fun clearDiscordOAuthPending() {
+        authStore.clearDiscordOAuthPending()
     }
 
     fun setDiscordAccount(username: String, name: String, avatar: String?) {
@@ -2825,6 +3048,11 @@ object AppSettings {
     fun setDiscordShowAudioQuality(value: Boolean) {
         discordShowAudioQuality.value = value
         prefs.edit().putBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value).apply()
+    }
+
+    fun setDiscordShowOutputDevice(value: Boolean) {
+        discordShowOutputDevice.value = value
+        prefs.edit().putBoolean(KEY_DISCORD_SHOW_OUTPUT_DEVICE, value).apply()
     }
 
     fun setDiscordArtworkSource(value: String) {
@@ -3299,6 +3527,36 @@ object AppSettings {
         return browseId in updated
     }
 
+    /** Removes [browseId] (and normalized VL / downloaded / local:playlist variants) from [pinnedPlaylists] when deleted or unsaved. */
+    fun unpinPlaylist(browseId: String) {
+        val clean = browseId.trim()
+        if (clean.isEmpty()) return
+        val candidates = buildSet {
+            add(clean)
+            val stripped = clean
+                .removePrefix("local:playlist:")
+                .removePrefix("downloaded:")
+            if (stripped.isNotEmpty() && stripped != clean) {
+                add(stripped)
+            }
+            if (':' !in stripped && stripped.isNotEmpty()) {
+                val raw = stripped.removePrefix("VL")
+                val vl = "VL$raw"
+                add(raw)
+                add(vl)
+                add("local:playlist:$raw")
+                add("local:playlist:$vl")
+                add("downloaded:$raw")
+                add("downloaded:$vl")
+            }
+        }
+        val current = pinnedPlaylists.value
+        val updated = current.filterNot { it in candidates }
+        if (updated.size == current.size) return
+        pinnedPlaylists.value = updated
+        prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
+    }
+
     internal fun serializeLibraryShelfSorts(map: Map<String, LibrarySort>): String =
         Json.encodeToString(
             MapSerializer(String.serializer(), String.serializer()),
@@ -3500,6 +3758,7 @@ object AppSettings {
         "unlock_checked_at",
         "unlock_device_id",
         "telemetry_last_ping_ms",
+        "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
@@ -3589,6 +3848,8 @@ object AppSettings {
     private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
+    private const val KEY_SECURE_DNS_MODE = "secure_dns_mode"
+    private const val KEY_SECURE_DNS_CUSTOM_URL = "secure_dns_custom_url"
     private const val KEY_BEST_PART = "show_best_part"
     private const val KEY_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
@@ -3602,6 +3863,7 @@ object AppSettings {
     private const val KEY_HIDE_VINYL_VOLUME_BAR = "hide_vinyl_volume_bar"
     private const val KEY_HIDE_POSTER_VOLUME_BAR = "hide_poster_volume_bar"
     private const val KEY_HIDE_TAPE_DECK_VOLUME_BAR = "hide_tape_deck_volume_bar"
+    private const val KEY_HIDE_SPEAKER_VOLUME_BAR = "hide_speaker_volume_bar"
     private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
     private const val KEY_POSTER_INTERACTIVE_LYRICS = "poster_interactive_lyrics"
     private const val KEY_POSTER_ANIMATED_ARTWORK = "poster_animated_artwork"
@@ -3622,6 +3884,7 @@ object AppSettings {
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
+    private const val KEY_VIDEO_SQUARE_ASPECT = "video_square_aspect"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
@@ -3693,6 +3956,7 @@ object AppSettings {
     private const val KEY_DISCORD_RPC_ENABLED = "discord_rpc_enabled"
     private const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
     private const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
+    private const val KEY_DISCORD_SHOW_OUTPUT_DEVICE = "discord_show_output_device"
     private const val KEY_DISCORD_ARTWORK_SOURCE = "discord_artwork_source"
     private const val KEY_DISCORD_ADVANCED_MODE = "discord_advanced_mode"
     private const val KEY_DISCORD_STATUS = "discord_status"

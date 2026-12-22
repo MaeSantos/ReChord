@@ -16,6 +16,7 @@ import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
+import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
@@ -100,11 +101,20 @@ interface PlayerHost {
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
 
+    /** Whether the inline Now Playing video crops into a square instead of fitting its original aspect ratio. */
+    val musicVideoSquareAspect: StateFlow<Boolean> get() = DefaultFalse
+
+    /** Persists the inline Now Playing video aspect ratio mode (square vs original). */
+    fun setMusicVideoSquareAspect(square: Boolean) = Unit
+
     /** Tells the host whether a player visualizer is actively on screen. */
     fun setVisualizerActive(active: Boolean) = Unit
 
-    /** Reads the latest live audio spectrum bars (0..1) into [out], returning false if inactive or silent. */
+    /** Reads the spectrum bars (0..1) of the audio being heard right now into [out], returning false if unknown. */
     fun readVisualizerSpectrum(out: FloatArray): Boolean = false
+
+    /** The bass (0..1) of the audio being heard right now, or negative if unknown. */
+    fun readVisualizerBass(): Float = -1f
 
     /** Live status of the one-tap Lyrics Auto-Sync engine. */
     val lyricsAutoSync: StateFlow<LyricsAutoSyncState> get() = DefaultLyricsAutoSync
@@ -312,6 +322,7 @@ interface PlayerSettingsSource {
     val posterAnimatedArtwork: StateFlow<Boolean> get() = DefaultTrue
     val vinylLandscapeFullDisc: StateFlow<Boolean> get() = DefaultVinylLandscapeFullDisc
     val tapeDeckAppearance: StateFlow<TapeDeckAppearance> get() = DefaultTapeDeckAppearance
+    val speakerAppearance: StateFlow<SpeakerAppearance> get() = DefaultSpeakerAppearance
     /** Tape Deck layout in landscape: both reels whole instead of cropped by the screen edges. */
     val tapeDeckWholeReels: StateFlow<Boolean> get() = DefaultTrue
     /** Tape Deck layout in landscape, with whole reels: level with each other instead of staggered. */
@@ -384,6 +395,7 @@ private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)
 private val DefaultVinylLandscapeFullDisc = MutableStateFlow(false)
 private val DefaultTapeDeckAppearance = MutableStateFlow(TapeDeckAppearance())
+private val DefaultSpeakerAppearance = MutableStateFlow(SpeakerAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())

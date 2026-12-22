@@ -5,6 +5,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.playback.audio.PosterSpectrumTap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -888,6 +889,51 @@ class BitPerfectAudioSinkTest {
         assertEquals(1, normal.buffers)
         assertFalse(router.isBitPerfect)
         assertTrue(outputs.opened.isEmpty())
+    }
+
+    /** Two seconds of a kick drum every half second, through the router: the bytes the DAC got, and the bass heard. */
+    private fun kicksThroughRouter(observed: Boolean): Pair<ByteArray, List<Float>> {
+        PosterSpectrumTap.active = observed
+        PosterSpectrumTap.audible = null
+        try {
+            val outputs = FakeOutputs()
+            val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+            router.configure(config(format()))
+            router.play()
+            val bass = mutableListOf<Float>()
+            for (block in 0 until 100) {
+                val buffer = ByteBuffer.allocate(882 * 4).order(ByteOrder.nativeOrder())
+                for (i in 0 until 882) {
+                    val into = (block * 882 + i) % 22_050 / 44_100.0
+                    val sample = (0.7 * 32767 * Math.sin(2 * Math.PI * 60 * into) * Math.exp(-into / 0.06)).toInt().toShort()
+                    buffer.putShort(sample).putShort(sample)
+                }
+                buffer.flip()
+                var tries = 0
+                while (!router.handleBuffer(buffer, block * 20_000L, 1)) {
+                    // The DAC plays another 20 ms, and the visualizers look once.
+                    check(tries++ < 100)
+                    outputs.opened.single().advance(882)
+                    val position = router.getCurrentPositionUs(false)
+                    if (position / 20_000 > bass.size) bass += PosterSpectrumTap.readBass()
+                }
+            }
+            return outputs.opened.single().bytes.toByteArray() to bass
+        } finally {
+            PosterSpectrumTap.active = false
+            PosterSpectrumTap.audible = null
+        }
+    }
+
+    @Test
+    fun bitPerfectAudioIsHeardByTheVisualizersWithoutTouchingIt() {
+        val (plain, unheard) = kicksThroughRouter(observed = false)
+        val (watched, bass) = kicksThroughRouter(observed = true)
+        assertTrue("The DAC gets the same bytes", plain.size > 100_000 && plain.contentEquals(watched))
+        assertTrue(unheard.all { it < 0f })
+        assertTrue("Heard for ${bass.size} blocks", bass.size > 40)
+        // bass[n] is read at (n + 1) * 20 ms. A beat lands every 25 blocks and has died away by the next.
+        assertTrue("$bass", bass[25] > 0.7f && bass[22] < 0.2f && bass[23] < 0.2f)
     }
 
     @Test

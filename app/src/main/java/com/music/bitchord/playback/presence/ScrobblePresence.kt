@@ -1,22 +1,28 @@
 package com.music.bitchord.playback.presence
 
 import android.content.Context
+import androidx.media3.common.Player
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.discord.DiscordRPC
-import com.music.bitchord.data.discord.discordAudioQualityLine
+import com.music.bitchord.data.discord.discordPresenceBottomLine
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.CrossfadeController
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -58,6 +64,13 @@ internal class ScrobblePresence(
      */
     private var discordUpdateJob: Job? = null
 
+    /** Delayed clear scheduled only for brief buffering stalls while playWhenReady is true. */
+    private var discordClearJob: Job? = null
+
+    /** Tracks the last pushed song/duration so late-arriving durations trigger one refresh. */
+    private var lastDiscordVideoId: String? = null
+    private var lastDiscordDurationMs: Long = 0L
+
     /**
      * Whether a presence has been published and not yet taken down.
      *
@@ -93,15 +106,41 @@ internal class ScrobblePresence(
             }
             submitListenBrainzPlayingNow(song, exoPlayer.currentPosition, durationMs)
         }
-        // A pause has to clear the Discord presence, not just stop refreshing
-        // it: Discord's countdown runs on its own clock from the timestamps it
-        // was given, so one left up goes on advancing through a stopped song.
-        if (isPlaying) pushDiscordPresence(exoPlayer) else clearDiscordPresence()
+        // A genuine pause has to clear the Discord presence, not just stop
+        // refreshing it: Discord's countdown runs on its own clock. Brief
+        // buffering stalls while playWhenReady is still true are given a short
+        // grace window so seeks and track loads don't blink the card off and
+        // burn Discord's 5-per-20s presence rate limit.
+        if (isPlaying) {
+            pushDiscordPresence(exoPlayer)
+        } else if (
+            !exoPlayer.playWhenReady ||
+            exoPlayer.playbackState == Player.STATE_IDLE ||
+            exoPlayer.playbackState == Player.STATE_ENDED
+        ) {
+            clearDiscordPresence()
+        } else {
+            scheduleBufferingClear()
+        }
     }
 
     /** Re-sends the presence, for a seek or a track change, while playing. */
     fun pushIfPlaying(exoPlayer: ExoPlayer) {
         if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
+    }
+
+    /**
+     * Refreshes the presence once if [exoPlayer] initially pushed with an
+     * unknown duration (`<= 0`) and Media3 later resolved the real length.
+     */
+    fun onDurationAvailable(exoPlayer: ExoPlayer) {
+        if (!exoPlayer.isPlaying) return
+        val durationMs = exoPlayer.duration
+        if (durationMs <= 0L) return
+        val videoId = exoPlayer.currentMediaItem?.mediaId ?: return
+        if (lastDiscordVideoId == videoId && lastDiscordDurationMs <= 0L) {
+            pushDiscordPresence(exoPlayer)
+        }
     }
 
     /** The last track finished with nothing after it, so no transition will close it out. */
@@ -116,6 +155,7 @@ internal class ScrobblePresence(
         listenBrainzSong = null
         listenBrainzStartMs = 0L
         listenBrainzDurationMs = null
+        clearDiscordPresence()
     }
 
     /**
@@ -182,13 +222,18 @@ internal class ScrobblePresence(
         }
         // A presence left up would advertise a track that stopped with the
         // process, until Discord noticed the socket had gone.
+        discordClearJob?.cancel()
+        discordClearJob = null
+        discordUpdateJob?.cancel()
+        discordUpdateJob = null
         discordRpc?.let { rpc ->
             discordRpc = null
             val wasUp = discordPresenceUp
             discordPresenceUp = false
+            val status = AppSettings.discordStatus.value
             CoroutineScope(Dispatchers.IO).launch {
                 withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
-                    if (wasUp) runCatching { rpc.close() }
+                    if (wasUp) runCatching { rpc.close(status) }
                 }
                 runCatching { rpc.closeRPC() }
             }
@@ -245,18 +290,29 @@ internal class ScrobblePresence(
     private fun observeDiscord() {
         scope.launch {
             combine(
-                AppSettings.discordToken,
+                AppSettings.discordTokenSession,
                 AppSettings.discordRpcEnabled,
-            ) { token, enabled -> token.takeIf { enabled && it.isNotBlank() } }
+            ) { session, enabled ->
+                session.takeIf {
+                    enabled && (
+                        it.token.isNotBlank() ||
+                            it.authKind == AppSettings.DiscordAuthKind.OAUTH
+                        )
+                }
+            }
                 .distinctUntilChanged()
-                .collectLatest { token ->
+                .collectLatest { session ->
+                    val token = session?.token
                     // Torn down before anything is built, so switching accounts
                     // can't leave the old one's socket up publishing under a
                     // profile the user has just disconnected.
+                    discordClearJob?.cancel()
+                    discordClearJob = null
                     discordUpdateJob?.cancel()
                     discordRpc?.let { rpc ->
                         val wasUp = discordPresenceUp
                         discordPresenceUp = false
+                        val status = AppSettings.discordStatus.value
                         // On IO, not on this collector's main thread: the
                         // teardown closes a socket, and closing one gracefully
                         // — which is what flushes the presence-clear queued on
@@ -271,19 +327,58 @@ internal class ScrobblePresence(
                         // altogether until the app was restarted.
                         withContext(Dispatchers.IO + NonCancellable) {
                             withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
-                                if (wasUp) runCatching { rpc.close() }
+                                if (wasUp) runCatching { rpc.close(status) }
                             }
                             runCatching { rpc.closeRPC() }
                         }
                     }
                     discordRpc = null
 
-                    if (token == null) return@collectLatest
-                    discordRpc = DiscordRPC(context, token)
+                    if (session == null || token == null) return@collectLatest
+                    val isOAuth = session.authKind == AppSettings.DiscordAuthKind.OAUTH
+                    // On a fresh legacy WebView sign-in (epoch > 0), let the login WebView
+                    // finish closing its own Discord web gateway socket before opening our
+                    // native OkHttp gateway socket on the same token. Official OAuth2 runs
+                    // in the system browser without a competing WebView gateway.
+                    if (!isOAuth && session.epoch > 0L) {
+                        delay(DISCORD_FRESH_LOGIN_SETTLE_MS)
+                    }
+                    val rpc = DiscordRPC(
+                        context = context,
+                        token = token,
+                        useOAuthBearer = isOAuth,
+                        tokenProvider = if (isOAuth) {
+                            { DiscordOAuthFlow.ensureFreshAccessToken() ?: AppSettings.discordToken.value }
+                        } else {
+                            null
+                        },
+                        onRefreshToken = if (isOAuth) {
+                            { failed -> DiscordOAuthFlow.refreshAccessToken(failed) }
+                        } else {
+                            null
+                        },
+                        onUserReady = { user ->
+                            if (AppSettings.discordTokenSession.value != session) return@DiscordRPC
+                            AppSettings.discordSessionExpired.value = false
+                            AppSettings.setDiscordAccount(user.username, user.name, user.avatar)
+                        },
+                        onAuthFailed = {
+                            if (AppSettings.discordTokenSession.value != session) return@DiscordRPC
+                            AppSettings.discordSessionExpired.value = true
+                        },
+                    )
+                    discordRpc = rpc
                     // A presence that only appeared at the next track change
                     // would make turning the switch on look like it had done
-                    // nothing for the length of a song.
-                    player()?.takeIf { it.isPlaying }?.let(::pushDiscordPresence)
+                    // nothing for the length of a song. On a fresh sign-in while
+                    // paused (epoch > 0), open the gateway once so READY
+                    // populates the account profile without calling /users/@me.
+                    val activePlayer = player()
+                    if (activePlayer?.isPlaying == true) {
+                        pushDiscordPresence(activePlayer)
+                    } else if (session.epoch > 0L) {
+                        withContext(Dispatchers.IO) { runCatching { rpc.wakeUp() } }
+                    }
                 }
         }
 
@@ -318,16 +413,25 @@ internal class ScrobblePresence(
         }
 
         // The first track push usually happens before Media3 has configured
-        // its decoder, so measured quality arrives just afterwards. Re-send
-        // only when the rendered premium line changes; the periodic stats
-        // sampler creates fresh snapshots, but must not generate a Discord
-        // network update every time when their visible values are identical.
+        // its decoder, and USB DAC / Bluetooth routes can attach or detach mid-
+        // track. Re-send only when the rendered bottom line actually changes;
+        // periodic stats or telemetry snapshots with identical visible output
+        // are dropped by distinctUntilChanged().
         scope.launch {
             combine(
                 NerdStats.current,
                 AppSettings.discordShowAudioQuality,
-            ) { stats, enabled ->
-                discordAudioQualityLine(stats).takeIf { enabled }
+                AudioOutputStatus.current,
+                BitPerfectOutput.status,
+                AppSettings.discordShowOutputDevice,
+            ) { stats, showQuality, outputStatus, bitPerfectStatus, showDevice ->
+                discordPresenceBottomLine(
+                    stats = stats,
+                    showAudioQuality = showQuality,
+                    outputStatus = outputStatus,
+                    bitPerfectStatus = bitPerfectStatus,
+                    showOutputDevice = showDevice,
+                )
             }
                 .distinctUntilChanged()
                 .drop(1)
@@ -391,16 +495,32 @@ internal class ScrobblePresence(
         // The setting is what the track plays at for all but the handoff, so
         // it is both the honest tag and the right divisor for the countdown.
         val speed = AppSettings.playbackSpeed.value
-        val audioQuality = discordAudioQualityLine(NerdStats.current.value)
-            .takeIf { AppSettings.discordShowAudioQuality.value }
+        val audioQuality = discordPresenceBottomLine(
+            stats = NerdStats.current.value,
+            showAudioQuality = AppSettings.discordShowAudioQuality.value,
+            outputStatus = AudioOutputStatus.current.value,
+            bitPerfectStatus = BitPerfectOutput.status.value,
+            showOutputDevice = AppSettings.discordShowOutputDevice.value,
+        )
+        val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: song.durationMillis()
+        val capturedAtMs = System.currentTimeMillis()
 
+        discordClearJob?.cancel()
+        discordClearJob = null
         discordUpdateJob?.cancel()
         discordPresenceUp = true
+        lastDiscordVideoId = song.videoId
+        lastDiscordDurationMs = effectiveDurationMs
         discordUpdateJob = scope.launch(Dispatchers.IO) {
+            // Coalesce rapid skips and back-to-back onPlayingChanged + NerdStats
+            // snapshots into one /external-assets request and one PRESENCE_UPDATE.
+            delay(DISCORD_PUSH_DEBOUNCE_MS)
+            val elapsedSinceCaptureMs = (System.currentTimeMillis() - capturedAtMs).coerceAtLeast(0L)
+            val adjustedPosMs = positionMs + (elapsedSinceCaptureMs * speed).toLong()
             rpc.updateSong(
                 song = song,
-                currentPlaybackTimeMillis = positionMs,
-                durationMillis = durationMs,
+                currentPlaybackTimeMillis = adjustedPosMs,
+                durationMillis = effectiveDurationMs,
                 playbackSpeed = speed,
                 useDetails = AppSettings.discordUseDetails.value,
                 status = AppSettings.discordStatus.value,
@@ -418,17 +538,33 @@ internal class ScrobblePresence(
         }
     }
 
+    private fun scheduleBufferingClear() {
+        if (!discordPresenceUp || discordRpc == null) return
+        discordClearJob?.cancel()
+        discordClearJob = scope.launch {
+            delay(BUFFERING_CLEAR_DELAY_MS)
+            if (player()?.isPlaying != true) {
+                clearDiscordPresence()
+            }
+        }
+    }
+
     /**
      * Takes the presence down but leaves the socket up, so resuming doesn't pay
      * for a reconnect. Discord clears the card on an activity-less presence.
      */
     private fun clearDiscordPresence() {
+        discordClearJob?.cancel()
+        discordClearJob = null
         val rpc = discordRpc ?: return
         if (!discordPresenceUp) return
         discordPresenceUp = false
+        lastDiscordVideoId = null
+        lastDiscordDurationMs = 0L
         discordUpdateJob?.cancel()
+        val status = AppSettings.discordStatus.value
         discordUpdateJob = scope.launch(Dispatchers.IO) {
-            runCatching { rpc.close() }
+            runCatching { rpc.close(status) }
         }
     }
 
@@ -475,5 +611,8 @@ internal class ScrobblePresence(
          * because whatever is tearing down is waiting on it.
          */
         const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
+        const val DISCORD_PUSH_DEBOUNCE_MS = 350L
+        const val BUFFERING_CLEAR_DELAY_MS = 3_000L
+        const val DISCORD_FRESH_LOGIN_SETTLE_MS = 1_500L
     }
 }

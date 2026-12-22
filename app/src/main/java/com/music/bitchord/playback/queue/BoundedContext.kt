@@ -173,8 +173,11 @@ internal fun SessionQueue.prepareBoundedContext(
         songs = requestedSongs,
         continuationToken = request.continuationToken,
     )
-    val selectedIndex = registered.songs.indexOfFirst { it.contextEntryKey() == selectedKey }
-        .takeIf { it >= 0 } ?: 0
+    val selectedIndex = if (registered.songs.getOrNull(requestedIndex)?.contextEntryKey() == selectedKey) {
+        requestedIndex
+    } else {
+        registered.songs.indexOfFirst { it.contextEntryKey() == selectedKey }.takeIf { it >= 0 } ?: 0
+    }
     val shuffle = request.shuffle
     // Bounded queues use QueueWindow rather than QueueShuffle to physically order
     // the timeline. Keep the shared state (Now Playing/notification) and the

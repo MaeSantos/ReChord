@@ -9,19 +9,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Crop169
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.animation.AnimatedContent
@@ -29,6 +35,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -36,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.enter_full_screen
 import com.music.bitchord.sharedui.resources.exit_full_screen
+import com.music.bitchord.sharedui.resources.video_aspect_original
+import com.music.bitchord.sharedui.resources.video_aspect_square
 import com.music.bitchord.sharedui.resources.video_quality
 import com.music.bitchord.sharedui.resources.video_quality_auto
 import com.music.bitchord.ui.haptics.Haptic
@@ -230,10 +240,216 @@ internal fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
+/** Safe aspect ratio bounds for Original video mode (vertical clips through ultrawide). */
+internal const val MIN_VIDEO_CONTAINER_ASPECT = 0.45f
+internal const val MAX_VIDEO_CONTAINER_ASPECT = 2.6f
+
+internal data class VideoBoxSize(val width: Float, val height: Float)
+
 /**
- * The two glass boxes in a music video's top-right corner: the quality box —
- * the web player's VideoQuality, which reads the rendition on screen and opens
- * the quality drawer — and the full-screen button beside it.
+ * Fits an inline music video container inside [maxWidth] x [maxHeight]:
+ * - [square] = true: largest 1:1 square that fits (picture crops to fill cleanly).
+ * - [square] = false: largest box at the video's true original aspect ratio without overflowing.
+ */
+internal fun computeVideoBoxSize(
+    maxWidth: Float,
+    maxHeight: Float,
+    videoAspect: Float,
+    square: Boolean,
+): VideoBoxSize {
+    val w = maxWidth.coerceAtLeast(1f)
+    val h = maxHeight.coerceAtLeast(1f)
+    if (square) {
+        val side = minOf(w, h)
+        return VideoBoxSize(side, side)
+    }
+    val ratio = videoAspect
+        .takeIf { it.isFinite() && it > 0f }
+        ?.coerceIn(MIN_VIDEO_CONTAINER_ASPECT, MAX_VIDEO_CONTAINER_ASPECT)
+        ?: (16f / 9f)
+    val fitW = minOf(w, h * ratio)
+    val fitH = fitW / ratio
+    return VideoBoxSize(fitW, fitH)
+}
+
+/**
+ * Shared inline video surface + loading backdrop + corner controls + status overlay,
+ * used across Default (portrait & landscape) and alternate skins (Vinyl, Poster, Tape Deck).
+ */
+@Composable
+internal fun InlineVideoSurfaceContent(
+    pictureId: String,
+    videoMode: Boolean,
+    videoRendered: Boolean,
+    fullVideoSearching: Boolean,
+    squareVideo: Boolean,
+    videoStatus: String?,
+    showCornerControls: Boolean,
+    onRenderedChanged: (Boolean) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onOpenQuality: () -> Unit,
+    onToggleAspectRatio: () -> Unit,
+    modifier: Modifier = Modifier,
+    statusAlignment: Alignment = Alignment.BottomCenter,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        if (!videoRendered && (videoMode || fullVideoSearching)) {
+            VideoLoadingBackdrop(Modifier.fillMaxSize())
+        }
+        if (videoMode) {
+            MusicVideoSurface(
+                videoId = pictureId,
+                fit = !squareVideo,
+                onRenderedChanged = onRenderedChanged,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (showCornerControls) {
+            VideoCornerControls(
+                fullscreen = false,
+                onToggleFullscreen = onToggleFullscreen,
+                onOpenQuality = onOpenQuality,
+                squareAspect = squareVideo,
+                onToggleAspectRatio = onToggleAspectRatio,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            )
+        }
+        if (videoStatus != null) {
+            Text(
+                videoStatus,
+                color = Color.White,
+                modifier = Modifier.align(statusAlignment).padding(8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Maximized video container + ReChord-styled compact scrubber for Vinyl, Poster, and Tape Deck
+ * skins, replacing only the top/left artwork slot without shifting any surrounding controls.
+ */
+@Composable
+internal fun AlternateVideoStage(
+    videoAspect: Float,
+    videoSquare: Boolean,
+    shown: () -> Float,
+    durationMs: Long,
+    canSeek: Boolean,
+    controlsLocked: Boolean,
+    onScrub: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+    onBlockedControl: () -> Unit,
+    video: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    videoModifier: Modifier = Modifier,
+    swipeOffset: () -> Float = { 0f },
+) {
+    val density = LocalDensity.current
+    val scrubberReserve = 52.dp
+    val scrubberGap = 4.dp
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        val maxWPx = with(density) { maxWidth.toPx() }
+        val maxHPx = with(density) { (maxHeight - scrubberReserve - scrubberGap).coerceAtLeast(80.dp).toPx() }
+        val box = computeVideoBoxSize(maxWPx, maxHPx, videoAspect, videoSquare)
+        val boxWidthDp = with(density) { box.width.toDp() }
+        val boxHeightDp = with(density) { box.height.toDp() }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(scrubberGap),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(boxWidthDp, boxHeightDp)
+                    .then(videoModifier)
+                    .graphicsLayer {
+                        translationX = swipeOffset() * size.width * 0.25f
+                    }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black),
+            ) {
+                video()
+            }
+            CompactVideoScrubber(
+                shown = shown,
+                durationMs = durationMs,
+                canSeek = canSeek,
+                controlsLocked = controlsLocked,
+                onScrub = onScrub,
+                onScrubFinished = onScrubFinished,
+                onBlockedControl = onBlockedControl,
+                modifier = Modifier.width(boxWidthDp),
+            )
+        }
+    }
+}
+
+/**
+ * ReChord-styled compact scrubber (matching [VolumeRow]'s [ThinSlider] geometry) shown directly
+ * under the inline video on Vinyl, Poster, and Tape Deck when the video replaces the skin's
+ * native drag-to-seek artwork.
+ */
+@Composable
+private fun CompactVideoScrubber(
+    shown: () -> Float,
+    durationMs: Long,
+    canSeek: Boolean,
+    controlsLocked: Boolean,
+    onScrub: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+    onBlockedControl: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = shown()
+    val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
+    val totalDuration = durationMs.takeIf { it > 0L }
+    val timeColor = LocalPlayerAccent.current.copy(alpha = 0.65f)
+    Column(modifier = modifier) {
+        ThinSlider(
+            value = progress,
+            onValueChange = { target ->
+                if (canSeek) onScrub(target) else if (controlsLocked) onBlockedControl()
+            },
+            onValueChangeFinished = { if (canSeek) onScrubFinished() },
+            idleHeight = 6.dp,
+            activeHeight = 10.dp,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = -SCRUBBER_LABEL_LIFT)
+                .additiveChrome(LocalPlayerChrome.current),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatTime((progress * durationMs).toLong()),
+                style = MaterialTheme.typography.labelMedium,
+                color = timeColor,
+            )
+            Text(
+                text = if (showTotalDuration && totalDuration != null) {
+                    formatTime(totalDuration)
+                } else {
+                    "-" + formatTime((durationMs - (progress * durationMs).toLong()).coerceAtLeast(0L))
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = timeColor,
+            )
+        }
+    }
+}
+
+/**
+ * The glass boxes in a music video's top-right corner: quality selector,
+ * inline Square ↔ Original aspect ratio toggle (hidden in fullscreen),
+ * and the full-screen button beside them.
  */
 @Composable
 internal fun VideoCornerControls(
@@ -241,13 +457,38 @@ internal fun VideoCornerControls(
     onToggleFullscreen: () -> Unit,
     onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier,
+    squareAspect: Boolean = false,
+    onToggleAspectRatio: (() -> Unit)? = null,
 ) {
+    val haptics = rememberHaptics()
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VideoQualityBox(onClick = onOpenQuality)
+        if (!fullscreen && onToggleAspectRatio != null) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.38f))
+                    .clickable {
+                        haptics.play(Haptic.Tap)
+                        onToggleAspectRatio()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (squareAspect) Icons.Rounded.Crop169 else Icons.Rounded.CropSquare,
+                    contentDescription = stringResource(
+                        if (squareAspect) Res.string.video_aspect_original else Res.string.video_aspect_square,
+                    ),
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .size(30.dp)

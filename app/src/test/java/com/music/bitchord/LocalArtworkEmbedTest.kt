@@ -187,6 +187,7 @@ class LocalArtworkEmbedTest {
             ),
         )
         assertEquals(4, ArtworkSearchRepository.computeInSampleSize(4800, 4800, 1200))
+        assertEquals(1, ArtworkSearchRepository.computeInSampleSize(1400, 1400, 1200))
         assertEquals(1, ArtworkSearchRepository.computeInSampleSize(1200, 1200, 1200))
     }
 

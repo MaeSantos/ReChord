@@ -45,6 +45,7 @@ val listenTogetherServer: String = (
 
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
+val bundleWear = providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null
 
 android {
     namespace = "com.music.bitchord"
@@ -102,7 +103,10 @@ android {
     // The phone <-> watch protocol, one file shared with the watch app so the
     // two cannot drift. See wearos/protocol/.../WearProtocol.kt.
     sourceSets {
-        getByName("main") { java.srcDir("../wearos/protocol") }
+        getByName("main") {
+            java.srcDir("../wearos/protocol")
+            java.srcDir(if (bundleWear) "src/wearBundled/java" else "src/noWear/java")
+        }
     }
 
     externalNativeBuild {
@@ -473,11 +477,13 @@ dependencies {
     // GPL-3.0/Apache-2.0 dual-licensed. Its own BouncyCastle (jdk15to18) is the
     // same classes as the jdk18on one SMBJ already brings, so it is excluded;
     // bcpkix supplies the certificate the ADB client identifies itself with.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
-        exclude(group = "org.bouncycastle")
+    if (bundleWear) {
+        implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+            exclude(group = "org.bouncycastle")
+        }
+        implementation("org.conscrypt:conscrypt-android:2.5.3")
+        implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     }
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in JVM unit tests, so stored playlist JSON
@@ -569,7 +575,7 @@ abstract class BundleWearApk : DefaultTask() {
     }
 }
 
-if (providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null) {
+if (bundleWear) {
     androidComponents.onVariants { variant ->
         val flavor = variant.productFlavors.firstOrNull { it.first == "env" }?.second ?: return@onVariants
         val type = variant.buildType ?: return@onVariants

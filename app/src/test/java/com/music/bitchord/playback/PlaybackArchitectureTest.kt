@@ -34,6 +34,19 @@ class PlaybackArchitectureTest {
         assertEquals(1, requests)
     }
 
+    /**
+     * The session's facade refreshes after the player's callbacks. Read from one,
+     * it is a step behind, and the watch shows "loading" for the whole song.
+     */
+    @Test
+    fun widgetsAndTheWatchAreToldWhatThePlayerSaysNow() {
+        val publish = File(playback, "PlaybackService.kt").code()
+            .dropWhile { "private fun publishWidgetState(" !in it }
+            .takeWhile { it != "    }" }
+        assertTrue(publish.any { "val reported: Player = sessionFacade?.currentDelegate ?: exoPlayer" in it })
+        assertTrue(publish.none { "mediaSession" in it })
+    }
+
     @Test
     fun theServiceOnlyGetsSmaller() {
         val lines = File(playback, "PlaybackService.kt").readLines().size

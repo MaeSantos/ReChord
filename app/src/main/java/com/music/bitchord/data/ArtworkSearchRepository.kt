@@ -3,7 +3,9 @@ package com.music.bitchord.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
@@ -44,6 +46,43 @@ data class NormalizedJpeg(
     val height: Int,
 )
 
+/** Normalized square crop window inside an image (after EXIF orientation is applied). */
+data class SquareCropSpec(
+    val scale: Float = 1f,  // 1f = shortest side fills square, clamped to 1f..4f
+    val panX: Float = 0f,   // -1f = left edge, 0f = centered, +1f = right edge
+    val panY: Float = 0f,   // -1f = top edge, 0f = centered, +1f = bottom edge
+)
+
+/** Pixel rectangle describing a square crop region within a source bitmap. */
+data class SquareCropRect(
+    val left: Int,
+    val top: Int,
+    val size: Int,
+)
+
+/** Computes a guaranteed in-bounds 1:1 crop rectangle matching the interactive preview math. */
+internal fun computeSquareCropRect(
+    srcWidth: Int,
+    srcHeight: Int,
+    crop: SquareCropSpec,
+): SquareCropRect {
+    val safeW = srcWidth.coerceAtLeast(1)
+    val safeH = srcHeight.coerceAtLeast(1)
+    val minSide = minOf(safeW, safeH)
+    val rawScale = if (crop.scale.isFinite()) crop.scale else 1f
+    val rawPanX = if (crop.panX.isFinite()) crop.panX else 0f
+    val rawPanY = if (crop.panY.isFinite()) crop.panY else 0f
+    val clampedScale = rawScale.coerceIn(1f, MAX_CROP_ZOOM)
+    val cropSide = (minSide / clampedScale).roundToInt().coerceIn(1, minSide)
+    val maxLeft = (safeW - cropSide).coerceAtLeast(0)
+    val maxTop = (safeH - cropSide).coerceAtLeast(0)
+    val left = ((maxLeft / 2f) * (1f + rawPanX.coerceIn(-1f, 1f))).roundToInt().coerceIn(0, maxLeft)
+    val top = ((maxTop / 2f) * (1f + rawPanY.coerceIn(-1f, 1f))).roundToInt().coerceIn(0, maxTop)
+    return SquareCropRect(left = left, top = top, size = cropSide)
+}
+
+internal const val MAX_CROP_ZOOM = 4f
+
 /**
  * Multi-source online album art search (iTunes, Deezer, YouTube Music) plus OOM-safe
  * JPEG normalization for both remote URLs and local Photo Picker URIs.
@@ -51,6 +90,7 @@ data class NormalizedJpeg(
 object ArtworkSearchRepository {
 
     private const val MAX_COVER_SIDE = 1200
+    private const val MAX_DECODE_SIDE = 2400
     private const val JPEG_QUALITY = 90
     private const val SOURCE_TIMEOUT_MS = 6_000L
     private const val MAX_IMAGE_DOWNLOAD_BYTES = 16 * 1024 * 1024
@@ -245,71 +285,149 @@ object ArtworkSearchRepository {
     internal fun upgradeYtmUrl(raw: String, sizePx: Int): String =
         raw.artworkAt(sizePx) ?: raw
 
-    suspend fun fetchAndNormalizeJpeg(url: String): NormalizedJpeg? = withContext(Dispatchers.IO) {
+    suspend fun fetchAndNormalizeJpeg(
+        url: String,
+        crop: SquareCropSpec? = null,
+    ): NormalizedJpeg? = withContext(Dispatchers.IO) {
         val raw = runCatching { httpGetBytes(url) }.getOrNull() ?: return@withContext null
-        normalizeJpegBytes(raw)
+        normalizeJpegBytes(raw, crop = crop)
     }
 
-    suspend fun decodeAndNormalizeJpeg(context: Context, uri: Uri): NormalizedJpeg? = withContext(Dispatchers.IO) {
+    suspend fun decodeAndNormalizeJpeg(
+        context: Context,
+        uri: Uri,
+        crop: SquareCropSpec? = null,
+    ): NormalizedJpeg? = withContext(Dispatchers.IO) {
+        val targetMax = if (crop != null) MAX_DECODE_SIDE else MAX_COVER_SIDE
         runCatching {
-            val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val probeStream = resolver.openInputStream(uri) ?: return@runCatching null
-            probeStream.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_COVER_SIDE)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decodeStream = resolver.openInputStream(uri) ?: return@runCatching null
-            val decoded = decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return@runCatching null
-            bitmapToNormalizedJpeg(decoded)
+            val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = max(w, h)
+                    if (longest > targetMax) {
+                        val scale = targetMax.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).roundToInt().coerceAtLeast(1),
+                            (h * scale).roundToInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            } else {
+                val resolver = context.contentResolver
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val probeStream = resolver.openInputStream(uri) ?: return@runCatching null
+                probeStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                val opts = buildBoundedDecodeOptions(bounds.outWidth, bounds.outHeight, targetMax)
+                val decodeStream = resolver.openInputStream(uri) ?: return@runCatching null
+                decodeStream.use { BitmapFactory.decodeStream(it, null, opts) }
+            } ?: return@runCatching null
+            bitmapToNormalizedJpeg(decoded, crop = crop)
         }.getOrNull()
     }
 
-    private fun normalizeJpegBytes(raw: ByteArray): NormalizedJpeg? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_COVER_SIDE)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return@runCatching null
-        bitmapToNormalizedJpeg(decoded)
-    }.getOrNull()
-
-    private fun bitmapToNormalizedJpeg(source: Bitmap): NormalizedJpeg? {
-        val w = source.width
-        val h = source.height
-        if (w <= 0 || h <= 0) {
-            source.recycle()
-            return null
-        }
-        val longest = max(w, h)
-        val scaled = if (longest > MAX_COVER_SIDE) {
-            val scale = MAX_COVER_SIDE.toFloat() / longest.toFloat()
-            val nw = (w * scale).roundToInt().coerceAtLeast(1)
-            val nh = (h * scale).roundToInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(source, nw, nh, true).also {
-                if (it !== source) source.recycle()
+    private fun normalizeJpegBytes(
+        raw: ByteArray,
+        crop: SquareCropSpec? = null,
+    ): NormalizedJpeg? = runCatching {
+        val targetMax = if (crop != null) MAX_DECODE_SIDE else MAX_COVER_SIDE
+        val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(raw))
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+                val w = info.size.width
+                val h = info.size.height
+                val longest = max(w, h)
+                if (longest > targetMax) {
+                    val scale = targetMax.toFloat() / longest.toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).roundToInt().coerceAtLeast(1),
+                        (h * scale).roundToInt().coerceAtLeast(1),
+                    )
+                }
             }
         } else {
-            source
-        }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val opts = buildBoundedDecodeOptions(bounds.outWidth, bounds.outHeight, targetMax)
+            BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
+        } ?: return@runCatching null
+        bitmapToNormalizedJpeg(decoded, crop = crop)
+    }.getOrNull()
+
+    private fun bitmapToNormalizedJpeg(
+        source: Bitmap,
+        crop: SquareCropSpec? = null,
+    ): NormalizedJpeg? {
+        var current = source
         return try {
+            val w = current.width
+            val h = current.height
+            if (w <= 0 || h <= 0) return null
+            if (crop != null) {
+                val rect = computeSquareCropRect(w, h, crop)
+                if (!(rect.left == 0 && rect.top == 0 && rect.size == w && rect.size == h)) {
+                    val cropped = Bitmap.createBitmap(current, rect.left, rect.top, rect.size, rect.size)
+                    if (cropped !== current) {
+                        current.recycle()
+                        current = cropped
+                    }
+                }
+            }
+            val ww = current.width
+            val wh = current.height
+            val longest = max(ww, wh)
+            if (longest > MAX_COVER_SIDE) {
+                val scale = MAX_COVER_SIDE.toFloat() / longest.toFloat()
+                val nw = (ww * scale).roundToInt().coerceAtLeast(1)
+                val nh = (wh * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(current, nw, nh, true)
+                if (scaled !== current) {
+                    current.recycle()
+                    current = scaled
+                }
+            }
             val out = ByteArrayOutputStream()
-            if (!scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
-            NormalizedJpeg(bytes = out.toByteArray(), width = scaled.width, height = scaled.height)
+            if (!current.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
+            NormalizedJpeg(bytes = out.toByteArray(), width = current.width, height = current.height)
         } finally {
-            scaled.recycle()
+            if (!current.isRecycled) {
+                current.recycle()
+            }
+        }
+    }
+
+    private fun buildBoundedDecodeOptions(
+        width: Int,
+        height: Int,
+        targetMax: Int,
+    ): BitmapFactory.Options {
+        val sample = computeInSampleSize(width, height, targetMax)
+        val sampledLongest = max(width, height) / sample
+        return BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            // On API 26–27 where ImageDecoder isn't available, exact density scaling keeps
+            // decoded bitmaps strictly <= targetMax without losing cover resolution on
+            // 1201–2399 px sources (e.g. 1400 px -> 1200 px instead of 700 px).
+            if (targetMax > 0 && sampledLongest > targetMax) {
+                inScaled = true
+                inDensity = sampledLongest
+                inTargetDensity = targetMax
+            }
         }
     }
 
     internal fun computeInSampleSize(width: Int, height: Int, maxSide: Int): Int {
         var sample = 1
         val longest = max(width, height)
+        if (maxSide <= 0) return 1
         while (longest / (sample * 2) >= maxSide) {
             sample *= 2
         }

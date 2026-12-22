@@ -1268,6 +1268,7 @@ class PlaybackService : MediaLibraryService() {
             // A queue edit can change what follows gaplessly, and the loudness
             // stage switches to that track on its own at the boundary.
             dsp.followQueue(exoPlayer)
+            if (exoPlayer.isPlaying) presence.onDurationAvailable(exoPlayer)
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 crossfade?.checkAutoMixVisualTimeline(exoPlayer)
                 speakers.onLocalQueueChanged()
@@ -1395,6 +1396,7 @@ class PlaybackService : MediaLibraryService() {
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
+        setListener(createForegroundServiceGuardListener())
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(CHANNEL_ID)
@@ -2067,7 +2069,10 @@ class PlaybackService : MediaLibraryService() {
             ?: MediaWidgetSnapshot.load(this)
                 .takeIf { it.mediaId == song.videoId && LikeState.sessionGeneration == 0L }?.isLiked
             ?: false
-        val reported: Player = mediaSession?.player ?: exoPlayer
+        // Behind the facade, not the facade: its snapshot is only refreshed in
+        // onEvents, after the callbacks this runs from, so it would still say
+        // "not playing" as sound starts — and the watch never hears otherwise.
+        val reported: Player = sessionFacade?.currentDelegate ?: exoPlayer
         val snapshot = MediaWidgetSnapshot(
             mediaId = song.videoId,
             title = song.title,

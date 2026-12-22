@@ -280,7 +280,7 @@ object OfflinePlaylists {
     fun create(title: String, songs: List<Song> = emptyList()): OfflinePlaylist {
         val playlist = OfflinePlaylist(
             id = "p" + System.currentTimeMillis().toString(36) + "_" + idSequence.incrementAndGet().toString(36),
-            title = title.trim(),
+            title = title.trim().ifBlank { "Playlist" },
             songs = distinctPlaylistSongs(songs),
         )
         mutate { it + playlist }
@@ -301,21 +301,27 @@ object OfflinePlaylists {
     class AddResult(val added: Int, val alreadyThere: Int)
 
     /**
-     * Adds [songs] to every playlist in [ids], each at most once per playlist.
-     * [AddResult.added] counts the playlists that took at least one of them.
+     * Adds [songs] to every playlist in [ids].
+     * When [allowDuplicates] is false (default) or the target is [LIKED_ID], each track is
+     * kept at most once per playlist. When [allowDuplicates] is true on a user playlist,
+     * existing tracks are appended again as intentional duplicates with fresh ordinals.
+     * [AddResult.added] counts the playlists that took at least one track.
      */
-    fun add(ids: Collection<String>, songs: List<Song>): AddResult {
-        val incoming = songs.filter { it.localUri != null }.distinctBy { it.playlistKey() }
+    fun add(ids: Collection<String>, songs: List<Song>, allowDuplicates: Boolean = false): AddResult {
+        val rawIncoming = songs.filter { it.localUri != null }
+        val distinctIncoming = rawIncoming.distinctBy { it.playlistKey() }
         var added = 0
         var alreadyThere = 0
         mutate { list ->
             list.map { playlist ->
                 if (playlist.id !in ids) return@map playlist
-                val known = playlist.songs.mapTo(HashSet()) { it.playlistKey() }
+                val allowDupesHere = allowDuplicates && !playlist.isLiked
+                val incoming = if (allowDupesHere) rawIncoming else distinctIncoming
+                val known = if (allowDupesHere) null else playlist.songs.mapTo(HashSet()) { it.playlistKey() }
                 val maxRank = playlist.songs.mapIndexed { i, s ->
                     s.playlistAddedOrdinal ?: if (playlist.isLiked) (playlist.songs.size - i).toLong() else (i + 1).toLong()
                 }.maxOrNull() ?: 0L
-                val rawFresh = incoming.filter { known.add(it.playlistKey()) }
+                val rawFresh = if (known == null) incoming else incoming.filter { known.add(it.playlistKey()) }
                 if (rawFresh.isEmpty()) {
                     alreadyThere++
                     return@map playlist
@@ -340,10 +346,24 @@ object OfflinePlaylists {
         val id = browseId.removePrefix(PREFIX)
         if (song.localUri == null) return
         val key = song.playlistKey()
+        val targetOrdinal = song.playlistAddedOrdinal
         mutate { list ->
-            list.map {
-                if (it.id == id) it.copy(songs = it.songs.filterNot { s -> s.playlistKey() == key }, userModified = true)
-                else it
+            list.map { playlist ->
+                if (playlist.id != id) return@map playlist
+                val updatedSongs = if (playlist.isLiked) {
+                    playlist.songs.filterNot { s -> s.playlistKey() == key }
+                } else {
+                    val exactIndex = if (targetOrdinal != null) {
+                        playlist.songs.indexOfFirst { s ->
+                            s.playlistKey() == key && s.playlistAddedOrdinal == targetOrdinal
+                        }
+                    } else -1
+                    val removeIndex = if (exactIndex >= 0) exactIndex
+                    else playlist.songs.indexOfFirst { s -> s.playlistKey() == key }
+                    if (removeIndex < 0) playlist.songs
+                    else playlist.songs.filterIndexed { index, _ -> index != removeIndex }
+                }
+                playlist.copy(songs = updatedSongs, userModified = true)
             }
         }
     }
@@ -481,26 +501,35 @@ object OfflinePlaylists {
 
     /**
      * Replaces a playlist's song order (used by drag-to-reorder on local playlists),
-     * preserving any tracks added to the live playlist while the reorder screen was open.
+     * preserving intentional duplicates and concurrent additions while never
+     * resurrecting tracks deleted concurrently.
      */
     fun reorder(browseId: String, reorderedSongs: List<Song>, originalSnapshot: List<Song> = emptyList()): Boolean {
         val id = browseId.removePrefix(PREFIX)
-        val cleaned = distinctPlaylistSongs(reorderedSongs)
-        val reorderedKeys = cleaned.mapTo(HashSet()) { it.playlistKey() }
-        val originalKeys = if (originalSnapshot.isNotEmpty()) {
-            originalSnapshot.mapTo(HashSet()) { it.playlistKey() }
-        } else reorderedKeys
+        val validReordered = reorderedSongs.filter { it.localUri != null }
         var changed = false
         mutate { list ->
             list.map { playlist ->
                 if (playlist.id != id) return@map playlist
                 changed = true
-                // Keep any track added concurrently while the user was dragging rows.
-                val concurrentAdditions = playlist.songs.filter { s ->
-                    val k = s.playlistKey()
-                    k !in originalKeys && k !in reorderedKeys
+                // Build a live pool of current playlist entries so concurrent deletions are
+                // never resurrected, intentional duplicates survive intact, and concurrent
+                // additions remain at the end (or head for Liked).
+                val remaining = playlist.songs.toMutableList()
+                val kept = ArrayList<Song>(playlist.songs.size)
+                for (candidate in validReordered) {
+                    val key = candidate.playlistKey()
+                    val ord = candidate.playlistAddedOrdinal
+                    val exactIdx = if (ord != null) {
+                        remaining.indexOfFirst { it.playlistKey() == key && it.playlistAddedOrdinal == ord }
+                    } else -1
+                    val matchIdx = if (exactIdx >= 0) exactIdx
+                    else remaining.indexOfFirst { it.playlistKey() == key }
+                    if (matchIdx >= 0) {
+                        kept.add(remaining.removeAt(matchIdx))
+                    }
                 }
-                val merged = if (playlist.isLiked) concurrentAdditions + cleaned else cleaned + concurrentAdditions
+                val merged = if (playlist.isLiked) remaining + kept else kept + remaining
                 playlist.copy(songs = merged, userModified = true)
             }
         }
@@ -676,10 +705,27 @@ object OfflinePlaylists {
         clipEndMs = clipEndMs,
     )
 
-    private fun quarantineRaw(store: SharedPreferences, raw: String): Boolean =
-        runCatching {
-            store.edit().putString(KEY_PLAYLISTS_CORRUPT, raw).commit()
+    private fun quarantineRaw(store: SharedPreferences, raw: String): Boolean {
+        val existingPrimary = store.getString(KEY_PLAYLISTS_CORRUPT, null)
+        if (existingPrimary == raw) return true
+        val targetKey = if (existingPrimary == null) {
+            KEY_PLAYLISTS_CORRUPT
+        } else {
+            val hash = (raw.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
+            var candidate = "${KEY_PLAYLISTS_CORRUPT}_$hash"
+            var suffix = 1
+            while (true) {
+                val existing = store.getString(candidate, null)
+                if (existing == raw) return true
+                if (existing == null) break
+                candidate = "${KEY_PLAYLISTS_CORRUPT}_${hash}_${suffix++}"
+            }
+            candidate
+        }
+        return runCatching {
+            store.edit().putString(targetKey, raw).commit()
         }.getOrDefault(false)
+    }
 
     private fun loadWithProtection(store: SharedPreferences): LoadResult {
         val raw = store.getString(KEY_PLAYLISTS, null) ?: return LoadResult(emptyList(), lockWrites = false)
@@ -829,10 +875,10 @@ object OfflinePlaylists {
             albumName = obj.text("albumName"),
             localUri = uri,
             localPath = obj.text("localPath"),
-            playlistAddedOrdinal = if (obj.has("addedOrd")) obj.getLong("addedOrd") else null,
-            localDateAddedSeconds = if (obj.has("added")) obj.getLong("added") else null,
-            localDateModifiedSeconds = if (obj.has("modified")) obj.getLong("modified") else null,
-            trackNumber = if (obj.has("track")) obj.getInt("track") else null,
+            playlistAddedOrdinal = if (obj.has("addedOrd") && !obj.isNull("addedOrd")) obj.optLong("addedOrd") else null,
+            localDateAddedSeconds = if (obj.has("added") && !obj.isNull("added")) obj.optLong("added") else null,
+            localDateModifiedSeconds = if (obj.has("modified") && !obj.isNull("modified")) obj.optLong("modified") else null,
+            trackNumber = if (obj.has("track") && !obj.isNull("track")) obj.optInt("track") else null,
             sourceHiRes = obj.optBoolean("hiRes", false),
             localAlbumArtist = obj.text("albumArtist"),
             localTitleSort = obj.text("titleSort"),
@@ -847,8 +893,8 @@ object OfflinePlaylists {
             localFileSizeBytes = if (obj.has("sizeBytes") && !obj.isNull("sizeBytes")) obj.optLong("sizeBytes").takeIf { it > 0L } else null,
             localGenre = obj.text("genre"),
             localYear = if (obj.has("year") && !obj.isNull("year")) obj.optInt("year").takeIf { it in 1000..2999 } else null,
-            clipStartMs = if (obj.has("clipStartMs")) obj.getLong("clipStartMs") else null,
-            clipEndMs = if (obj.has("clipEndMs")) obj.getLong("clipEndMs") else null,
+            clipStartMs = if (obj.has("clipStartMs") && !obj.isNull("clipStartMs")) obj.optLong("clipStartMs") else null,
+            clipEndMs = if (obj.has("clipEndMs") && !obj.isNull("clipEndMs")) obj.optLong("clipEndMs") else null,
         )
     }
 }

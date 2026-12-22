@@ -112,22 +112,58 @@ async function userInfo(token: string): Promise<Account['user']> {
 }
 
 /** ExternalAssets.kt: Discord's CDN mirror of an http image, as an `mp:` asset; cached (ArtworkCache). */
-const artwork = new Map<string, string | null>();
+const artwork = new Map<string, string>();
+function normalizeAssetPath(raw?: string): string | null {
+  const path = raw?.trim();
+  if (!path) return null;
+  if (path.startsWith('mp:')) return path;
+  if (path.startsWith('http://') || path.startsWith('https://')) return null;
+  return `mp:${path}`;
+}
+
 async function externalAsset(token: string, imageUrl: string): Promise<string | null> {
-  if (artwork.has(imageUrl)) return artwork.get(imageUrl)!;
-  try {
-    const list = await api<{ external_asset_path?: string }[]>(token, `/applications/${APPLICATION_ID}/external-assets`, {
-      method: 'POST',
-      body: JSON.stringify({ urls: [imageUrl] }),
-    });
-    const path = list[0]?.external_asset_path;
-    const asset = path ? `mp:${path}` : null;
-    artwork.set(imageUrl, asset);
-    if (artwork.size > 50) artwork.delete(artwork.keys().next().value!);
-    return asset;
-  } catch {
-    return null;
+  const cached = artwork.get(imageUrl);
+  if (cached) return cached;
+  await installDiscordFetchRule();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(`${API}/applications/${APPLICATION_ID}/external-assets`, {
+        method: 'POST',
+        headers: {
+          Authorization: token,
+          'X-Super-Properties': superPropertiesBase64(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ urls: [imageUrl] }),
+      });
+      if (response.status === 429 || response.status >= 500) {
+        if (attempt === 0) {
+          const retryHeader = Number(response.headers.get('Retry-After'));
+          const delayMs = Number.isFinite(retryHeader) && retryHeader > 0
+            ? Math.min(Math.max(retryHeader * 1_000, 300), 3_500)
+            : 300;
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        return null;
+      }
+      if (!response.ok) return null;
+      const list = (await response.json()) as { external_asset_path?: string }[];
+      const asset = normalizeAssetPath(list[0]?.external_asset_path);
+      if (asset) {
+        artwork.set(imageUrl, asset);
+        if (artwork.size > 50) artwork.delete(artwork.keys().next().value!);
+      }
+      return asset;
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      return null;
+    }
   }
+  return null;
 }
 
 // ---- The gateway (DiscordWebSocket.kt) ---------------------------------------------
@@ -400,38 +436,65 @@ function resolveVariables(text: string, track: DiscordNowPlaying): string {
 
 const ACTIVITY_TYPES = { playing: 0, listening: 2, watching: 3, competing: 5 } as const;
 
+const DISCORD_TEXT_LIMIT = 128;
+const DISCORD_BUTTON_LIMIT = 32;
+
+function sanitizePresenceField(raw?: string | null): string | undefined {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return undefined;
+  const clamped = trimmed.slice(0, DISCORD_TEXT_LIMIT).trimEnd();
+  if (!clamped) return undefined;
+  return clamped.length === 1 ? `${clamped}\u200B` : clamped;
+}
+
+function sanitizeButtonLabel(raw: string, fallback: string): string {
+  const trimmed = raw.trim() || fallback;
+  return trimmed.slice(0, DISCORD_BUTTON_LIMIT).trimEnd() || fallback.slice(0, DISCORD_BUTTON_LIMIT);
+}
+
 export async function buildPresence(token: string, track: DiscordNowPlaying, options: DiscordPresenceOptions): Promise<Presence> {
   const now = Date.now();
-  const rate = track.playbackRate > 0 ? track.playbackRate : 1;
+  const rate = Number.isFinite(track.playbackRate) && track.playbackRate > 0 ? track.playbackRate : 1;
   const watchUrl = `https://music.youtube.com/watch?v=${track.videoId}`;
   const buttons: [string, string][] = [];
-  if (options.button1Visible) buttons.push([resolveVariables(options.button1Text || DEFAULT_BUTTON_1, track), watchUrl]);
-  if (options.button2Visible) buttons.push([resolveVariables(options.button2Text || DEFAULT_BUTTON_2, track), PROJECT_URL]);
+  if (options.button1Visible) {
+    buttons.push([sanitizeButtonLabel(resolveVariables(options.button1Text || DEFAULT_BUTTON_1, track), DEFAULT_BUTTON_1), watchUrl]);
+  }
+  if (options.button2Visible) {
+    buttons.push([sanitizeButtonLabel(resolveVariables(options.button2Text || DEFAULT_BUTTON_2, track), DEFAULT_BUTTON_2), PROJECT_URL]);
+  }
   const art = track.artworkUrl?.startsWith('http') ? track.artworkUrl : null;
   // Discord clients do not render raw https:// URLs in assets.large_image;
   // send null (app icon) if mirroring fails rather than a broken placeholder.
   const largeImage = art ? await externalAsset(token, art) : null;
+  const details = sanitizePresenceField(rate !== 1 ? `${track.title} [${rate.toFixed(2)}x]` : track.title);
+  const state = sanitizePresenceField(track.artist);
+  const hasDuration = Number.isFinite(track.durationMs) && track.durationMs > 0;
+  const safePosMs = hasDuration
+    ? Math.min(Math.max(0, track.positionMs), track.durationMs)
+    : Math.max(0, track.positionMs);
+  const timestamps: { start: number; end?: number } = {
+    start: Math.round(now - safePosMs / rate),
+    ...(hasDuration ? { end: Math.round(now + (track.durationMs - safePosMs) / rate) } : {}),
+  };
   return {
     activities: [
       {
-        name: options.activityName.trim() || APP_NAME,
-        details: rate !== 1 ? `${track.title} [${rate.toFixed(2)}x]` : track.title,
+        name: (options.activityName.trim() || APP_NAME).slice(0, DISCORD_TEXT_LIMIT),
+        ...(details ? { details } : {}),
         details_url: watchUrl,
-        state: track.artist,
-        state_url: null,
+        ...(state ? { state } : {}),
         type: ACTIVITY_TYPES[options.activityType] ?? 2,
         status_display_type: options.useDetails ? 2 : 1,
-        timestamps: {
-          start: Math.round(now - track.positionMs / rate),
-          end: Math.round(now + Math.max(0, track.durationMs - track.positionMs) / rate),
-        },
-        assets: { large_image: largeImage, small_image: null, large_text: null, small_text: null },
-        ...(buttons.length && {
-          buttons: buttons.map(([label]) => label),
-          metadata: { button_urls: buttons.map(([, url]) => url) },
-          application_id: APPLICATION_ID,
-        }),
-        url: null,
+        timestamps,
+        ...(largeImage ? { assets: { large_image: largeImage } } : {}),
+        application_id: APPLICATION_ID,
+        ...(buttons.length
+          ? {
+              buttons: buttons.map(([label]) => label),
+              metadata: { button_urls: buttons.map(([, url]) => url) },
+            }
+          : {}),
       },
     ],
     afk: true,

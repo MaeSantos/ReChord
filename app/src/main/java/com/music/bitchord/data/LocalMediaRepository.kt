@@ -649,7 +649,7 @@ object LocalMediaRepository {
         val verifyVideoViaRetriever = mustVerifyNoVideo && fastTags?.hasVideoTrack == null
         val needsFallback = verifyVideoViaRetriever ||
             fastTags == null ||
-            (title == null && artist == null && albumName == null && durationMs <= 0L)
+            (title == null && artist == null && albumName == null)
 
         val metadataReadable = if (needsFallback) {
             val retrieverFile = if (item.uri.startsWith("file://") && item.path != null) File(item.path) else null

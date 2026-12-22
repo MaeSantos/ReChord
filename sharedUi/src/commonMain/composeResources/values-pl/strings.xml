@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Winyl</string>
     <string name="layout_poster">Plakat</string>
     <string name="layout_tape_deck">Magnetofon</string>
+    <string name="layout_speaker">Głośnik</string>
+    <string name="speaker_cone_finish">Wykończenie membrany</string>
+    <string name="speaker_finish_paper">Papier</string>
+    <string name="speaker_finish_woven">Tkanina</string>
+    <string name="speaker_color">Kolor głośnika</string>
+    <string name="speaker_color_graphite">Grafit</string>
     <string name="apply_layout">Zastosuj</string>
     <string name="video_mode">Tryb wideo</string>
     <string name="video_searching">Szukanie teledysku…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Podążaj za rytmem</string>
     <string name="enter_full_screen">Pełny ekran</string>
     <string name="exit_full_screen">Zamknij pełny ekran</string>
+    <string name="video_aspect_square">Kwadratowe wideo</string>
+    <string name="video_aspect_original">Oryginalne proporcje wideo</string>
     <string name="vinyl_appearance">Wygląd winylu</string>
     <string name="vinyl_color">Kolor płyty</string>
     <string name="vinyl_black">Czarny</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Kolor taśmy</string>
     <string name="tape_deck_tape_brown">Klasyczny brąz</string>
     <string name="tape_deck_tape_black">Głęboka czerń</string>
+    <string name="already_in_playlist">Już na playliście</string>
 </resources>

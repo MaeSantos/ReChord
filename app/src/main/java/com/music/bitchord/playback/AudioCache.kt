@@ -545,8 +545,9 @@ object AudioCache {
             .filter { it != preferred }
         if (isOffline()) {
             val jioEnabled = isJioSaavnEnabled()
+            val addonEnabled = hasEnabledAddon()
             return siblings.firstOrNull { key ->
-                isComplete(key) && isAllowedCachedOrigin(cachedOriginOf(key), jioEnabled, allowOther = true)
+                isComplete(key) && isAllowedCachedOrigin(cachedOriginOf(key), jioEnabled, allowOther = addonEnabled)
             }
         }
         if (preferred != videoId) return null
@@ -565,6 +566,9 @@ object AudioCache {
 
     private fun isJioSaavnEnabled(): Boolean =
         SourceRegistry.configs.value.any { it.kind == SourceKind.JIOSAAVN && it.enabled }
+
+    private fun hasEnabledAddon(): Boolean =
+        SourceRegistry.configs.value.any { it.kind == SourceKind.ADDON && it.enabled }
 
     private fun cachedOriginOf(key: String): Origin? = runCatching {
         cache.getContentMetadata(key).get(META_ORIGIN, null as String?)
@@ -1314,7 +1318,7 @@ object AudioCache {
      */
     private const val CACHE_FORMAT = 1
     private const val KEY_MATCHING_SCHEMA = "matching_schema"
-    private const val MATCHING_SCHEMA = 4
+    private const val MATCHING_SCHEMA = 5
     private const val ALT_SUFFIX = "#alt"
     private const val HIFI_SUFFIX = "#hifi"
 

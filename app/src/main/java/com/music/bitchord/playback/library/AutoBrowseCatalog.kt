@@ -420,7 +420,11 @@ internal class AutoBrowseCatalog(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setSubtitle(subtitle)
-                .setArtworkUri(artworkUrl?.artworkAt(NOTIFICATION_ART_PX)?.let(Uri::parse))
+                .setArtworkUri(
+                    com.music.bitchord.playback.ArtworkContentProvider.proxyUriOrOriginal(
+                        artworkUrl?.artworkAt(NOTIFICATION_ART_PX),
+                    ),
+                )
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setFolderType(folderType)
@@ -555,7 +559,11 @@ internal class AutoBrowseCatalog(
                     MediaMetadata.Builder()
                         .setTitle(title)
                         .setSubtitle(subtitle)
-                        .setArtworkUri(thumbnailUrl.artworkAt(NOTIFICATION_ART_PX)?.let { Uri.parse(it) })
+                        .setArtworkUri(
+                            com.music.bitchord.playback.ArtworkContentProvider.proxyUriOrOriginal(
+                                thumbnailUrl.artworkAt(NOTIFICATION_ART_PX),
+                            ),
+                        )
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .setFolderType(MediaMetadata.FOLDER_TYPE_ALBUMS)

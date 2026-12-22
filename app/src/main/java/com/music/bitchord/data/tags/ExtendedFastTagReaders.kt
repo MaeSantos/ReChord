@@ -3,7 +3,6 @@ package com.music.bitchord.data.tags
 import com.music.bitchord.data.FastAudioTagReader
 import com.music.bitchord.data.FastAudioTagReader.FastTags
 import java.io.BufferedInputStream
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -76,33 +75,36 @@ internal object ExtendedFastTagReaders {
                     val listData = ByteArray(size.toInt())
                     raf.readFully(listData)
                     if (String(listData, 0, 4, Charsets.ISO_8859_1) == "INFO") {
-                        hasInfo = true
                         var p = 4
                         while (p + 8 <= listData.size) {
                             val subId = String(listData, p, 4, Charsets.ISO_8859_1)
                             val subSz = TagIo.le32(listData, p + 4)
                             p += 8
-                            if (subSz < 0 || p + subSz > listData.size) break
+                            if (subSz < 0 || subSz > listData.size - p) break
                             val value = String(listData, p, subSz, Charsets.UTF_8)
                                 .trim { it == '\u0000' || it.isWhitespace() }
                                 .takeIf { it.isNotEmpty() }
                             when (subId) {
-                                "INAM" -> infoTitle = value ?: infoTitle
-                                "IART" -> infoArtist = value ?: infoArtist
-                                "IPRD" -> infoAlbum = value ?: infoAlbum
-                                "ITRK" -> infoTrack = FastAudioTagReader.parseNumber(value) ?: infoTrack
-                                "IGNR" -> infoGenre = value ?: infoGenre
-                                "ICRD", "IDIT", "YEAR" -> infoYear = FastAudioTagReader.parseYear(value) ?: infoYear
+                                "INAM" -> { infoTitle = value ?: infoTitle; if (value != null) hasInfo = true }
+                                "IART" -> { infoArtist = value ?: infoArtist; if (value != null) hasInfo = true }
+                                "IPRD" -> { infoAlbum = value ?: infoAlbum; if (value != null) hasInfo = true }
+                                "ITRK" -> {
+                                    val parsed = FastAudioTagReader.parseNumber(value)
+                                    if (parsed != null) { infoTrack = parsed; hasInfo = true }
+                                }
+                                "IGNR" -> { infoGenre = value ?: infoGenre; if (value != null) hasInfo = true }
+                                "ICRD", "IDIT", "YEAR" -> {
+                                    val parsed = FastAudioTagReader.parseYear(value)
+                                    if (parsed != null) { infoYear = parsed; hasInfo = true }
+                                }
                             }
                             p += subSz + (subSz and 1)
                         }
                     }
                 }
                 "id3 ", "ID3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    hasId3 = true
-                    id3Tags = FastAudioTagReader.readId3v2(ByteArrayInputStream(raw))
+                    id3Tags = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
+                    hasId3 = id3Tags != null
                 }
             }
             pos = nextPos
@@ -180,19 +182,17 @@ internal object ExtendedFastTagReaders {
                     val raw = ByteArray(size.toInt())
                     raf.readFully(raw)
                     nameTitle = String(raw, Charsets.UTF_8).trim { it == '\u0000' || it.isWhitespace() }.ifEmpty { null }
-                    hasBasic = true
+                    if (nameTitle != null) hasBasic = true
                 }
                 "AUTH" -> if (size in 1L..4096L) {
                     val raw = ByteArray(size.toInt())
                     raf.readFully(raw)
                     authArtist = String(raw, Charsets.UTF_8).trim { it == '\u0000' || it.isWhitespace() }.ifEmpty { null }
-                    hasBasic = true
+                    if (authArtist != null) hasBasic = true
                 }
                 "ID3 ", "id3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    hasId3 = true
-                    id3Tags = FastAudioTagReader.readId3v2(ByteArrayInputStream(raw))
+                    id3Tags = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
+                    hasId3 = id3Tags != null
                 }
             }
             pos = nextPos
@@ -251,13 +251,8 @@ internal object ExtendedFastTagReaders {
         if (metadataOffset in 80L until fileLen) {
             val id3Len = fileLen - metadataOffset
             if (id3Len in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                val raw = ByteArray(id3Len.toInt())
-                raf.seek(metadataOffset)
-                raf.readFully(raw)
-                if (raw[0] == 'I'.code.toByte() && raw[1] == 'D'.code.toByte() && raw[2] == '3'.code.toByte()) {
-                    hasId3 = true
-                    id3 = FastAudioTagReader.readId3v2(ByteArrayInputStream(raw))
-                }
+                id3 = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, metadataOffset, id3Len)
+                hasId3 = id3 != null
             }
         }
 
@@ -298,8 +293,9 @@ internal object ExtendedFastTagReaders {
             val id = String(chunkHdr, 0, 4, Charsets.ISO_8859_1)
             val size = TagIo.be64(chunkHdr, 4)
             val payloadStart = pos + 12L
-            if (size < 0L || payloadStart + size > fileLen) break
-            val nextPos = payloadStart + size + (size and 1L)
+            if (size < 0L || size > fileLen - payloadStart) break
+            val step = size + (size and 1L)
+            val nextPos = if (step > fileLen - payloadStart) fileLen else payloadStart + step
 
             when (id) {
                 "PROP" -> if (size in 4L..65_536L) {
@@ -307,11 +303,12 @@ internal object ExtendedFastTagReaders {
                     raf.readFully(buf)
                     if (String(buf, 0, 4, Charsets.ISO_8859_1) == "SND ") {
                         var p = 4
-                        while (p + 12 <= buf.size) {
+                        var subChunks = 0
+                        while (p + 12 <= buf.size && ++subChunks <= 256) {
                             val subId = String(buf, p, 4, Charsets.ISO_8859_1)
                             val subSz = TagIo.be64(buf, p + 4)
                             p += 12
-                            if (subSz < 0L || p + subSz > buf.size) break
+                            if (subSz < 0L || subSz > (buf.size - p).toLong()) break
                             when (subId) {
                                 "FS  " -> if (subSz >= 4L) {
                                     val sr = TagIo.be32(buf, p)
@@ -322,7 +319,9 @@ internal object ExtendedFastTagReaders {
                                     if (ch in 1..16) channels = ch
                                 }
                             }
-                            p += (subSz + (subSz and 1L)).toInt()
+                            val step = subSz + (subSz and 1L)
+                            if (step > (buf.size - p).toLong()) break
+                            p += step.toInt()
                         }
                     }
                 }
@@ -331,11 +330,12 @@ internal object ExtendedFastTagReaders {
                     val buf = ByteArray(size.toInt())
                     raf.readFully(buf)
                     var p = 0
-                    while (p + 12 <= buf.size) {
+                    var subChunks = 0
+                    while (p + 12 <= buf.size && ++subChunks <= 256) {
                         val subId = String(buf, p, 4, Charsets.ISO_8859_1)
                         val subSz = TagIo.be64(buf, p + 4)
                         p += 12
-                        if (subSz < 0L || p + subSz > buf.size) break
+                        if (subSz < 0L || subSz > (buf.size - p).toLong()) break
                         if ((subId == "DITI" || subId == "DIAR") && subSz >= 4L) {
                             val strLen = TagIo.be32(buf, p)
                             if (strLen in 1..(subSz - 4L).toInt()) {
@@ -346,14 +346,14 @@ internal object ExtendedFastTagReaders {
                                 }
                             }
                         }
-                        p += (subSz + (subSz and 1L)).toInt()
+                        val step = subSz + (subSz and 1L)
+                        if (step > (buf.size - p).toLong()) break
+                        p += step.toInt()
                     }
                 }
                 "ID3 ", "id3 " -> if (size in 10L..TagCodecLimits.MAX_METADATA_BYTES.toLong()) {
-                    val raw = ByteArray(size.toInt())
-                    raf.readFully(raw)
-                    hasId3 = true
-                    id3 = FastAudioTagReader.readId3v2(ByteArrayInputStream(raw))
+                    id3 = FastAudioTagReader.readId3v2FromRandomAccessFile(raf, payloadStart, size)
+                    hasId3 = id3 != null
                 }
             }
             pos = nextPos
@@ -432,7 +432,7 @@ internal object ExtendedFastTagReaders {
                 if (keyEnd >= buf.size) break
                 val key = String(buf, pos, keyEnd - pos, Charsets.US_ASCII).uppercase(Locale.ROOT)
                 pos = keyEnd + 1
-                if (pos + valLen > buf.size) break
+                if (valLen > buf.size - pos) break
                 val itemType = (flags ushr 1) and 0x03
                 if (itemType == 0) { // UTF-8 text (APEv2 separates multiple values with NUL)
                     val raw = String(buf, pos, valLen, Charsets.UTF_8)
@@ -457,25 +457,46 @@ internal object ExtendedFastTagReaders {
             }
         }
 
+        val aTitle = map["TITLE"]
+        val aArtist = map["ARTIST"]
+        val aAlbum = map["ALBUM"]
+        val aAlbumArtist = map["ALBUM ARTIST"] ?: map["ALBUMARTIST"]
+        val aTitleSort = map["TITLESORT"]
+        val aArtistSort = map["ARTISTSORT"]
+        val aAlbumSort = map["ALBUMSORT"]
+        val aAlbumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM ARTIST SORT"]
+        val aTrack = FastAudioTagReader.parseNumber(map["TRACK"])
+        val aDisc = FastAudioTagReader.parseNumber(map["DISC"])
+        val aGenre = FastAudioTagReader.cleanId3Genre(map["GENRE"])
+        val aYear = FastAudioTagReader.parseYear(
+            map["YEAR"] ?: map["DATE"] ?: map["ORIGINALDATE"] ?: map["RELEASE DATE"] ?: map["RECORD DATE"],
+        )
+        val aRgTrack = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"])
+        val aRgAlbum = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_ALBUM_GAIN"])
+        val aRgTrackPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_TRACK_PEAK"])
+        val aRgAlbumPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_ALBUM_PEAK"])
+        val hasParsedApeTag = aTitle != null || aArtist != null || aAlbum != null || aAlbumArtist != null ||
+            aTitleSort != null || aArtistSort != null || aAlbumSort != null || aAlbumArtistSort != null ||
+            aTrack != null || aDisc != null || aGenre != null || aYear != null ||
+            aRgTrack != null || aRgAlbum != null || aRgTrackPeak != null || aRgAlbumPeak != null
+        if (!hasParsedApeTag) return null
         FastTags(
-            title = map["TITLE"],
-            artist = map["ARTIST"],
-            album = map["ALBUM"],
-            albumArtist = map["ALBUM ARTIST"] ?: map["ALBUMARTIST"],
-            titleSort = map["TITLESORT"],
-            artistSort = map["ARTISTSORT"],
-            albumSort = map["ALBUMSORT"],
-            albumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM ARTIST SORT"],
-            trackNumber = FastAudioTagReader.parseNumber(map["TRACK"]),
-            discNumber = FastAudioTagReader.parseNumber(map["DISC"]),
-            genre = FastAudioTagReader.cleanId3Genre(map["GENRE"]),
-            year = FastAudioTagReader.parseYear(
-                map["YEAR"] ?: map["DATE"] ?: map["ORIGINALDATE"] ?: map["RELEASE DATE"] ?: map["RECORD DATE"],
-            ),
-            replayGainTrackDb = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"]),
-            replayGainAlbumDb = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_ALBUM_GAIN"]),
-            replayGainTrackPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_TRACK_PEAK"]),
-            replayGainAlbumPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_ALBUM_PEAK"]),
+            title = aTitle,
+            artist = aArtist,
+            album = aAlbum,
+            albumArtist = aAlbumArtist,
+            titleSort = aTitleSort,
+            artistSort = aArtistSort,
+            albumSort = aAlbumSort,
+            albumArtistSort = aAlbumArtistSort,
+            trackNumber = aTrack,
+            discNumber = aDisc,
+            genre = aGenre,
+            year = aYear,
+            replayGainTrackDb = aRgTrack,
+            replayGainAlbumDb = aRgAlbum,
+            replayGainTrackPeak = aRgTrackPeak,
+            replayGainAlbumPeak = aRgAlbumPeak,
             hasMetadataBlock = true,
         )
     }
@@ -548,26 +569,46 @@ internal object ExtendedFastTagReaders {
 
         val r128Track = comments["R128_TRACK_GAIN"]?.trim()?.toIntOrNull()?.let { it / 256.0f + 5.0f }
         val r128Album = comments["R128_ALBUM_GAIN"]?.trim()?.toIntOrNull()?.let { it / 256.0f + 5.0f }
+        val oggTitle = comments["TITLE"]
+        val oggArtist = comments["ARTIST"]
+        val oggAlbum = comments["ALBUM"]
+        val oggAlbumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"]
+        val oggTitleSort = comments["TITLESORT"]
+        val oggArtistSort = comments["ARTISTSORT"]
+        val oggAlbumSort = comments["ALBUMSORT"]
+        val oggAlbumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"]
+        val oggTrack = FastAudioTagReader.parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"])
+        val oggDisc = FastAudioTagReader.parseNumber(comments["DISCNUMBER"] ?: comments["DISC"])
+        val oggGenre = comments["GENRE"]
+        val oggYear = FastAudioTagReader.parseVorbisYear(comments)
+        val oggRgTrack = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: r128Track
+        val oggRgAlbum = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: r128Album
+        val oggRgTrackPeak = FastAudioTagReader.parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"])
+        val oggRgAlbumPeak = FastAudioTagReader.parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"])
+        val hasParsedOggTag = oggTitle != null || oggArtist != null || oggAlbum != null || oggAlbumArtist != null ||
+            oggTitleSort != null || oggArtistSort != null || oggAlbumSort != null || oggAlbumArtistSort != null ||
+            oggTrack != null || oggDisc != null || oggGenre != null || oggYear != null ||
+            oggRgTrack != null || oggRgAlbum != null || oggRgTrackPeak != null || oggRgAlbumPeak != null
         FastTags(
-            title = comments["TITLE"],
-            artist = comments["ARTIST"],
-            album = comments["ALBUM"],
-            albumArtist = comments["ALBUMARTIST"] ?: comments["ALBUM ARTIST"],
-            titleSort = comments["TITLESORT"],
-            artistSort = comments["ARTISTSORT"],
-            albumSort = comments["ALBUMSORT"],
-            albumArtistSort = comments["ALBUMARTISTSORT"] ?: comments["ALBUM ARTIST SORT"],
-            trackNumber = FastAudioTagReader.parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"]),
-            discNumber = FastAudioTagReader.parseNumber(comments["DISCNUMBER"] ?: comments["DISC"]),
+            title = oggTitle,
+            artist = oggArtist,
+            album = oggAlbum,
+            albumArtist = oggAlbumArtist,
+            titleSort = oggTitleSort,
+            artistSort = oggArtistSort,
+            albumSort = oggAlbumSort,
+            albumArtistSort = oggAlbumArtistSort,
+            trackNumber = oggTrack,
+            discNumber = oggDisc,
             sampleRateHz = sampleRateHz,
             channels = channels,
-            genre = comments["GENRE"],
-            year = FastAudioTagReader.parseVorbisYear(comments),
-            replayGainTrackDb = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: r128Track,
-            replayGainAlbumDb = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: r128Album,
-            replayGainTrackPeak = FastAudioTagReader.parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]),
-            replayGainAlbumPeak = FastAudioTagReader.parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]),
-            hasMetadataBlock = hasComments,
+            genre = oggGenre,
+            year = oggYear,
+            replayGainTrackDb = oggRgTrack,
+            replayGainAlbumDb = oggRgAlbum,
+            replayGainTrackPeak = oggRgTrackPeak,
+            replayGainAlbumPeak = oggRgAlbumPeak,
+            hasMetadataBlock = hasParsedOggTag,
         )
     }
 
@@ -645,10 +686,10 @@ internal object ExtendedFastTagReaders {
                     trackSpec = parseMatroskaTracks(buf)
                 }
                 0x1254C367L -> if (sz <= TagCodecLimits.MAX_METADATA_BYTES) {
-                    hasTagsElem = true
                     val buf = ByteArray(sz.toInt())
                     raf.readFully(buf)
                     parseMatroskaTags(buf, map)
+                    if (map.isNotEmpty()) hasTagsElem = true
                 }
             }
             pos = next
@@ -701,8 +742,8 @@ internal object ExtendedFastTagReaders {
                     trackSpec = parseMatroskaTracks(data.copyOfRange(payloadStart, payloadEnd))
                 }
                 0x1254C367L -> if (complete && sz.first <= TagCodecLimits.MAX_METADATA_BYTES) {
-                    hasTagsElem = true
                     parseMatroskaTags(data.copyOfRange(payloadStart, payloadEnd), map)
+                    if (map.isNotEmpty()) hasTagsElem = true
                 }
                 0x1F43B675L -> break // Reached Cluster (audio payload); stop scanning header stream.
             }
@@ -735,31 +776,53 @@ internal object ExtendedFastTagReaders {
         if (!hasTagsElem && info.durationMs == null && trackSpec.sampleRateHz == null &&
             trackSpec.codec == null && trackSpec.hasVideoTrack == null
         ) return null
+        val mTitle = map["TITLE"] ?: info.title
+        val mArtist = map["ARTIST"]
+        val mAlbum = map["ALBUM"]
+        val mAlbumArtist = map["ALBUM_ARTIST"] ?: map["ALBUMARTIST"]
+        val mTitleSort = map["TITLESORT"] ?: map["TITLE_SORT"] ?: map["SORT_WITH"]
+        val mArtistSort = map["ARTISTSORT"] ?: map["ARTIST_SORT"]
+        val mAlbumSort = map["ALBUMSORT"] ?: map["ALBUM_SORT"]
+        val mAlbumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM_ARTIST_SORT"] ?: map["ALBUM ARTIST SORT"]
+        val mTrack = FastAudioTagReader.parseNumber(map["PART_NUMBER"] ?: map["TRACK"])
+        val mDisc = FastAudioTagReader.parseNumber(map["DISCNUMBER"] ?: map["DISC"])
+        val mGenre = map["GENRE"]
+        val mYear = FastAudioTagReader.parseYear(
+            map["DATE_RELEASED"] ?: map["DATE_RECORDED"] ?: map["ORIGINAL_DATE"]
+                ?: map["RELEASE_DATE"] ?: map["DATE"] ?: map["YEAR"],
+        )
+        val mRgTrack = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"])
+        val mRgAlbum = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_ALBUM_GAIN"])
+        val mRgTrackPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_TRACK_PEAK"])
+        val mRgAlbumPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_ALBUM_PEAK"])
+        val hasParsedMatroskaTag = hasTagsElem && (
+            map["TITLE"] != null || mArtist != null || mAlbum != null || mAlbumArtist != null ||
+                mTitleSort != null || mArtistSort != null || mAlbumSort != null || mAlbumArtistSort != null ||
+                mTrack != null || mDisc != null || mGenre != null || mYear != null ||
+                mRgTrack != null || mRgAlbum != null || mRgTrackPeak != null || mRgAlbumPeak != null
+            )
         return FastTags(
-            title = map["TITLE"] ?: info.title,
-            artist = map["ARTIST"],
-            album = map["ALBUM"],
-            albumArtist = map["ALBUM_ARTIST"] ?: map["ALBUMARTIST"],
-            titleSort = map["TITLESORT"] ?: map["TITLE_SORT"] ?: map["SORT_WITH"],
-            artistSort = map["ARTISTSORT"] ?: map["ARTIST_SORT"],
-            albumSort = map["ALBUMSORT"] ?: map["ALBUM_SORT"],
-            albumArtistSort = map["ALBUMARTISTSORT"] ?: map["ALBUM_ARTIST_SORT"] ?: map["ALBUM ARTIST SORT"],
+            title = mTitle,
+            artist = mArtist,
+            album = mAlbum,
+            albumArtist = mAlbumArtist,
+            titleSort = mTitleSort,
+            artistSort = mArtistSort,
+            albumSort = mAlbumSort,
+            albumArtistSort = mAlbumArtistSort,
             durationMs = info.durationMs,
-            trackNumber = FastAudioTagReader.parseNumber(map["PART_NUMBER"] ?: map["TRACK"]),
-            discNumber = FastAudioTagReader.parseNumber(map["DISCNUMBER"] ?: map["DISC"]),
+            trackNumber = mTrack,
+            discNumber = mDisc,
             sampleRateHz = trackSpec.sampleRateHz,
             bitsPerSample = trackSpec.bitsPerSample,
             channels = trackSpec.channels,
-            genre = map["GENRE"],
-            year = FastAudioTagReader.parseYear(
-                map["DATE_RELEASED"] ?: map["DATE_RECORDED"] ?: map["ORIGINAL_DATE"]
-                    ?: map["RELEASE_DATE"] ?: map["DATE"] ?: map["YEAR"],
-            ),
-            replayGainTrackDb = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"]),
-            replayGainAlbumDb = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_ALBUM_GAIN"]),
-            replayGainTrackPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_TRACK_PEAK"]),
-            replayGainAlbumPeak = FastAudioTagReader.parseReplayGainPeak(map["REPLAYGAIN_ALBUM_PEAK"]),
-            hasMetadataBlock = hasTagsElem,
+            genre = mGenre,
+            year = mYear,
+            replayGainTrackDb = mRgTrack,
+            replayGainAlbumDb = mRgAlbum,
+            replayGainTrackPeak = mRgTrackPeak,
+            replayGainAlbumPeak = mRgAlbumPeak,
+            hasMetadataBlock = hasParsedMatroskaTag,
             codec = trackSpec.codec,
             isLossless = trackSpec.isLossless,
             hasVideoTrack = trackSpec.hasVideoTrack,

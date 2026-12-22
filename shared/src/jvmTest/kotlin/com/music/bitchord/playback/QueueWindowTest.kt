@@ -163,7 +163,7 @@ class QueueWindowTest {
 
     @Test
     fun upcomingAndSlicesRemainBoundedForLargeContexts() {
-        for (size in listOf(100, 1_000, 10_000)) {
+        for (size in listOf(150, 1_000, 10_000)) {
             val window = QueueWindow(size, shuffleSeed = size.toLong()).startAt(size / 2, shuffle = true)
             assertEquals(WINDOW_AHEAD, window.upcoming(10_000).size)
             assertEquals(size - window.cursor - 1, window.slice(window.cursor + 1, 10_000).size)

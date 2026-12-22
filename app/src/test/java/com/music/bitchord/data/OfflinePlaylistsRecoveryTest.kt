@@ -139,4 +139,37 @@ class OfflinePlaylistsRecoveryTest {
 
         assertEquals(raw, prefs.getString("playlists_json", null))
     }
+
+    @Test
+    fun `null numeric fields in json decode cleanly and reorder preserves duplicates without resurrecting deletes`() {
+        val raw = """
+            [
+              {"id":"liked","title":"Liked songs","songs":[]},
+              {"id":"p1","title":"Mix","songs":[
+                {"videoId":"v1","title":"Song 1","artist":"Artist","localUri":"file:///a.flac","addedOrd":null,"track":null,"clipStartMs":null}
+              ]}
+            ]
+        """.trimIndent()
+        val prefs = FakeSharedPreferences(mapOf("playlists_json" to raw))
+        OfflinePlaylists.initForTesting(prefs, asyncLoad = false)
+        assertEquals(1, OfflinePlaylists.get("local:offline:p1")?.songs?.size)
+
+        // Blank title create falls back cleanly instead of producing an empty name.
+        val created = OfflinePlaylists.create("   ")
+        assertTrue(created.title.isNotBlank())
+
+        // Reorder preserves intentional duplicates and never resurrects concurrently deleted songs.
+        val sA = Song(videoId = "a", title = "A", artist = "X", thumbnailUrl = null, localUri = "file:///a.flac")
+        val sB = Song(videoId = "b", title = "B", artist = "X", thumbnailUrl = null, localUri = "file:///b.flac")
+        val dupPlaylist = OfflinePlaylists.create("DupTest", listOf(sA, sB))
+        OfflinePlaylists.add(listOf(dupPlaylist.id), listOf(sA), allowDuplicates = true)
+        val before = OfflinePlaylists.get(dupPlaylist.browseId)!!.songs
+        assertEquals(3, before.size) // [A1, B, A2]
+
+        // Delete B concurrently while drag reorder only knows about [A1, B, A2] -> [A2, B, A1]
+        OfflinePlaylists.remove(dupPlaylist.browseId, before[1])
+        OfflinePlaylists.reorder(dupPlaylist.browseId, listOf(before[2], before[1], before[0]), before)
+        val after = OfflinePlaylists.get(dupPlaylist.browseId)!!.songs
+        assertEquals(listOf(before[2].playlistAddedOrdinal, before[0].playlistAddedOrdinal), after.map { it.playlistAddedOrdinal })
+    }
 }

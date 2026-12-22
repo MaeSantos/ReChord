@@ -317,9 +317,20 @@ internal fun VinylDisc(
     wholeDisc: Boolean = false,
     /** Set in the Tape Deck layout: draw this song's tape instead of a record. */
     tapeDeck: com.music.bitchord.data.model.Song? = null,
-    /** In the Tape Deck layout: whether this is the playing song's reel set (it plays the reload). */
+    /** In the Tape Deck and Speaker layouts: whether this is the playing song's reel set (it plays the reload). */
     tapeDeckCurrent: Boolean = false,
+    /** Set in the Speaker layout: draw a speaker driver instead of a record. */
+    speaker: Boolean = false,
+    /** In the Speaker layout: the colour the background is showing, for the playing song's speaker. */
+    speakerTone: (() -> Color)? = null,
 ) {
+    if (speaker) {
+        SpeakerDriver(
+            artwork, trackKey, palette, spin, modifier, labelPlacement, coverAlpha, mountTopInset, maxDiscBottom,
+            landscape, dropElevation, wholeDisc, tapeDeckCurrent, tone = speakerTone,
+        )
+        return
+    }
     if (tapeDeck != null) {
         TapeDeck(
             tapeDeck, artwork, trackKey, palette, spin, shown, seeking, modifier, labelPlacement,
@@ -1001,7 +1012,16 @@ internal fun VinylTonearm(
     wholeDisc: Boolean = false,
     /** Set in the Tape Deck layout: scrub across the tape window instead of drawing an arm. */
     tapeDeck: Boolean = false,
+    /** Set in the Speaker layout: draw the seek arc round the speaker instead of an arm. */
+    speaker: Boolean = false,
 ) {
+    if (speaker) {
+        SpeakerScrubber(
+            shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, mountTopInset, maxDiscBottom,
+            landscape, recordLanded, onNeedleSeated, wholeDisc,
+        )
+        return
+    }
     if (tapeDeck) {
         TapeDeckScrubber(
             shown, onScrub, onFinish, onCancel, onSeeking, reduced, modifier, durationMs, mountTopInset, maxDiscBottom,

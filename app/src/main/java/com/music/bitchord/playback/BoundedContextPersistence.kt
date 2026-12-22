@@ -870,7 +870,7 @@ object BoundedContextPersistence {
     private const val MAX_CANONICAL_SONGS = 100_000
     private const val MAX_PHYSICAL_ENTRIES = 100_000
     private const val MAX_HISTORY = 25
-    private const val MAX_CONTEXT_UPCOMING = 25
+    private const val MAX_CONTEXT_UPCOMING = 50
     private const val PREFS_NAME = "bitchord_bounded_context"
     private const val DIR_NAME = "bounded_context"
     private const val CONTEXT_FILE = "context.json"

@@ -207,6 +207,44 @@ class ArtistShelfSearchTest {
         assertTrue(loadingAlbum.showSort)
         assertFalse(loadingAlbum.showMore)
         assertTrue(loadingAlbum.showProfile)
+
+        // Empty playlist detail: More (...) stays visible so users can Rename/Delete empty playlists
+        val emptyPlaylist = resolveDetailTopBarFlags(
+            isLibraryShowAll = false,
+            libraryShowAllHasItems = false,
+            hasActiveArtistShelf = false,
+            activeArtistShelfHasItems = false,
+            isReleaseDetail = true,
+            isLocalDetail = false,
+            isLocalArtistDetail = false,
+            hasActiveLocalPage = true,
+            releaseHasSongs = false,
+            isOnlineArtistChannel = false,
+            showLibraryHistory = false,
+            showHomeUpdate = false,
+            isPlaylistDetail = true,
+        )
+        assertFalse(emptyPlaylist.showSearch)
+        assertTrue(emptyPlaylist.showSort)
+        assertTrue(emptyPlaylist.showMore)
+
+        // Empty Library Show All hides both Search and Sort
+        val emptyLibraryShowAll = resolveDetailTopBarFlags(
+            isLibraryShowAll = true,
+            libraryShowAllHasItems = false,
+            hasActiveArtistShelf = false,
+            activeArtistShelfHasItems = false,
+            isReleaseDetail = false,
+            isLocalDetail = false,
+            isLocalArtistDetail = false,
+            hasActiveLocalPage = false,
+            releaseHasSongs = false,
+            isOnlineArtistChannel = false,
+            showLibraryHistory = false,
+            showHomeUpdate = false,
+        )
+        assertFalse(emptyLibraryShowAll.showSearch)
+        assertFalse(emptyLibraryShowAll.showSort)
     }
 
     @Test

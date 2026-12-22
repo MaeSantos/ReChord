@@ -1153,11 +1153,20 @@ private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSigne
 fun TvDiscordDialog(onDismiss: () -> Unit) {
     val enabled by AppSettings.discordRpcEnabled.collectAsState()
     val savedToken by AppSettings.discordToken.collectAsState()
+    val sessionExpired by AppSettings.discordSessionExpired.collectAsState()
     var token by remember { mutableStateOf(savedToken) }
+    val active = enabled && savedToken.isNotBlank()
+    val cleanedSaved = savedToken.trim().trim('"').trim()
+    val cleanedToken = token.trim().trim('"').trim()
+    val tokenChanged = cleanedToken.isNotBlank() && cleanedToken != cleanedSaved
 
     TvDialog(
         title = "Discord",
-        message = "Show what you're listening to in your Discord status.",
+        message = if (sessionExpired && savedToken.isNotBlank()) {
+            "Session expired — paste a new Discord token to reconnect."
+        } else {
+            "Show what you're listening to in your Discord status."
+        },
         onDismissRequest = onDismiss,
     ) {
         TvTextField(
@@ -1167,15 +1176,39 @@ fun TvDiscordDialog(onDismiss: () -> Unit) {
             modifier = Modifier.tvInitialFocus(),
         )
         Spacer(modifier = Modifier.height(16.dp))
-        TvDialogButton(
-            text = if (enabled) "Turn Off" else "Turn On",
-            enabled = enabled || token.isNotBlank(),
-            onClick = {
-                AppSettings.setDiscordToken(token)
-                AppSettings.setDiscordRpcEnabled(!enabled)
-                onDismiss()
-            },
-        )
+        if (active && (tokenChanged || sessionExpired)) {
+            TvDialogButton(
+                text = if (sessionExpired) "Reconnect" else "Save Token",
+                enabled = cleanedToken.isNotBlank() && (!sessionExpired || tokenChanged),
+                onClick = {
+                    AppSettings.setDiscordToken(cleanedToken)
+                    AppSettings.setDiscordRpcEnabled(true)
+                    onDismiss()
+                },
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            TvDialogButton(
+                text = "Turn Off",
+                onClick = {
+                    AppSettings.setDiscordRpcEnabled(false)
+                    onDismiss()
+                },
+            )
+        } else {
+            TvDialogButton(
+                text = if (active) "Turn Off" else "Turn On",
+                enabled = active || cleanedToken.isNotBlank(),
+                onClick = {
+                    if (active) {
+                        AppSettings.setDiscordRpcEnabled(false)
+                    } else {
+                        AppSettings.setDiscordToken(cleanedToken)
+                        AppSettings.setDiscordRpcEnabled(true)
+                    }
+                    onDismiss()
+                },
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         TvDialogButton(text = "Cancel", onClick = onDismiss)
     }

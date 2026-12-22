@@ -85,6 +85,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun readVisualizerSpectrum(out: FloatArray): Boolean =
         com.music.bitchord.playback.audio.PosterSpectrumTap.read(out)
 
+    override fun readVisualizerBass(): Float =
+        com.music.bitchord.playback.audio.PosterSpectrumTap.readBass()
+
     override val lyricsAutoSync get() = autoSyncEngine.state
 
     override fun startLyricsAutoSync(
@@ -131,6 +134,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             NowPlayingLayout.VINYL -> AppSettings.hideVinylVolumeBar
             NowPlayingLayout.POSTER -> AppSettings.hidePosterVolumeBar
             NowPlayingLayout.TAPE_DECK -> AppSettings.hideTapeDeckVolumeBar
+            NowPlayingLayout.SPEAKER -> AppSettings.hideSpeakerVolumeBar
         }
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
         override val lastPlayerScreen get() = AppSettings.lastPlayerScreen
@@ -141,6 +145,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val posterAnimatedArtwork get() = AppSettings.posterAnimatedArtwork
         override val vinylLandscapeFullDisc get() = AppSettings.vinylLandscapeFullDisc
         override val tapeDeckAppearance get() = AppSettings.tapeDeckAppearance
+        override val speakerAppearance get() = AppSettings.speakerAppearance
         override val tapeDeckWholeReels get() = AppSettings.tapeDeckWholeReels
         override val tapeDeckReelsLevel get() = AppSettings.tapeDeckReelsLevel
         override val playerTheme get() = AppSettings.playerTheme
@@ -210,8 +215,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
                 AppSettings.preferMusicOnly,
                 ListenTogether.state,
                 MusicOnlyPlayback.keptVideoIds,
+                MusicOnlyPlayback.hiddenVideoIds,
                 MusicVideoEngine.noPictureIds,
-            ) { _, _, _, _ -> Unit }.collect {
+            ) { _, _, _, _, _ -> Unit }.collect {
                 main.post { videoVisibilityVersion.intValue += 1 }
             }
         }
@@ -229,6 +235,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = MusicVideoEngine.quality
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
+
+    override val musicVideoSquareAspect: StateFlow<Boolean> get() = AppSettings.videoSquareAspect
+
+    override fun setMusicVideoSquareAspect(square: Boolean) = AppSettings.setVideoSquareAspect(square)
 
     @Composable
     override fun rememberRemoteArtworkUrl(song: Song?): String? =

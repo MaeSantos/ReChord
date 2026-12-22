@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import com.music.bitchord.data.AppleCatalogue
+import com.music.bitchord.data.PlaylistMembershipIndex
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -26,8 +27,17 @@ object AndroidAppUiHost : AppUiHost {
         state
     }
 
+    private val playlistMemberKeys: State<Set<String>> by lazy(LazyThreadSafetyMode.NONE) {
+        val state = mutableStateOf(PlaylistMembershipIndex.memberKeys.value)
+        MainScope().launch { PlaylistMembershipIndex.memberKeys.collect { state.value = it } }
+        state
+    }
+
     @Composable
     override fun downloadedIds(): Set<String> = savedIds.value
+
+    @Composable
+    override fun inPlaylistKeys(): Set<String> = playlistMemberKeys.value
 
     override suspend fun releaseMotion(album: String, artist: String): CanvasArtwork? {
         if (AppSettings.appMode.value == com.music.bitchord.data.settings.AppMode.LOCAL_ONLY ||

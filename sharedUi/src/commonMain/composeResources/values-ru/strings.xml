@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Винил</string>
     <string name="layout_poster">Постер</string>
     <string name="layout_tape_deck">Магнитофон</string>
+    <string name="layout_speaker">Динамик</string>
+    <string name="speaker_cone_finish">Материал диффузора</string>
+    <string name="speaker_finish_paper">Бумага</string>
+    <string name="speaker_finish_woven">Тканый</string>
+    <string name="speaker_color">Цвет динамика</string>
+    <string name="speaker_color_graphite">Графит</string>
     <string name="apply_layout">Применить</string>
     <string name="video_mode">Режим видео</string>
     <string name="video_searching">Поиск клипа…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Следуй за ритмом</string>
     <string name="enter_full_screen">Полный экран</string>
     <string name="exit_full_screen">Выйти из полноэкранного режима</string>
+    <string name="video_aspect_square">Квадратное видео</string>
+    <string name="video_aspect_original">Исходное соотношение сторон</string>
     <string name="vinyl_appearance">Внешний вид винила</string>
     <string name="vinyl_color">Цвет пластинки</string>
     <string name="vinyl_black">Чёрный</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Цвет ленты</string>
     <string name="tape_deck_tape_brown">Классический коричневый</string>
     <string name="tape_deck_tape_black">Угольно-чёрный</string>
+    <string name="already_in_playlist">Уже в плейлисте</string>
 </resources>

@@ -9,16 +9,21 @@ class PartyQueueTierTest {
 
     @Test
     fun aSongQueuedOnPurposeIsSharedWithTheParty() {
-        assertTrue(QueueTier.USER_QUEUE.isSharedInParty())
+        assertTrue(QueueTier.USER_QUEUE.isSharedInParty(partyAutoplayEnabled = false))
+        assertTrue(QueueTier.USER_QUEUE.isSharedInParty(partyAutoplayEnabled = true))
+        assertTrue(QueueTier.APPEND_QUEUE.isSharedInParty(partyAutoplayEnabled = false))
+        assertTrue(QueueTier.APPEND_QUEUE.isSharedInParty(partyAutoplayEnabled = true))
     }
 
     @Test
     fun theRestOfAPlaylistOrAlbumStaysOut() {
-        assertFalse(QueueTier.CONTEXT.isSharedInParty())
+        assertFalse(QueueTier.CONTEXT.isSharedInParty(partyAutoplayEnabled = false))
+        assertFalse(QueueTier.CONTEXT.isSharedInParty(partyAutoplayEnabled = true))
     }
 
     @Test
-    fun suggestedSongsStayOut() {
-        assertFalse(QueueTier.AUTOPLAY.isSharedInParty())
+    fun suggestedSongsAreSharedOnlyWhenPartyAutoplayIsEnabled() {
+        assertFalse(QueueTier.AUTOPLAY.isSharedInParty(partyAutoplayEnabled = false))
+        assertTrue(QueueTier.AUTOPLAY.isSharedInParty(partyAutoplayEnabled = true))
     }
 }

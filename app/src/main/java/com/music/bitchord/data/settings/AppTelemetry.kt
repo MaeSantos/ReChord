@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
- * Anonymous active-device ping, throttled to at most once every 12 hours.
+ * Anonymous active-device ping, throttled to at most once per UTC day with failure backoff.
  * Sends only a one-way salted SHA-256 of the app-scoped Android ID so
  * reinstalls are not double-counted and no personal information leaves the device.
  */
@@ -58,7 +58,7 @@ object AppTelemetry {
         uri.toURL()
     }.getOrNull()
 
-    private fun postPing(baseUrl: URL, id: String): Boolean = runCatching {
+    private fun postPing(baseUrl: URL, id: String): PingOutcome = runCatching {
         val endpoint = URL(baseUrl.toString().trimEnd('/') + "/api/stats/ping")
         val connection = endpoint.openConnection() as HttpsURLConnection
         try {
@@ -70,11 +70,11 @@ object AppTelemetry {
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             val body = JSONObject().put("id", id).toString().toByteArray(Charsets.UTF_8)
             connection.outputStream.use { it.write(body) }
-            connection.responseCode in 200..299
+            if (connection.responseCode in 200..299) PingOutcome.SUCCESS else PingOutcome.SERVER_ERROR
         } finally {
             connection.disconnect()
         }
-    }.getOrDefault(false)
+    }.getOrDefault(PingOutcome.NETWORK_ERROR)
 
     private class PrefsTelemetryStore(
         private val context: Context,
@@ -83,6 +83,10 @@ object AppTelemetry {
         override var lastPingMs: Long
             get() = prefs.getLong(KEY_LAST_PING_MS, 0L)
             set(value) = prefs.edit().putLong(KEY_LAST_PING_MS, value).apply()
+
+        override var retryAfterMs: Long
+            get() = prefs.getLong(KEY_RETRY_AFTER_MS, 0L)
+            set(value) = prefs.edit().putLong(KEY_RETRY_AFTER_MS, value).apply()
 
         @SuppressLint("HardwareIds")
         override fun deviceId(): String {
@@ -102,33 +106,63 @@ object AppTelemetry {
     private const val PREFS_NAME = "bitchord_settings"
     private const val SALT = "rechord-stats-v1:"
     internal const val KEY_LAST_PING_MS = "telemetry_last_ping_ms"
+    internal const val KEY_RETRY_AFTER_MS = "telemetry_retry_after_ms"
     internal const val KEY_FALLBACK_ID = "telemetry_fallback_id"
+}
+
+internal enum class PingOutcome {
+    SUCCESS,
+    SERVER_ERROR,
+    NETWORK_ERROR,
 }
 
 internal interface TelemetryStore {
     var lastPingMs: Long
+    var retryAfterMs: Long
     fun deviceId(): String
 }
 
 internal class AppTelemetryEngine(
     private val store: TelemetryStore,
-    private val sendPing: (String) -> Boolean,
+    private val sendPing: (String) -> PingOutcome,
     private val now: () -> Long,
 ) {
     private val mutex = Mutex()
+    private var networkRetryAfterMs: Long = 0L
 
     suspend fun pingIfDue(): Boolean = mutex.withLock {
         val current = now()
         val last = store.lastPingMs
         val sameUtcDay = last > 0L && (current / DAY_MS) == (last / DAY_MS)
-        if (last > 0L && current >= last && sameUtcDay && current - last < PING_INTERVAL_MS) return false
-        val ok = sendPing(store.deviceId())
-        if (ok) store.lastPingMs = current
-        ok
+        if (sameUtcDay) return false
+        val serverRetryAfter = store.retryAfterMs
+        if (serverRetryAfter > current && serverRetryAfter <= current + SERVER_ERROR_BACKOFF_MS) {
+            return false
+        }
+        if (networkRetryAfterMs > current && networkRetryAfterMs <= current + NETWORK_ERROR_BACKOFF_MS) {
+            return false
+        }
+        return when (sendPing(store.deviceId())) {
+            PingOutcome.SUCCESS -> {
+                store.lastPingMs = current
+                if (store.retryAfterMs != 0L) store.retryAfterMs = 0L
+                networkRetryAfterMs = 0L
+                true
+            }
+            PingOutcome.SERVER_ERROR -> {
+                store.retryAfterMs = current + SERVER_ERROR_BACKOFF_MS
+                false
+            }
+            PingOutcome.NETWORK_ERROR -> {
+                networkRetryAfterMs = current + NETWORK_ERROR_BACKOFF_MS
+                false
+            }
+        }
     }
 
-    private companion object {
-        const val PING_INTERVAL_MS = 12L * 60 * 60 * 1000
+    internal companion object {
         const val DAY_MS = 24L * 60 * 60 * 1000
+        const val SERVER_ERROR_BACKOFF_MS = 6L * 60 * 60 * 1000
+        const val NETWORK_ERROR_BACKOFF_MS = 15L * 60 * 1000
     }
 }

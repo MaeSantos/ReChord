@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -1175,17 +1176,18 @@ private fun rememberQueueDrag(
     val direction = drag.autoScrollDir
     LaunchedEffect(drag, direction) {
         if (direction == 0) return@LaunchedEffect
-        listState.scroll {
-            var previous = withFrameNanos { it }
-            while (true) {
-                val now = withFrameNanos { it }
-                // A dropped frame paid back in full lands as a lurch, so it isn't.
-                val seconds = ((now - previous) / 1_000_000_000f).coerceAtMost(1f / 30f)
-                previous = now
-                // Nowhere left to scroll: let go of the list rather than spin.
-                if (scrollBy(drag.autoScrollSpeed * seconds) == 0f) break
-                drag.scrolled()
-            }
+        var previous = withFrameNanos { it }
+        while (drag.autoScrollDir == direction) {
+            val now = withFrameNanos { it }
+            val seconds = ((now - previous) / 1_000_000_000f).coerceAtMost(1f / 30f)
+            previous = now
+            // Release scroll ownership between frames so the top-of-section
+            // anchor can remeasure the list without cancelling the drag loop.
+            val scrolled = listState.scrollBy(drag.autoScrollSpeed * seconds)
+            drag.scrolled()
+            if (scrolled == 0f &&
+                !(if (direction < 0) listState.canScrollBackward else listState.canScrollForward)
+            ) break
         }
     }
     return drag

@@ -721,6 +721,7 @@ fun SettingsScreen(
                 prefs = prefs,
                 search = search,
                 localOnly = localOnly,
+                onOpenChoice = onOpenChoice,
             )
         }
 

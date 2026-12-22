@@ -10,41 +10,77 @@ data class Identify(
     val capabilities: Int,
     @SerialName("compress")
     val compress: Boolean,
-    @SerialName("largeThreshold")
-    val largeThreshold: Int,
     @SerialName("properties")
     val properties: Properties,
     @SerialName("client_state")
     val clientState: ClientState = ClientState(),
     @SerialName("presence")
     val presence: Presence? = null,
-    @SerialName("shard")
-    val shard: List<Int> = listOf(0, 1),
     @SerialName("token")
     val token: String,
 ) {
     companion object {
+        const val DEFAULT_CAPABILITIES = 16381
+
         fun String.toIdentifyPayload(
-            os: String = "Android",
-            browser: String = "Discord Android",
-            device: String = "Generic Android Device",
+            properties: Properties,
+            status: String = "online",
         ) = Identify(
-            capabilities = 16381,
+            capabilities = DEFAULT_CAPABILITIES,
             compress = false,
-            largeThreshold = 100,
-            properties = Properties(
-                os = os,
-                browser = browser,
-                device = device,
-            ),
+            properties = properties,
             presence = Presence(
-                status = "online",
+                status = status,
                 since = 0,
                 activities = emptyList(),
                 afk = false,
             ),
             token = this,
         )
+
+        fun String.toIdentifyPayload(
+            os: String = "Android",
+            browser: String = "Discord Android",
+            device: String = "Generic Android Device",
+            status: String = "online",
+        ) = toIdentifyPayload(
+            properties = Properties(
+                os = os,
+                browser = browser,
+                device = device,
+            ),
+            status = status,
+        )
+    }
+}
+
+/**
+ * Gateway v10 IDENTIFY payload for Discord Social SDK OAuth2 Bearer tokens
+ * (`openid sdk.social_layer_presence`). Uses `intents = 0` and `"Bearer <token>"`.
+ */
+@Serializable
+data class OAuthIdentify(
+    @SerialName("token")
+    val token: String,
+    @SerialName("intents")
+    val intents: Int = 0,
+    @SerialName("properties")
+    val properties: Properties,
+    @SerialName("compress")
+    val compress: Boolean = false,
+) {
+    companion object {
+        fun String.toOAuthIdentifyPayload(
+            properties: Properties,
+        ): OAuthIdentify {
+            val bearerToken = if (startsWith("Bearer ")) this else "Bearer $this"
+            return OAuthIdentify(
+                token = bearerToken,
+                intents = 0,
+                properties = properties,
+                compress = false,
+            )
+        }
     }
 }
 
@@ -74,4 +110,8 @@ data class Properties(
     val device: String,
     @SerialName("os")
     val os: String,
-)
+) {
+    companion object {
+        const val DEFAULT_ANDROID_USER_AGENT = "Discord-Android/314013;RNA"
+    }
+}

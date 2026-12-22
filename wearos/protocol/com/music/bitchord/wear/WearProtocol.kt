@@ -166,6 +166,12 @@ object WearProtocol {
     /** The phone player's own mesh colours, ARGB, so the watch never runs Palette. */
     const val KEY_COLORS = "colors"
 
+    /**
+     * The phone player's ink for this cover, ARGB: what its text, glyphs and bars
+     * are drawn in. Absent when the phone draws them white, or predates this key.
+     */
+    const val KEY_ACCENT = "accent"
+
     /** A small JPEG of the cover, as an Asset. */
     const val KEY_ART = "art"
 

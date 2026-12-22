@@ -1008,7 +1008,23 @@ private fun ReleaseHeader(
             enter = actionsEnter,
             exit = actionsExit,
         ) {
-            if (songs.isNotEmpty()) Column {
+            val emptySaveableLibrary = if (songs.isEmpty()) page.library?.takeIf { onToggleLibrary != null } else null
+            if (songs.isEmpty() && emptySaveableLibrary != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(if (compactLandscape) 10.dp else 18.dp))
+                    CircleIconButton(
+                        icon = if (emptySaveableLibrary.saved) BitChordIcons.Check else BitChordIcons.Plus,
+                        contentDescription = if (emptySaveableLibrary.saved) {
+                            stringResource(R.string.remove_from_library)
+                        } else {
+                            stringResource(R.string.add_to_library)
+                        },
+                        onClick = { onToggleLibrary?.invoke() },
+                        haptic = if (emptySaveableLibrary.saved) Haptic.ToggleOff else Haptic.ToggleOn,
+                        size = actionButtonSize,
+                    )
+                }
+            } else if (songs.isNotEmpty()) Column {
                 // Only where YouTube said the release can be saved and the caller
                 // is willing to take the write — see [onToggleLibrary].
                 val library = page.library?.takeIf { onToggleLibrary != null }

@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinilo</string>
     <string name="layout_poster">Póster</string>
     <string name="layout_tape_deck">Magnetófono</string>
+    <string name="layout_speaker">Altavoz</string>
+    <string name="speaker_cone_finish">Acabado del cono</string>
+    <string name="speaker_finish_paper">Papel</string>
+    <string name="speaker_finish_woven">Tejido</string>
+    <string name="speaker_color">Color del altavoz</string>
+    <string name="speaker_color_graphite">Grafito</string>
     <string name="apply_layout">Aplicar</string>
     <string name="video_mode">Modo de vídeo</string>
     <string name="video_searching">Buscando un vídeo musical…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Sigue el ritmo</string>
     <string name="enter_full_screen">Pantalla completa</string>
     <string name="exit_full_screen">Salir de pantalla completa</string>
+    <string name="video_aspect_square">Vídeo cuadrado</string>
+    <string name="video_aspect_original">Relación de aspecto original</string>
     <string name="vinyl_appearance">Aspecto del vinilo</string>
     <string name="vinyl_color">Color del disco</string>
     <string name="vinyl_black">Negro</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Color de la cinta</string>
     <string name="tape_deck_tape_brown">Marrón clásico</string>
     <string name="tape_deck_tape_black">Negro azabache</string>
+    <string name="already_in_playlist">Ya está en la lista</string>
 </resources>

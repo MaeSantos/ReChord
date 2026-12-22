@@ -63,6 +63,7 @@ fun nowPlayingLayoutLabel(layout: NowPlayingLayout): String = stringResource(
         NowPlayingLayout.VINYL -> Res.string.layout_vinyl
         NowPlayingLayout.POSTER -> Res.string.layout_poster
         NowPlayingLayout.TAPE_DECK -> Res.string.layout_tape_deck
+        NowPlayingLayout.SPEAKER -> Res.string.layout_speaker
     },
 )
 
@@ -363,8 +364,8 @@ private fun LayoutPreview(
                         statusScrimAlpha = 0f, pane = PlayerPane.Main, lyricsPane = {}, queuePane = {},
                         lyrics = {
                             Text(
-                                line, color = palette, maxLines = if (layout == NowPlayingLayout.VINYL || layout == NowPlayingLayout.TAPE_DECK) 1 else 3,
-                                style = if (layout == NowPlayingLayout.VINYL || layout == NowPlayingLayout.TAPE_DECK) MaterialTheme.typography.titleMedium
+                                line, color = palette, maxLines = if (isDeck(layout)) 1 else 3,
+                                style = if (isDeck(layout)) MaterialTheme.typography.titleMedium
                                 else MaterialTheme.typography.headlineLarge,
                             )
                         },

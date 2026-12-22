@@ -93,7 +93,7 @@ fun AmbientPlayer(np: NowPlaying, ambient: Ambient) {
             )
             Text(
                 text = np.artist,
-                style = WearType.subtitle,
+                style = WearType.body,
                 color = secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -115,5 +115,5 @@ fun AmbientPlayer(np: NowPlaying, ambient: Ambient) {
     }
 }
 
-/** ic_logo's viewport, 730 x 484 — as the phone's Home draws it. */
-private const val LOGO_ASPECT = 730f / 484f
+/** ic_logo's viewport, 256 x 256 — as the phone's Home draws it. */
+private const val LOGO_ASPECT = 1f

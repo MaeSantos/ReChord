@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Plak</string>
     <string name="layout_poster">Poster</string>
     <string name="layout_tape_deck">Teyp</string>
+    <string name="layout_speaker">Hoparlör</string>
+    <string name="speaker_cone_finish">Diyafram yüzeyi</string>
+    <string name="speaker_finish_paper">Kağıt</string>
+    <string name="speaker_finish_woven">Dokuma</string>
+    <string name="speaker_color">Hoparlör rengi</string>
+    <string name="speaker_color_graphite">Grafit</string>
     <string name="apply_layout">Uygula</string>
     <string name="video_mode">Video modu</string>
     <string name="video_searching">Müzik videosu aranıyor…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Ritmi takip et</string>
     <string name="enter_full_screen">Tam ekran</string>
     <string name="exit_full_screen">Tam ekrandan çık</string>
+    <string name="video_aspect_square">Kare video</string>
+    <string name="video_aspect_original">Orijinal video en-boy oranı</string>
     <string name="vinyl_appearance">Plak görünümü</string>
     <string name="vinyl_color">Plak rengi</string>
     <string name="vinyl_black">Siyah</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Bant rengi</string>
     <string name="tape_deck_tape_brown">Klasik kahverengi</string>
     <string name="tape_deck_tape_black">Simsiyah</string>
+    <string name="already_in_playlist">Zaten çalma listesinde</string>
 </resources>

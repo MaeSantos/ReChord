@@ -40,4 +40,22 @@ class ArtworkPaletteTest {
             )
         }
     }
+
+    @Test
+    fun darkAccentIsLegibleWhateverTheCoverGives() {
+        for (color in listOf(Color(0xFF3F51B5), Color(0xFF14664F), Color(0xFF050505), Color(0xFFFFF59D))) {
+            val accent = color.toDarkAccent()
+            assertTrue(
+                "Expected a legible accent for $color, got ${accent.luminance()}",
+                accent.luminance() >= DARK_ACCENT_MIN_LUMINANCE - 0.01f,
+            )
+        }
+    }
+
+    @Test
+    fun darkAccentOfAGreyCoverStaysNeutral() {
+        val accent = Color(0xFF909090).toDarkAccent()
+        assertEquals(accent.red, accent.green, 0.02f)
+        assertEquals(accent.green, accent.blue, 0.02f)
+    }
 }

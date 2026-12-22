@@ -331,6 +331,7 @@ internal fun LazyListScope.detailSongsContent(
     queue: List<Song>,
     matches: List<IndexedValue<Song>>,
     originalTrackNumbers: Map<String, Int>,
+    trackedOnlineIds: Set<String>,
     folder: LocalFolder?,
     folderState: LocalFolderState?,
     folderGroups: List<com.music.bitchord.data.LocalGroup>,
@@ -567,9 +568,18 @@ internal fun LazyListScope.detailSongsContent(
                         val directUris = activeTree.directSongs.mapTo(HashSet()) { it.videoId }
                         matches.filter { it.value.videoId in directUris }
                     } else matches
-                    val displayedQueue = if (activeTree != null && effectiveQuery.isBlank()) {
-                        displayedMatches.map { it.value }
-                    } else queue
+                    // Always derive displayedQueue from displayedMatches so tapped row identity
+                    // and queue position can never desync during async >400-track recomputes.
+                    val displayedQueue = displayedMatches.map { it.value }
+                    val normalizedBrowseId = page.browseId.removePrefix(
+                        com.music.bitchord.download.Downloads.PLAYLIST_PREFIX,
+                    )
+                    val hideInPlaylistBadge = page.type == BrowseType.PLAYLIST && (
+                        page.browseId in trackedOnlineIds ||
+                            normalizedBrowseId in trackedOnlineIds ||
+                            normalizedBrowseId == YtMusicRepository.LIKED_MUSIC ||
+                            OfflinePlaylists.isOfflinePlaylist(page.browseId)
+                    )
                     val showDiscHeaders = numbered && localPage &&
                         (songSort == SongSort.DEFAULT || songSort == SongSort.TRACK_NUMBER || songSort == SongSort.TRACK_NUMBER_DESC) &&
                         effectiveQuery.isBlank() &&
@@ -580,9 +590,18 @@ internal fun LazyListScope.detailSongsContent(
                             MessageState(stringResource(R.string.nothing_matches, query))
                         }
                     }
+                    val displayedKeys = ArrayList<String>(displayedMatches.size).apply {
+                        val seen = HashMap<String, Int>(displayedMatches.size)
+                        for (entry in displayedMatches) {
+                            val base = entry.value.setVideoId?.takeIf(String::isNotBlank) ?: entry.value.videoId
+                            val occurrence = seen[base] ?: 0
+                            seen[base] = occurrence + 1
+                            add(if (occurrence == 0) base else "$base#$occurrence")
+                        }
+                    }
                     itemsIndexed(
                         items = displayedMatches,
-                        key = { _, entry -> entry.value.setVideoId ?: "${entry.index}_${entry.value.videoId}" },
+                        key = { position, _ -> displayedKeys[position] },
                         contentType = { _, _ -> "track" },
                     ) { position, entry ->
                         val song = entry.value
@@ -615,7 +634,14 @@ internal fun LazyListScope.detailSongsContent(
                             song = displaySong,
                             modifier = Modifier.padding(end = gutter),
                             onClick = {
-                                playFromLibrary(displayedQueue, position)
+                                val verifiedIndex = displayedQueue.getOrNull(position)
+                                    ?.takeIf { it.videoId == song.videoId && it.setVideoId == song.setVideoId }
+                                    ?.let { position }
+                                    ?: displayedQueue.indexOfFirst {
+                                        it.videoId == song.videoId && it.setVideoId == song.setVideoId
+                                    }.takeIf { it >= 0 }
+                                    ?: position
+                                playFromLibrary(displayedQueue, verifiedIndex)
                             },
                             onLongPress = { onSongLongPress(song) },
                             onSwipeToQueue = { onSongSwipe(song) },
@@ -630,6 +656,7 @@ internal fun LazyListScope.detailSongsContent(
                             isPlaying = isCurrent && isPlaying,
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
+                            showInPlaylistBadge = !hideInPlaylistBadge,
                         )
                         if (position < displayedMatches.lastIndex) {
                             HorizontalDivider(

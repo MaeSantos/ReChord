@@ -31,6 +31,7 @@ import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LocalStorageVolumes
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.settings.LocalScanFolder
@@ -96,6 +97,22 @@ internal object LocalMusicDialogRequests {
             initialQuery = query,
             currentCoverUrl = currentCoverUrl ?: LocalArtwork.albumCover(songs),
             albumMode = true,
+        )
+    }
+
+    fun openOnlinePlaylistArtwork(
+        playlist: UserPlaylist,
+        currentCoverUrl: String?,
+    ) {
+        artworkTarget.value = ArtworkEditRequest(
+            songs = emptyList(),
+            title = playlist.title,
+            subtitle = playlist.subtitle.orEmpty(),
+            initialQuery = playlist.title,
+            currentCoverUrl = currentCoverUrl ?: playlist.thumbnailUrl,
+            albumMode = false,
+            onlinePlaylist = playlist,
+            centerCropSquare = true,
         )
     }
 }
@@ -291,6 +308,17 @@ internal fun LocalMusicEffectsAndDialogs(
             request = req,
             onApplied = { updated ->
                 onArtworkUpdated(updated)
+            },
+            onSaveOnlinePlaylist = { playlist, jpeg ->
+                viewModel.setOnlinePlaylistCover(playlist, jpeg.bytes) { result ->
+                    val msg = when {
+                        result.isSuccess -> context.getString(R.string.artwork_updated)
+                        result.exceptionOrNull() is com.music.bitchord.data.innertube.Innertube.PlaylistEditRefusedException ->
+                            context.getString(R.string.playlist_cover_upload_refused)
+                        else -> context.getString(R.string.artwork_update_failed)
+                    }
+                    onNotice(msg)
+                }
             },
             onDismiss = { LocalMusicDialogRequests.artworkTarget.value = null },
         )

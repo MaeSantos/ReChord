@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,25 +53,24 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.auth.DiscordOAuthError
+import com.music.bitchord.auth.DiscordOAuthFlow
 import com.music.bitchord.auth.clearDiscordWebSession
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.discord.DiscordArtworkSource
 import com.music.bitchord.data.discord.DiscordRPC
-import com.music.bitchord.data.discord.SuperProperties
-import com.music.bitchord.data.discord.discordAudioQualityLine
+import com.music.bitchord.data.discord.discordPresenceBottomLine
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.ui.components.ChoiceAlert
 import com.music.bitchord.ui.components.DiscordTokenAlert
 import com.music.bitchord.ui.components.TextValueAlert
 import com.music.bitchord.ui.components.thumbnailBorder
-import com.my.kizzy.rpc.KizzyRPC
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Which dot Discord draws on the avatar, and what it tells other people. */
@@ -199,12 +197,17 @@ fun DiscordScreen(
     modifier: Modifier = Modifier,
 ) {
     val token by AppSettings.discordToken.collectAsStateWithLifecycle()
+    val authKind by AppSettings.discordAuthKind.collectAsStateWithLifecycle()
+    val sessionExpired by AppSettings.discordSessionExpired.collectAsStateWithLifecycle()
+    val authorizing by DiscordOAuthFlow.authorizing.collectAsStateWithLifecycle()
+    val authError by DiscordOAuthFlow.authError.collectAsStateWithLifecycle()
     val username by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val name by AppSettings.discordName.collectAsStateWithLifecycle()
     val avatar by AppSettings.discordAvatar.collectAsStateWithLifecycle()
     val rpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val useDetails by AppSettings.discordUseDetails.collectAsStateWithLifecycle()
     val showAudioQuality by AppSettings.discordShowAudioQuality.collectAsStateWithLifecycle()
+    val showOutputDevice by AppSettings.discordShowOutputDevice.collectAsStateWithLifecycle()
     val artworkSource by AppSettings.discordArtworkSource.collectAsStateWithLifecycle()
     val advancedMode by AppSettings.discordAdvancedMode.collectAsStateWithLifecycle()
     val status by AppSettings.discordStatus.collectAsStateWithLifecycle()
@@ -216,27 +219,17 @@ fun DiscordScreen(
     val button2Visible by AppSettings.discordButton2Visible.collectAsStateWithLifecycle()
     val infoDismissed by AppSettings.discordInfoDismissed.collectAsStateWithLifecycle()
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
+    val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
+    val bitPerfectStatus by BitPerfectOutput.status.collectAsStateWithLifecycle()
 
-    val connected = token.isNotEmpty()
+    val connected = token.isNotEmpty() || authKind == AppSettings.DiscordAuthKind.OAUTH
+    val isOAuth = authKind == AppSettings.DiscordAuthKind.OAUTH
+    val isLegacyToken = connected && authKind == AppSettings.DiscordAuthKind.LEGACY_TOKEN
     val discordIcon = ImageVector.vectorResource(R.drawable.ic_discord)
 
-    // Refreshes the cached profile whenever the connected account changes. A
-    // failure is left to stand rather than clearing the cache: the usual reason
-    // for one is being offline, and blanking the name every time the phone loses
-    // signal would read as having been signed out.
-    LaunchedEffect(token) {
-        if (token.isEmpty()) {
+    LaunchedEffect(token, authKind) {
+        if (token.isEmpty() && authKind == AppSettings.DiscordAuthKind.NONE) {
             AppSettings.setDiscordAccount("", "", null)
-            return@LaunchedEffect
-        }
-        withContext(Dispatchers.IO) {
-            KizzyRPC.getUserInfo(
-                token,
-                SuperProperties.userAgent,
-                SuperProperties.superPropertiesBase64,
-            ).onSuccess {
-                AppSettings.setDiscordAccount(it.username, it.name, it.avatar)
-            }
         }
     }
 
@@ -250,15 +243,46 @@ fun DiscordScreen(
 
         DiscordAccountCard(
             connected = connected,
+            sessionExpired = sessionExpired,
+            authorizing = authorizing,
             name = name,
             username = username,
             avatar = avatar,
             status = statusOf(status),
             icon = discordIcon,
-            onConnect = onOpenLogin,
+            onConnect = {
+                if (sessionExpired) clearDiscordWebSession()
+                onOpenLogin()
+            },
         )
 
-        if (!connected) {
+        AnimatedVisibility(visible = authError != null) {
+            val errorText = when (authError) {
+                DiscordOAuthError.NO_BROWSER -> stringResource(R.string.discord_oauth_error_no_browser)
+                DiscordOAuthError.SIGN_IN_FAILED -> stringResource(R.string.discord_oauth_error_failed)
+                null -> ""
+            }
+            if (errorText.isNotEmpty()) {
+                NoticeCard(
+                    text = errorText,
+                    onDismiss = DiscordOAuthFlow::clearError,
+                )
+            }
+        }
+
+        if (isLegacyToken && !sessionExpired) {
+            SettingsGroup {
+                SettingsRow(
+                    icon = discordIcon,
+                    title = stringResource(R.string.discord_upgrade_oauth_title),
+                    subtitle = stringResource(R.string.discord_upgrade_oauth_subtitle),
+                    enabled = !authorizing,
+                    onClick = onOpenLogin,
+                )
+            }
+        }
+
+        if (!connected || sessionExpired) {
             SettingsGroup(
                 footer = stringResource(R.string.discord_sign_in_footer),
             ) {
@@ -266,12 +290,13 @@ fun DiscordScreen(
                     icon = SfIcons.Key,
                     title = stringResource(R.string.enter_token_instead),
                     subtitle = stringResource(R.string.enter_token_instead_subtitle),
+                    enabled = !authorizing,
                     onClick = { onOpenDialog(DiscordDialog.TOKEN) },
                 )
             }
         }
 
-        AnimatedVisibility(visible = !infoDismissed) {
+        AnimatedVisibility(visible = !infoDismissed && !isOAuth) {
             NoticeCard(
                 text = stringResource(R.string.discord_token_warning),
                 onDismiss = { AppSettings.setDiscordInfoDismissed(true) },
@@ -325,6 +350,21 @@ fun DiscordScreen(
                     )
                 },
                 onClick = { AppSettings.setDiscordShowAudioQuality(!showAudioQuality) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Bluetooth,
+                title = stringResource(R.string.discord_show_output_device),
+                subtitle = stringResource(R.string.discord_show_output_device_subtitle),
+                enabled = connected && rpcEnabled,
+                trailing = {
+                    IosSwitch(
+                        checked = showOutputDevice,
+                        onCheckedChange = AppSettings::setDiscordShowOutputDevice,
+                        enabled = connected && rpcEnabled,
+                    )
+                },
+                onClick = { AppSettings.setDiscordShowOutputDevice(!showOutputDevice) },
             )
             RowDivider()
             SettingsRow(
@@ -421,7 +461,13 @@ fun DiscordScreen(
                 heading = activityName.ifEmpty { appName() },
                 verb = kindOf(activityType).localizedVerb(),
                 useDetails = useDetails,
-                audioQuality = discordAudioQualityLine(nerdStats).takeIf { showAudioQuality },
+                audioQuality = discordPresenceBottomLine(
+                    stats = nerdStats,
+                    showAudioQuality = showAudioQuality,
+                    outputStatus = outputStatus,
+                    bitPerfectStatus = bitPerfectStatus,
+                    showOutputDevice = showOutputDevice,
+                ),
                 button1Text = button1Text,
                 button1Visible = button1Visible,
                 button2Text = button2Text,
@@ -435,6 +481,7 @@ fun DiscordScreen(
                     label = stringResource(R.string.disconnect),
                     onClick = {
                         AppSettings.clearDiscordAccount()
+                        DiscordOAuthFlow.clearPending()
                         clearDiscordWebSession()
                     },
                 )
@@ -449,6 +496,8 @@ fun DiscordScreen(
 @Composable
 private fun DiscordAccountCard(
     connected: Boolean,
+    sessionExpired: Boolean,
+    authorizing: Boolean,
     name: String,
     username: String,
     avatar: String,
@@ -457,13 +506,14 @@ private fun DiscordAccountCard(
     onConnect: () -> Unit,
 ) {
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
+    val needsConnect = (!connected || sessionExpired) && !authorizing
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
             .clip(GroupShape)
             .background(cardColor)
-            .then(if (connected) Modifier else Modifier.clickable(onClick = onConnect))
+            .then(if (needsConnect) Modifier.clickable(onClick = onConnect) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -491,7 +541,7 @@ private fun DiscordAccountCard(
                     )
                 }
             }
-            if (connected) {
+            if (connected && !sessionExpired) {
                 Box(
                     modifier = Modifier
                         .size(15.dp)
@@ -524,17 +574,23 @@ private fun DiscordAccountCard(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = when {
+                    authorizing -> stringResource(R.string.discord_connecting)
+                    connected && sessionExpired -> stringResource(R.string.discord_session_expired)
                     username.isNotEmpty() -> "@$username"
                     connected -> stringResource(R.string.discord_account)
                     else -> stringResource(R.string.tap_to_sign_in_discord)
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (!authorizing && connected && sessionExpired) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!connected) {
+        if (needsConnect) {
             Spacer(Modifier.width(8.dp))
             Chevron()
         }
@@ -792,39 +848,28 @@ fun DiscordDialogHost(
     val rejectedToken = stringResource(R.string.discord_token_rejected)
     when (which) {
         DiscordDialog.TOKEN -> {
-            val scope = rememberCoroutineScope()
             var input by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
-            var checking by remember { mutableStateOf(false) }
             DiscordTokenAlert(
                 hazeState = hazeState,
                 tokenInput = input,
-                onTokenInputChange = { input = it },
-                error = error,
-                loading = checking,
-                // Verified before it is saved, because a token that doesn't work
-                // fails silently later: the presence simply never appears, with
-                // nothing on this screen to say why.
-                onSave = {
-                    checking = true
+                onTokenInputChange = {
+                    input = it
                     error = null
-                    scope.launch {
-                        val trimmed = input.trim()
-                        val info = withContext(Dispatchers.IO) {
-                            KizzyRPC.getUserInfo(
-                                trimmed,
-                                SuperProperties.userAgent,
-                                SuperProperties.superPropertiesBase64,
-                            )
-                        }
-                        info.onSuccess {
-                            AppSettings.setDiscordAccount(it.username, it.name, it.avatar)
-                            AppSettings.setDiscordToken(trimmed)
-                            onDismiss()
-                        }.onFailure {
-                            error = rejectedToken
-                            checking = false
-                        }
+                },
+                error = error,
+                loading = false,
+                // Validate shape locally rather than probing REST /users/@me;
+                // Gateway READY populates the profile (and close code 4004
+                // flags an invalid token) without tripping anti-stealer checks.
+                onSave = {
+                    val trimmed = com.music.bitchord.auth.normalizeDiscordToken(input)
+                    if (!com.music.bitchord.auth.isDiscordTokenShape(trimmed)) {
+                        error = rejectedToken
+                    } else {
+                        AppSettings.setDiscordToken(trimmed)
+                        AppSettings.setDiscordRpcEnabled(true)
+                        onDismiss()
                     }
                 },
                 onDismiss = onDismiss,

@@ -184,6 +184,12 @@
     <string name="layout_vinyl">विनाइल</string>
     <string name="layout_poster">पोस्टर</string>
     <string name="layout_tape_deck">टेप डेक</string>
+    <string name="layout_speaker">स्पीकर</string>
+    <string name="speaker_cone_finish">कोन फ़िनिश</string>
+    <string name="speaker_finish_paper">पेपर</string>
+    <string name="speaker_finish_woven">बुना हुआ</string>
+    <string name="speaker_color">स्पीकर का रंग</string>
+    <string name="speaker_color_graphite">ग्रेफ़ाइट</string>
     <string name="apply_layout">लागू करें</string>
     <string name="video_mode">वीडियो मोड</string>
     <string name="video_searching">संगीत वीडियो खोज रहे हैं…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">लय के साथ चलें</string>
     <string name="enter_full_screen">पूर्ण स्क्रीन</string>
     <string name="exit_full_screen">पूर्ण स्क्रीन से बाहर निकलें</string>
+    <string name="video_aspect_square">वर्गाकार वीडियो</string>
+    <string name="video_aspect_original">मूल वीडियो अनुपात</string>
     <string name="vinyl_appearance">विनाइल का रूप</string>
     <string name="vinyl_color">रिकॉर्ड का रंग</string>
     <string name="vinyl_black">काला</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">टेप का रंग</string>
     <string name="tape_deck_tape_brown">क्लासिक भूरा</string>
     <string name="tape_deck_tape_black">गहरा काला</string>
+    <string name="already_in_playlist">प्लेलिस्ट में पहले से मौजूद है</string>
 </resources>

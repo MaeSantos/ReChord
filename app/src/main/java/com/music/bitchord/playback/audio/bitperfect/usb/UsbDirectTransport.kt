@@ -41,9 +41,7 @@ import java.util.concurrent.TimeoutException
 
 /** JNI over `usb_transport.cpp`. Handles are opaque ids, never pointers. */
 internal object UsbDirectNative {
-    init {
-        System.loadLibrary("bitchord_usb")
-    }
+    val available: Boolean = runCatching { System.loadLibrary("bitchord_usb") }.isSuccess
 
     /** [candidates] holds [CANDIDATE_INTS] values per candidate, in preference order. */
     external fun open(fd: Int, candidates: IntArray, maxSlots: Int = 0): Long
@@ -811,6 +809,7 @@ internal class UsbDirectTransport private constructor(
                     UsbVolume.feature(raw, plan.alternate.control, plan.alternate.terminal, plan.format.channels) != null
                 }
                 if (plans.isEmpty()) throw BitPerfectTransportException("volume_unavailable")
+                if (!UsbDirectNative.available) throw BitPerfectTransportException("unsupported")
                 // A native open that fails may already have detached Android's driver.
                 claimed = true
                 handle = try {

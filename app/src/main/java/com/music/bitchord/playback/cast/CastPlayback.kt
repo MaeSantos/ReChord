@@ -613,7 +613,11 @@ class CastPlayback(
             metadata.title?.let { putString(MediaMetadata.KEY_TITLE, it.toString()) }
             metadata.artist?.let { putString(MediaMetadata.KEY_ARTIST, it.toString()) }
             metadata.albumTitle?.let { putString(MediaMetadata.KEY_ALBUM_TITLE, it.toString()) }
-            metadata.artworkUri?.takeIf { it.scheme == "http" || it.scheme == "https" }
+            com.music.bitchord.playback.ArtworkContentProvider.resolveOriginal(
+                metadata.artworkUri,
+                metadata.extras?.getString(com.music.bitchord.playback.EXTRA_ORIGINAL_ARTWORK_URI),
+            )?.let(Uri::parse)
+                ?.takeIf { it.scheme == "http" || it.scheme == "https" }
                 ?.let { addImage(WebImage(it)) }
         }
         val customData = JSONObject().put(KEY_MEDIA_ID, item.mediaId)

@@ -74,6 +74,7 @@ object AudioFileFormats {
     val DIRECT_FILE_URI_EXTENSIONS: Set<String> = setOf(
         "m4a", "m4b", "m4p", "mp4", "aac", "3ga", "3gp", "3gpp",
         "alac", "amr", "awb", "wma",
+        "flac",
         "aif", "aiff", "aifc",
         "mka", "webm",
         "ac3", "eac3", "dts",

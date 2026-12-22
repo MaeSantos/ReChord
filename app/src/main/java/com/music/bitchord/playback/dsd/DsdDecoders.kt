@@ -39,7 +39,11 @@ class DsdRawBlock(val bytes: ByteArray, val size: Int, val firstSample: Long, va
 
 /** Native DSD -> 176.4 kHz float PCM. See dsd_decimator.cpp. */
 class DsdBlockDecoder(val format: DsdFormat) : AutoCloseable {
-    private var handle = create(format.channels, format.decimation, format.sampleCount, DsdFilter.coefficients(format))
+    private var handle = if (available) {
+        create(format.channels, format.decimation, format.sampleCount, DsdFilter.coefficients(format))
+    } else {
+        0L
+    }
     var outputFrame: Long = 0; private set
     val ended: Boolean get() = outputFrame == format.pcmFrames
     private var nextSample = 0L
@@ -79,12 +83,14 @@ class DsdBlockDecoder(val format: DsdFormat) : AutoCloseable {
     private external fun decode(handle: Long, bytes: ByteArray?, size: Int, output: FloatArray): Int
     private external fun destroy(handle: Long)
 
-    companion object { init { System.loadLibrary("bitchord_dsd") } }
+    companion object {
+        val available: Boolean = runCatching { System.loadLibrary("bitchord_dsd") }.isSuccess
+    }
 }
 
 /** Native DST (the lossless compression in SACD-ripped DFF) -> raw DSD, one 1/75 s frame at a time. */
 class DstDecoder(val channels: Int) : AutoCloseable {
-    private var handle = create(channels)
+    private var handle = if (available) create(channels) else 0L
 
     init {
         require(channels in 1..2)
@@ -107,7 +113,9 @@ class DstDecoder(val channels: Int) : AutoCloseable {
     private external fun decode(handle: Long, input: ByteArray, output: ByteArray): Int
     private external fun destroy(handle: Long)
 
-    companion object { init { System.loadLibrary("bitchord_dst") } }
+    companion object {
+        val available: Boolean = runCatching { System.loadLibrary("bitchord_dst") }.isSuccess
+    }
 }
 
 data class DstFrame(val offset: Long, val size: Int, val crc: Int? = null)

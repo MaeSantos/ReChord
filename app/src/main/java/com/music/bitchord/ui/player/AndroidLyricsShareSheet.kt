@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -155,10 +156,12 @@ internal fun AndroidLyricsShareSheet(
 
     // One export per look, reused by Save and Share alike.
     var exporting by remember(request) { mutableStateOf(false) }
+    var sharing by remember(request) { mutableStateOf(false) }
     var exported by remember(request) { mutableStateOf<Pair<Any, File>?>(null) }
     suspend fun videoFile(): File? {
         val look = listOf(clip, story, showLogo)
         exported?.takeIf { it.first == look && it.second.exists() }?.let { return it.second }
+        if (exporting) return null
         exporting = true
         return try {
             // The export lays its own background — the clip, or the backdrop —
@@ -166,6 +169,10 @@ internal fun AndroidLyricsShareSheet(
             val overlay = lyricsCardPainter(context, request, story, showLogo, transparent = true)
             exportLyricsVideo(context, request, clip, overlay, portrait = story)
                 ?.also { exported = look to it }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
         } finally {
             exporting = false
         }
@@ -324,7 +331,7 @@ internal fun AndroidLyricsShareSheet(
                     label = stringResource(R.string.save),
                     icon = Icons.Rounded.Download,
                     accent = false,
-                    enabled = image != null && !exporting && !saving,
+                    enabled = image != null && !exporting && !saving && !sharing,
                     plainFill = PlainFill,
                     modifier = Modifier.weight(1f),
                     // Once the file is in the gallery the button says so
@@ -336,8 +343,9 @@ internal fun AndroidLyricsShareSheet(
                     busyLabel = stringResource(R.string.lyrics_share_saving),
                     onClick = {
                         val drawn = image
-                        if (drawn != null) {
+                        if (drawn != null && !saving && !sharing && !exporting) {
                             haptics.play(Haptic.Tap)
+                            failed = false
                             saved = false
                             saving = true
                             scope.launch {
@@ -348,6 +356,10 @@ internal fun AndroidLyricsShareSheet(
                                     } else {
                                         saveToGallery(context, drawn, request.song.title, LYRICS_FILE_PREFIX)
                                     }
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (_: Throwable) {
+                                    false
                                 } finally {
                                     saving = false
                                 }
@@ -361,25 +373,41 @@ internal fun AndroidLyricsShareSheet(
                     label = stringResource(R.string.share),
                     icon = Icons.Rounded.IosShare,
                     accent = true,
-                    enabled = image != null && !exporting && !saving,
+                    enabled = image != null && !exporting && !saving && !sharing,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val drawn = image
-                        if (drawn != null) {
+                        if (drawn != null && !saving && !sharing && !exporting) {
                             haptics.play(Haptic.Tap)
+                            failed = false
+                            sharing = true
                             scope.launch {
-                                val send = if (isVideo) {
-                                    videoFile()?.let { shareVideoIntent(context, it) }
-                                } else {
-                                    cacheForSharing(context, drawn, LYRICS_FILE_NAME)?.let(::sendIntent)
+                                val send = try {
+                                    if (isVideo) {
+                                        videoFile()?.let { shareVideoIntent(context, it) }
+                                    } else {
+                                        cacheForSharing(context, drawn, LYRICS_FILE_NAME)?.let(::sendIntent)
+                                    }
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (_: Throwable) {
+                                    null
+                                } finally {
+                                    sharing = false
                                 }
                                 if (send == null) {
                                     failed = true
                                     saved = false
                                 } else {
-                                    context.startActivity(
-                                        Intent.createChooser(send, context.getString(R.string.share_your_lyrics)),
-                                    )
+                                    val launched = runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(send, context.getString(R.string.share_your_lyrics)),
+                                        )
+                                    }.isSuccess
+                                    if (!launched) {
+                                        failed = true
+                                        saved = false
+                                    }
                                 }
                             }
                         }

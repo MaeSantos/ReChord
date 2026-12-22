@@ -71,7 +71,6 @@ import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -744,21 +743,13 @@ internal class AppPlaybackActions(
         startDownload(listOf(withDuration), null)
     }
 
+    fun openBulkPlaylistPicker(songs: List<Song>) {
+        scope.launch { shell.bulkPlaylistPicker.pick(songs) }
+    }
+
     suspend fun performQueueBulkAction(songs: List<Song>, action: QueueBulkAction): Boolean = try {
         when (action) {
-            QueueBulkAction.PLAYLIST -> if (shell.queuePlaylistSongs != null) false else {
-                val completion = CompletableDeferred<Boolean>()
-                shell.queuePlaylistCompletion = completion
-                shell.queuePlaylistSongs = songs
-                try {
-                    completion.await()
-                } finally {
-                    if (shell.queuePlaylistCompletion === completion) {
-                        shell.queuePlaylistCompletion = null
-                        shell.queuePlaylistSongs = null
-                    }
-                }
-            }
+            QueueBulkAction.PLAYLIST -> shell.bulkPlaylistPicker.pick(songs)
             QueueBulkAction.DOWNLOAD -> {
                 val requested = songs.filter { it.localUri == null }.distinctBy { it.videoId }
                 if (requested.isEmpty()) {

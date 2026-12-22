@@ -184,6 +184,12 @@
     <string name="layout_vinyl">Vinyle</string>
     <string name="layout_poster">Affiche</string>
     <string name="layout_tape_deck">Magnétophone</string>
+    <string name="layout_speaker">Enceinte</string>
+    <string name="speaker_cone_finish">Finition du cône</string>
+    <string name="speaker_finish_paper">Papier</string>
+    <string name="speaker_finish_woven">Tissé</string>
+    <string name="speaker_color">Couleur de l\'enceinte</string>
+    <string name="speaker_color_graphite">Graphite</string>
     <string name="apply_layout">Appliquer</string>
     <string name="video_mode">Mode vidéo</string>
     <string name="video_searching">Recherche d’un clip…</string>
@@ -196,6 +202,8 @@
     <string name="lyrics_style_sample">Suis le rythme</string>
     <string name="enter_full_screen">Plein écran</string>
     <string name="exit_full_screen">Quitter le plein écran</string>
+    <string name="video_aspect_square">Vidéo carrée</string>
+    <string name="video_aspect_original">Format d\'image d\'origine</string>
     <string name="vinyl_appearance">Apparence du vinyle</string>
     <string name="vinyl_color">Couleur du disque</string>
     <string name="vinyl_black">Noir</string>
@@ -265,4 +273,5 @@
     <string name="tape_deck_tape_color">Couleur de la bande</string>
     <string name="tape_deck_tape_brown">Brun classique</string>
     <string name="tape_deck_tape_black">Noir de jais</string>
+    <string name="already_in_playlist">Déjà dans la playlist</string>
 </resources>

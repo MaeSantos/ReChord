@@ -90,4 +90,24 @@ class PlaylistChronologyTest {
             prepended.sortedByDescending { it.playlistAddedOrdinal }.map { it.videoId },
         )
     }
+
+    @Test
+    fun `duplicate server copies consume null setVideoId baseline at most once`() {
+        val baseline = listOf(
+            Song(videoId = "dup", title = "Dup", artist = "Artist", thumbnailUrl = null, setVideoId = null, playlistAddedOrdinal = 10L),
+        )
+        val incoming = listOf(song("dup", "s1"), song("dup", "s2"))
+        val result = preservePlaylistAddedOrder(baseline, incoming, newestFirst = false)
+        assertEquals(2, result.size)
+        assertEquals(10L, result[0].playlistAddedOrdinal)
+        assertEquals(11L, result[1].playlistAddedOrdinal)
+
+        // Null-setVideoId row + resolved server duplicate in incoming must also receive distinct ordinals.
+        val mixedIncoming = listOf(
+            Song(videoId = "dup", title = "Dup", artist = "Artist", thumbnailUrl = null, setVideoId = null),
+            song("dup", "s2"),
+        )
+        val mixedResult = preservePlaylistAddedOrder(baseline, mixedIncoming, newestFirst = false)
+        assertEquals(listOf(10L, 11L), mixedResult.map { it.playlistAddedOrdinal })
+    }
 }
