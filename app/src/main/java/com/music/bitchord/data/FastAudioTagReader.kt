@@ -28,7 +28,7 @@ object FastAudioTagReader {
      * gains new formats, tags, or audio-spec extraction so cached libraries
      * automatically refresh without wiping user data.
      */
-    const val SCHEMA_VERSION: Int = 7
+    const val SCHEMA_VERSION: Int = 8
 
     data class FastTags(
         val title: String? = null,
@@ -478,7 +478,10 @@ object FastAudioTagReader {
                 rgAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: rgAlbumDb
                 rgTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]) ?: rgTrackPeak
                 rgAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]) ?: rgAlbumPeak
-                gotVorbis = true
+                gotVorbis = title != null || artist != null || album != null || albumArtist != null ||
+                    titleSort != null || artistSort != null || albumSort != null || albumArtistSort != null ||
+                    trackNumber != null || discNumber != null || genre != null || year != null ||
+                    rgTrackDb != null || rgAlbumDb != null || rgTrackPeak != null || rgAlbumPeak != null
                 if (durationMs != null) break
             } else {
                 // O(1) seek past PICTURE, PADDING, SEEKTABLE, APPLICATION, etc.
@@ -793,10 +796,11 @@ object FastAudioTagReader {
 
         val year = primaryYear ?: fallbackYear
         val hasId3 = audioOffset > 0L
-        if (title == null && artist == null && album == null && albumArtist == null &&
-            genre == null && year == null && sampleRateHz == null &&
-            rgTrackDb == null && rgAlbumDb == null && !hasId3
-        ) return null
+        val hasParsedId3Tag = title != null || artist != null || album != null || albumArtist != null ||
+            titleSort != null || artistSort != null || albumSort != null || albumArtistSort != null ||
+            trackNumber != null || discNumber != null || genre != null || year != null ||
+            rgTrackDb != null || rgAlbumDb != null || rgTrackPeak != null || rgAlbumPeak != null
+        if (!hasParsedId3Tag && sampleRateHz == null && !hasId3) return null
         FastTags(
             title = title,
             artist = artist,
@@ -816,7 +820,7 @@ object FastAudioTagReader {
             replayGainAlbumDb = rgAlbumDb,
             replayGainTrackPeak = rgTrackPeak,
             replayGainAlbumPeak = rgAlbumPeak,
-            hasMetadataBlock = hasId3,
+            hasMetadataBlock = hasParsedId3Tag,
         )
     }
 
@@ -853,7 +857,7 @@ object FastAudioTagReader {
         )
     }
 
-    internal fun readId3v2(stream: InputStream): FastTags? {
+    internal fun readId3v2(stream: InputStream, maxBytes: Int = MAX_HEADER_BYTES): FastTags? {
         val header = readExact(stream, 10) ?: return null
         if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) {
             return null
@@ -864,8 +868,30 @@ object FastAudioTagReader {
         val tagSize = syncSafe32(header, 6)
         if (tagSize <= 0) return null
 
-        val readLimit = tagSize.coerceAtMost(MAX_HEADER_BYTES)
+        val readLimit = tagSize.coerceAtMost(maxBytes)
         val body = readExact(stream, readLimit) ?: return null
+        return parseId3v2Body(body, majorVersion, flags)
+    }
+
+    /**
+     * Parses an already-loaded ID3v2 chunk without the 512 KB stream cap so tags stored
+     * after large embedded `APIC` artwork in WAV/AIFF/DSF/DFF containers are not dropped.
+     */
+    internal fun readId3v2Bytes(raw: ByteArray): FastTags? {
+        if (raw.size < 10) return null
+        if (raw[0] != 'I'.code.toByte() || raw[1] != 'D'.code.toByte() || raw[2] != '3'.code.toByte()) {
+            return null
+        }
+        val majorVersion = raw[3].toInt() and 0xFF
+        if (majorVersion !in 2..4) return null
+        val flags = raw[5].toInt() and 0xFF
+        val tagSize = syncSafe32(raw, 6)
+        if (tagSize <= 0) return null
+
+        val available = (raw.size - 10).coerceAtLeast(0)
+        val readLimit = tagSize.coerceAtMost(available)
+        if (readLimit <= 0) return null
+        val body = raw.copyOfRange(10, 10 + readLimit)
         return parseId3v2Body(body, majorVersion, flags)
     }
 
@@ -975,7 +1001,9 @@ object FastAudioTagReader {
 
         val year = primaryYear ?: fallbackYear
         if (title == null && artist == null && album == null && albumArtist == null &&
-            genre == null && year == null && rgTrackDb == null && rgAlbumDb == null
+            titleSort == null && artistSort == null && albumSort == null && albumArtistSort == null &&
+            trackNumber == null && discNumber == null && genre == null && year == null &&
+            rgTrackDb == null && rgAlbumDb == null && rgTrackPeak == null && rgAlbumPeak == null
         ) return null
         return FastTags(
             title = title,
@@ -1453,6 +1481,10 @@ object FastAudioTagReader {
             var artist: String? = null
             var album: String? = null
             var albumArtist: String? = null
+            var titleSort: String? = null
+            var artistSort: String? = null
+            var albumSort: String? = null
+            var albumArtistSort: String? = null
             var genre: String? = null
             var year: Int? = null
             var fallbackYear: Int? = null
@@ -1477,9 +1509,13 @@ object FastAudioTagReader {
                     if (!readFullyAt(atomPayload, buf)) break
                     when (atomType) {
                         "\u00A9nam" -> readMp4DataText(buf, 0, buf.size)?.let { title = it }
-                        "\u00A9ART" -> readMp4DataText(buf, 0, buf.size)?.let { artist = it }
+                        "\u00A9ART" -> readMp4DataText(buf, 0, buf.size)?.let { artist = joinUniqueTagValue(artist, it) }
                         "\u00A9alb" -> readMp4DataText(buf, 0, buf.size)?.let { album = it }
-                        "aART" -> readMp4DataText(buf, 0, buf.size)?.let { albumArtist = it }
+                        "aART" -> readMp4DataText(buf, 0, buf.size)?.let { albumArtist = joinUniqueTagValue(albumArtist, it) }
+                        "sonm" -> readMp4DataText(buf, 0, buf.size)?.let { titleSort = it }
+                        "soar" -> readMp4DataText(buf, 0, buf.size)?.let { artistSort = it }
+                        "soal" -> readMp4DataText(buf, 0, buf.size)?.let { albumSort = it }
+                        "soaa" -> readMp4DataText(buf, 0, buf.size)?.let { albumArtistSort = it }
                         "\u00A9gen" -> cleanId3Genre(readMp4DataText(buf, 0, buf.size), allowBareNumeric = false)?.let { genre = it }
                         "gnre" -> if (genre == null) readMp4StandardGenre(buf, 0, buf.size)?.let { genre = it }
                         "\u00A9day" -> parseYear(readMp4DataText(buf, 0, buf.size))?.let { year = it }
@@ -1491,6 +1527,10 @@ object FastAudioTagReader {
                                 "REPLAYGAIN_ALBUM_GAIN" -> parseReplayGainDb(value)?.let { rgAlbumDb = it }
                                 "REPLAYGAIN_TRACK_PEAK" -> parseReplayGainPeak(value)?.let { rgTrackPeak = it }
                                 "REPLAYGAIN_ALBUM_PEAK" -> parseReplayGainPeak(value)?.let { rgAlbumPeak = it }
+                                "TITLESORT" -> if (titleSort == null) titleSort = value
+                                "ARTISTSORT" -> if (artistSort == null) artistSort = value
+                                "ALBUMSORT" -> if (albumSort == null) albumSort = value
+                                "ALBUMARTISTSORT", "ALBUM ARTIST SORT" -> if (albumArtistSort == null) albumArtistSort = value
                                 "YEAR", "DATE", "ORIGINALYEAR", "ORIGINALDATE", "RELEASETIME", "RELEASEDATE" ->
                                     parseYear(value)?.let { if (fallbackYear == null) fallbackYear = it }
                             }
@@ -1501,8 +1541,9 @@ object FastAudioTagReader {
             }
 
             val resolvedYear = year ?: fallbackYear
-            if (title == null && artist == null && album == null && genre == null &&
-                resolvedYear == null && trackNumber == null && discNumber == null &&
+            if (title == null && artist == null && album == null && albumArtist == null &&
+                titleSort == null && artistSort == null && albumSort == null && albumArtistSort == null &&
+                genre == null && resolvedYear == null && trackNumber == null && discNumber == null &&
                 rgTrackDb == null && rgAlbumDb == null
             ) return null
             return FastTags(
@@ -1510,6 +1551,10 @@ object FastAudioTagReader {
                 artist = artist,
                 album = album,
                 albumArtist = albumArtist,
+                titleSort = titleSort,
+                artistSort = artistSort,
+                albumSort = albumSort,
+                albumArtistSort = albumArtistSort,
                 trackNumber = trackNumber,
                 discNumber = discNumber,
                 genre = genre,
@@ -1592,6 +1637,10 @@ object FastAudioTagReader {
             artist = tags?.artist,
             album = tags?.album,
             albumArtist = tags?.albumArtist,
+            titleSort = tags?.titleSort,
+            artistSort = tags?.artistSort,
+            albumSort = tags?.albumSort,
+            albumArtistSort = tags?.albumArtistSort,
             durationMs = durationMs ?: tags?.durationMs,
             trackNumber = tags?.trackNumber,
             discNumber = tags?.discNumber,
