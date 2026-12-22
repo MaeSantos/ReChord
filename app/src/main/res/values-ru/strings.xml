@@ -2051,4 +2051,17 @@
     <string name="duplicate_song_in_playlist_message">Этот трек уже есть в %1$s. Добавить его снова как дубликат?</string>
     <string name="duplicate_songs_in_playlist_message">Один или несколько выбранных треков уже есть в %1$s. Добавить их снова как дубликаты?</string>
     <string name="add_anyway">Всё равно добавить</string>
+    <string name="secure_dns">Безопасный DNS</string>
+    <string name="secure_dns_off_label">Выкл. (системный)</string>
+    <string name="secure_dns_off_detail">Использовать DNS устройства или сети по умолчанию</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">Свой</string>
+    <string name="secure_dns_custom_detail">Введите свой URL DNS-over-HTTPS</string>
+    <string name="secure_dns_custom_url_label">URL DNS-over-HTTPS</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">Введите корректный URL https:// без учётных данных</string>
+    <string name="secure_dns_footer">Шифрует DNS-запросы по HTTPS внутри ReChord без изменения системных настроек. Локальные и LAN-адреса используют системный DNS.</string>
 </resources>

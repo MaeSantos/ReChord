@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.SecureDns
+import com.music.bitchord.data.SecureDnsMode
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -660,6 +662,12 @@ object AppSettings {
 
     /** Put the playing track's codec, bitrate and sample rate on the player. */
     val showNerdStats = MutableStateFlow(false)
+
+    /** Built-in DNS-over-HTTPS resolver mode (Off = system DNS). */
+    val secureDnsMode = MutableStateFlow(SecureDnsMode.OFF)
+
+    /** User-configured custom DNS-over-HTTPS endpoint URL (`https://...`). */
+    val secureDnsCustomUrl = MutableStateFlow("")
 
     /**
      * The "Best Part" button on the player's artwork, which skips to the part of
@@ -1661,6 +1669,9 @@ object AppSettings {
         discordButton2Text.value = prefs.getString(KEY_DISCORD_BUTTON_2_TEXT, "").orEmpty()
         discordButton2Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_2_VISIBLE, true)
         discordInfoDismissed.value = prefs.getBoolean(KEY_DISCORD_INFO_DISMISSED, false)
+        secureDnsMode.value = SecureDnsMode.fromStored(prefs.getString(KEY_SECURE_DNS_MODE, null))
+        secureDnsCustomUrl.value = prefs.getString(KEY_SECURE_DNS_CUSTOM_URL, "").orEmpty()
+        SecureDns.configure(secureDnsMode.value, secureDnsCustomUrl.value)
     }
 
     /**
@@ -2080,6 +2091,27 @@ object AppSettings {
     fun setShowNerdStats(value: Boolean) {
         showNerdStats.value = value
         prefs.edit().putBoolean(KEY_NERD_STATS, value).apply()
+    }
+
+    fun setSecureDnsMode(mode: SecureDnsMode) {
+        secureDnsMode.value = mode
+        prefs.edit().putString(KEY_SECURE_DNS_MODE, mode.name).apply()
+        SecureDns.configure(mode, secureDnsCustomUrl.value)
+    }
+
+    fun setSecureDns(mode: SecureDnsMode, customUrl: String) {
+        val normalized = if (mode == SecureDnsMode.CUSTOM) {
+            SecureDns.normalizeCustomUrl(customUrl).orEmpty()
+        } else {
+            customUrl.trim()
+        }
+        secureDnsMode.value = mode
+        secureDnsCustomUrl.value = normalized
+        prefs.edit()
+            .putString(KEY_SECURE_DNS_MODE, mode.name)
+            .putString(KEY_SECURE_DNS_CUSTOM_URL, normalized)
+            .apply()
+        SecureDns.configure(mode, normalized)
     }
 
     fun setShowBestPart(value: Boolean) {
@@ -3600,6 +3632,8 @@ object AppSettings {
     private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
+    private const val KEY_SECURE_DNS_MODE = "secure_dns_mode"
+    private const val KEY_SECURE_DNS_CUSTOM_URL = "secure_dns_custom_url"
     private const val KEY_BEST_PART = "show_best_part"
     private const val KEY_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"

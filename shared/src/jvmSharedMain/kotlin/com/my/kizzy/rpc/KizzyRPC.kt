@@ -31,6 +31,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.music.bitchord.data.SecureDns
 import okhttp3.ConnectionPool
 import java.util.concurrent.TimeUnit
 
@@ -51,6 +52,7 @@ open class KizzyRPC(
         engine {
             config {
                 // Evict idle sockets well before Cloudflare/NAT ~4 min silent HTTP/2 drops.
+                dns(SecureDns)
                 connectionPool(discordConnectionPool)
                 connectTimeout(5, TimeUnit.SECONDS)
                 readTimeout(5, TimeUnit.SECONDS)
@@ -197,6 +199,7 @@ open class KizzyRPC(
                 HttpClient(OkHttp) {
                     engine {
                         config {
+                            dns(SecureDns)
                             connectionPool(pool)
                             connectTimeout(5, TimeUnit.SECONDS)
                             readTimeout(5, TimeUnit.SECONDS)

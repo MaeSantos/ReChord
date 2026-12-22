@@ -1906,4 +1906,17 @@
     <string name="duplicate_song_in_playlist_message">Bài hát này đã có trong %1$s. Bạn có muốn thêm lại dưới dạng bản sao không?</string>
     <string name="duplicate_songs_in_playlist_message">Một hoặc nhiều bài hát đã chọn đã có trong %1$s. Bạn có muốn thêm lại dưới dạng bản sao không?</string>
     <string name="add_anyway">Vẫn thêm</string>
+    <string name="secure_dns">DNS an toàn</string>
+    <string name="secure_dns_off_label">Tắt (Mặc định hệ thống)</string>
+    <string name="secure_dns_off_detail">Dùng DNS mặc định của thiết bị hoặc mạng</string>
+    <string name="secure_dns_cloudflare">Cloudflare</string>
+    <string name="secure_dns_google">Google</string>
+    <string name="secure_dns_quad9">Quad9</string>
+    <string name="secure_dns_adguard">AdGuard</string>
+    <string name="secure_dns_custom">Tùy chỉnh</string>
+    <string name="secure_dns_custom_detail">Nhập URL DNS-over-HTTPS tùy chỉnh</string>
+    <string name="secure_dns_custom_url_label">URL DNS-over-HTTPS</string>
+    <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
+    <string name="secure_dns_custom_url_invalid">Nhập URL https:// hợp lệ không chứa thông tin đăng nhập</string>
+    <string name="secure_dns_footer">Mã hóa tra cứu DNS qua HTTPS trong ReChord mà không đổi cài đặt hệ thống. Địa chỉ nội bộ và LAN vẫn dùng DNS hệ thống.</string>
 </resources>
