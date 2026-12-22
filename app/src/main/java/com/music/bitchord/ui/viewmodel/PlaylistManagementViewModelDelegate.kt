@@ -42,6 +42,7 @@ internal class PlaylistManagementViewModelDelegate(
     private val requireSignIn: () -> Boolean,
     private val markLibraryStale: () -> Unit,
     private val setPlaylistTitle: (UserPlaylist, String) -> Unit,
+    private val syncPlaylistPresentation: (String, String?, String?, String?) -> Unit,
     private val editPlaylistShelf: ((List<ShelfItem>) -> List<ShelfItem>) -> Unit,
     private val showPlaylistEditFailure: () -> Unit,
     private val onDetailStackShrunk: (Int) -> Unit,
@@ -81,6 +82,64 @@ internal class PlaylistManagementViewModelDelegate(
                 },
                 onFailure = { showPlaylistEditFailure() },
             )
+        }
+    }
+
+    /**
+     * Uploads a square JPEG cover to YouTube Music for an owned playlist, then
+     * propagates the returned official thumbnail across open pages, cache, and shelves.
+     */
+    fun setOnlinePlaylistCover(
+        playlist: UserPlaylist,
+        jpegBytes: ByteArray,
+        onResult: (Result<String?>) -> Unit = {},
+    ) {
+        if (!requireSignIn()) {
+            onResult(Result.failure(IllegalStateException("Not signed in")))
+            return
+        }
+        val normalizedId = playlist.playlistId.removePrefix("VL")
+        val normalized = if (normalizedId == playlist.playlistId) playlist else playlist.copy(playlistId = normalizedId)
+        val previousUrl = normalized.thumbnailUrl
+        scope.launch {
+            val result = YtMusicRepository.setPlaylistCustomThumbnail(normalized.playlistId, jpegBytes)
+            result.onSuccess { newUrl ->
+                applyUpdatedPlaylistCover(normalized, newUrl, previousUrl)
+            }
+            onResult(result)
+        }
+    }
+
+    private suspend fun applyUpdatedPlaylistCover(
+        playlist: UserPlaylist,
+        newUrl: String?,
+        previousUrl: String?,
+    ) {
+        if (!newUrl.isNullOrBlank()) {
+            syncPlaylistPresentation(playlist.browseId, null, null, newUrl)
+            playlistCacheListener()?.let { listener ->
+                PlaylistSnapshotCache.updateMetadata(
+                    app, listener, playlist.browseId, thumbnailUrl = newUrl,
+                )
+            }
+        }
+        markLibraryStale()
+        // YouTube's CDN can serve the previous cover briefly right after an edit;
+        // do one short delayed refresh when no new URL was returned yet.
+        if (newUrl.isNullOrBlank() || newUrl == previousUrl) {
+            scope.launch {
+                kotlinx.coroutines.delay(2_000L)
+                val refreshed = YtMusicRepository.fetchPlaylistThumbnailUrl(playlist.playlistId)
+                if (!refreshed.isNullOrBlank() && refreshed != previousUrl) {
+                    syncPlaylistPresentation(playlist.browseId, null, null, refreshed)
+                    playlistCacheListener()?.let { listener ->
+                        PlaylistSnapshotCache.updateMetadata(
+                            app, listener, playlist.browseId, thumbnailUrl = refreshed,
+                        )
+                    }
+                    markLibraryStale()
+                }
+            }
         }
     }
 

@@ -1925,4 +1925,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Nhập URL https:// hợp lệ không chứa thông tin đăng nhập</string>
     <string name="secure_dns_footer">Mã hóa tra cứu DNS qua HTTPS trong ReChord mà không đổi cài đặt hệ thống. Địa chỉ nội bộ và LAN vẫn dùng DNS hệ thống.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music không thể cập nhật ảnh bìa này. Tài khoản của bạn có thể cần xác minh.</string>
+    <string name="artwork_crop_hint">Kéo để di chuyển · Chụm để thu phóng</string>
+    <string name="artwork_reset_crop">Đặt lại vùng cắt</string>
 </resources>

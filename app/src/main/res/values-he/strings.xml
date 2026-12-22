@@ -2023,4 +2023,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">הזן כתובת https:// תקינה ללא פרטי התחברות</string>
     <string name="secure_dns_footer">מצפין שאילתות DNS באמצעות HTTPS בתוך ReChord ללא שינוי הגדרות המערכת. כתובות מקומיות ו-LAN נשארות על DNS המערכת.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music לא הצליח לעדכן את העטיפה. ייתכן שהחשבון שלך דורש אימות.</string>
+    <string name="artwork_crop_hint">גרור להזזה · צבוט להתקרבות</string>
+    <string name="artwork_reset_crop">אפס חיתוך</string>
 </resources>

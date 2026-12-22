@@ -1985,4 +1985,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Masukkan URL https:// yang valid tanpa kredensial</string>
     <string name="secure_dns_footer">Mengenkripsi pencarian DNS melalui HTTPS di dalam ReChord tanpa mengubah pengaturan sistem. Alamat lokal dan LAN tetap menggunakan DNS sistem.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music tidak dapat memperbarui sampul ini. Akun Anda mungkin perlu diverifikasi.</string>
+    <string name="artwork_crop_hint">Seret untuk memposisikan · Cubit untuk memperbesar</string>
+    <string name="artwork_reset_crop">Atur ulang potongan</string>
 </resources>

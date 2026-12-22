@@ -1957,4 +1957,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">Inserisci un URL https:// valido senza credenziali</string>
     <string name="secure_dns_footer">Crittografa le richieste DNS su HTTPS in ReChord senza modificare le impostazioni di sistema. Gli indirizzi locali e LAN restano sul DNS di sistema.</string>
+    <string name="playlist_cover_upload_refused">YouTube Music non è riuscito ad aggiornare questa copertina. Il tuo account potrebbe richiedere la verifica.</string>
+    <string name="artwork_crop_hint">Trascina per riposizionare · Pizzica per ingrandire</string>
+    <string name="artwork_reset_crop">Reimposta ritaglio</string>
 </resources>

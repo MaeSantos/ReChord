@@ -1986,4 +1986,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">認証情報を含まない有効な https:// URL を入力してください</string>
     <string name="secure_dns_footer">システム設定を変更せずに ReChord 内の DNS 解決を HTTPS で暗号化します。ローカルおよび LAN アドレスはシステム DNS を使用します。</string>
+    <string name="playlist_cover_upload_refused">YouTube Music でこのカバーを更新できませんでした。アカウントの確認が必要な場合があります。</string>
+    <string name="artwork_crop_hint">ドラッグして位置を調整 · ピンチで拡大・縮小</string>
+    <string name="artwork_reset_crop">トリミングをリセット</string>
 </resources>

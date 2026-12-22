@@ -2018,4 +2018,7 @@
     <string name="secure_dns_custom_url_placeholder">https://example.com/dns-query</string>
     <string name="secure_dns_custom_url_invalid">बिना क्रेडेंशियल वाला मान्य https:// URL दर्ज करें</string>
     <string name="secure_dns_footer">सिस्टम सेटिंग्स बदले बिना ReChord में DNS अनुरोधों को HTTPS पर एन्क्रिप्ट करता है। लोकल और LAN पते सिस्टम DNS पर रहते हैं।</string>
+    <string name="playlist_cover_upload_refused">YouTube Music इस कवर को अपडेट नहीं कर सका। हो सकता है कि आपके खाते का सत्यापन आवश्यक हो।</string>
+    <string name="artwork_crop_hint">स्थिति बदलने के लिए खींचें · ज़ूम करने के लिए पिंच करें</string>
+    <string name="artwork_reset_crop">क्रॉप रीसेट करें</string>
 </resources>
