@@ -488,7 +488,7 @@ internal fun InlineQueue(
         val destination = if (swipeToPlayNext) {
             tracks.user.firstOrNull()
         } else {
-            tracks.append.lastOrNull() ?: tracks.user.lastOrNull().takeIf { tracks.context.isEmpty() }
+            tracks.user.lastOrNull()
         }
         swipesEnabled && live != null &&
             (action == QueueSwipeAction.REMOVE || (onSwipeToQueue != null &&
@@ -512,8 +512,7 @@ internal fun InlineQueue(
                                 if (moveToHead) {
                                     latestTracks.user.firstOrNull()?.sameEntryAs(live) == true
                                 } else {
-                                    latestTracks.append.lastOrNull()?.sameEntryAs(live) == true ||
-                                        (latestTracks.context.isEmpty() && latestTracks.user.lastOrNull()?.sameEntryAs(live) == true)
+                                    latestTracks.user.lastOrNull()?.sameEntryAs(live) == true
                                 }
                             }.first { it }
                         } == true

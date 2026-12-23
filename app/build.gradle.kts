@@ -3,6 +3,9 @@ import java.security.MessageDigest
 import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
     id("com.android.application")
@@ -260,6 +263,10 @@ android {
             // so a test of that layer fails on the logging rather than on the
             // logic it was written to check.
             isReturnDefaultValues = true
+            all {
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2)
+                    .coerceIn(1, 2)
+            }
         }
     }
 }
@@ -338,7 +345,7 @@ val usbdacAar: File = run {
             )
         }
         target.parentFile.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.part")
+        val temp = File.createTempFile("usbdac-", ".part", target.parentFile)
         try {
             val conn = (URI(usbdacUrl).toURL().openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
@@ -363,12 +370,23 @@ val usbdacAar: File = run {
                     "SHA-256 mismatch for usbdac-$usbdacVersion.aar: expected $usbdacSha256, got $actual",
                 )
             }
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
             }
         } catch (error: Exception) {
             temp.delete()
+            if (target.isFile && sha256Of(target) == usbdacSha256) return@run target
             throw error
         }
     }

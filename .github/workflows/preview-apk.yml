@@ -5,6 +5,18 @@ on:
   push:
     branches:
       - develop
+    paths:
+      - 'app/**'
+      - 'wearos/**'
+      - 'shared/**'
+      - 'sharedUi/**'
+      - 'native/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - '.github/workflows/preview-apk.yml'
   workflow_dispatch:
 
 concurrency:

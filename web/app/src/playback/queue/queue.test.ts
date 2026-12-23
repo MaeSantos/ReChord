@@ -118,11 +118,12 @@ describe('QueueTimeline', () => {
     expect(built.map((e) => e.track.videoId)).toEqual(['x', 'y', 'u1', 'u2', 'z']);
   });
 
-  it('inserts Play Next after the current track and Add to Queue after context, ahead of AutoPlay', () => {
+  it('inserts Play Next at head and Add to Queue at tail of USER_QUEUE, ahead of context and AutoPlay', () => {
     const t = timeline('cuuccpa');
     expect(userQueueInsertionIndex(t, 0, true)).toBe(1);
-    expect(userQueueInsertionIndex(t, 0, false)).toBe(6);
-    expect(userQueueInsertionIndex(timeline('cuucc'), 0, false)).toBe(5);
+    expect(userQueueInsertionIndex(t, 0, false)).toBe(3);
+    expect(userQueueInsertionIndex(timeline('cuu'), 0, false)).toBe(3);
+    expect(userQueueInsertionIndex(timeline('ccuc'), 0, false)).toBe(3);
   });
 
   it('keeps append queue after context when building a new context queue', () => {

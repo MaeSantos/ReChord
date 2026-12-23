@@ -40,7 +40,7 @@ class QueuePhase2ReliabilityTest {
     )
 
     @Test
-    fun `four-tier insertion places Play Next at head and Add to Queue after context before autoplay`() {
+    fun `user queue insertion places Play Next at head and Add to Queue at tail of USER_QUEUE ahead of context`() {
         val timeline = listOf(
             song("c0", QueueTier.CONTEXT),
             song("u1", QueueTier.USER_QUEUE),
@@ -50,10 +50,10 @@ class QueuePhase2ReliabilityTest {
             song("a1", QueueTier.AUTOPLAY),
         )
         assertEquals(1, QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = true))
-        assertEquals(5, QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false))
+        assertEquals(2, QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false))
 
         val withoutAutoplay = timeline.dropLast(1)
-        assertEquals(5, QueueCoordinator.findUserQueueInsertionIndex(withoutAutoplay, currentIndex = 0, isNext = false))
+        assertEquals(2, QueueCoordinator.findUserQueueInsertionIndex(withoutAutoplay, currentIndex = 0, isNext = false))
     }
 
     @Test

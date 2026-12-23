@@ -7,7 +7,7 @@ import type { Track } from '@/data/music/types';
  *
  * - **user**: tracks queued with "Play Next" (immediately after the current track).
  * - **context**: the album, playlist or one-off song the user started.
- * - **append**: tracks queued with "Add to Queue" (after context, ahead of AutoPlay).
+ * - **append**: legacy tail-queued tracks (kept for existing queue snapshots; after context, ahead of AutoPlay).
  * - **autoplay**: the radio that plays on once the rest runs out.
  *
  * The Kotlin side has a QueueWindow as well. It feeds Media3 a bounded window
@@ -94,14 +94,15 @@ export function buildOneOffQueue(
 /**
  * Where hand-queued tracks go:
  * - "Play Next" (isNext = true) at the head of USER_QUEUE (straight after currentIndex).
- * - "Add to Queue" (isNext = false) at the end of CONTEXT + APPEND_QUEUE, ahead of AutoPlay.
+ * - "Add to Queue" (isNext = false) at the tail of USER_QUEUE (FIFO order, ahead of CONTEXT,
+ *   legacy APPEND_QUEUE, and AutoPlay).
  */
 export function userQueueInsertionIndex(timeline: readonly QueueEntry[], currentIndex: number, isNext: boolean): number {
   if (!timeline.length) return 0;
   const start = Math.min(Math.max(currentIndex + 1, 0), timeline.length);
   if (isNext) return start;
-  for (let i = start; i < timeline.length; i++) if (timeline[i]!.tier === 'autoplay') return i;
-  return timeline.length;
+  for (let i = timeline.length - 1; i >= start; i--) if (timeline[i]!.tier === 'user') return i + 1;
+  return start;
 }
 
 export interface JumpPlan {

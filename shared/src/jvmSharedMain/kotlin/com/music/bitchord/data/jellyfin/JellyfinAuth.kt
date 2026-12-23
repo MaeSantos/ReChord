@@ -28,12 +28,16 @@ object JellyfinAuth {
     val userId: String? get() = state?.userId
 
     fun update(host: String?, port: Int?, isHttps: Boolean = true, token: String?, userId: String?) {
-        state = if (host != null && port != null && !token.isNullOrBlank()) {
-            Credentials(isHttps = isHttps, host = host, port = port, token = token, userId = userId)
+        val cleanToken = token?.trim()?.takeIf { isValidHeaderToken(it) }
+        state = if (host != null && port != null && cleanToken != null) {
+            Credentials(isHttps = isHttps, host = host, port = port, token = cleanToken, userId = userId)
         } else {
             null
         }
     }
+
+    private fun isValidHeaderToken(value: String): Boolean =
+        value.isNotEmpty() && value.all { ch -> ch.code in 0x21..0x7E }
 
     /** Atomically checks scheme+host+port and returns the matching session token, or null. */
     fun tokenFor(requestHost: String, requestPort: Int, requestIsHttps: Boolean): String? {

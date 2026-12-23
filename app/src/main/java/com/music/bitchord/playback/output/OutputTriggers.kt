@@ -303,6 +303,7 @@ internal class OutputTriggers(
     fun close() {
         UsbDirectDevices.onChanged = null
         BitPerfectOutput.onDirectUsbDetached = null
+        mainHandler.removeCallbacksAndMessages(null)
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { context.unregisterReceiver(noisyReceiver) }
     }

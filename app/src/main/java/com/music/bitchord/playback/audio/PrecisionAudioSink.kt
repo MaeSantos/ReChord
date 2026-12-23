@@ -1,5 +1,7 @@
 package com.music.bitchord.playback.audio
 
+import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -77,7 +79,16 @@ class PrecisionAudioSink(
     private val isAudible: () -> Boolean = { true },
     /** Where the visualizers read what this output is playing. */
     private val heard: HeardSpectrum = HeardSpectrum(),
+    /** Optional context for best-effort ADPF audio-thread hints (API 31+). */
+    context: Context? = null,
 ) : ForwardingAudioSink(delegate) {
+
+    private val threadHint: AudioThreadHintSession? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context?.let { AudioThreadHintSession(it.applicationContext) }
+        } else {
+            null
+        }
 
     /** Whether the precision Float32 DSP path is currently active for the configured format. */
     var isPrecisionActive: Boolean = false
@@ -301,6 +312,7 @@ class PrecisionAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
+        if (isAudible()) threadHint?.onAudioBuffer()
         if (!isPrecisionActive) {
             return delegate.handleBuffer(inputBuffer, presentationTimeUs, encodedAccessUnitCount)
         }
@@ -702,7 +714,18 @@ class PrecisionAudioSink(
         delegate.flush()
     }
 
+    override fun pause() {
+        threadHint?.close()
+        delegate.pause()
+    }
+
+    override fun release() {
+        threadHint?.close()
+        super.release()
+    }
+
     override fun reset() {
+        threadHint?.close()
         heard.clear()
         processedEndUs = C.TIME_UNSET
         dspChain.transition.leadUs = 0L

@@ -207,8 +207,16 @@ internal class LocalLibraryViewModelDelegate(
 
     fun isRemoteLibrary(browseId: String): Boolean = remoteLibrary(browseId) != null
 
-    private suspend fun remoteSongsState(remote: RemoteLibrary): UiState<List<Song>> =
-        com.music.bitchord.data.remote.RemoteListing.state(runCatching { remote.songs() }, text(remote.emptyRes))
+    private suspend fun remoteSongsState(remote: RemoteLibrary): UiState<List<Song>> {
+        val result = try {
+            Result.success(remote.songs())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+        return com.music.bitchord.data.remote.RemoteListing.state(result, text(remote.emptyRes))
+    }
 
     private fun reloadRemoteDetail(browseId: String) {
         if (detailStack.value.any { page -> page.browseId == browseId }) {
