@@ -78,6 +78,41 @@ class QobuzIntegrationTest {
     }
 
     @Test
+    fun `bundle script regex matches alternate script attributes and quotes`() {
+        assertEquals(
+            "/resources/7.1.0-b012/bundle.js",
+            QobuzBundleExtractor.findBundleScriptPath("""<script src="/resources/7.1.0-b012/bundle.js"></script>"""),
+        )
+        assertEquals(
+            "/resources/8.0.0-abc/bundle.js",
+            QobuzBundleExtractor.findBundleScriptPath("""<script type="text/javascript" defer src='/resources/8.0.0-abc/bundle.js'></script>"""),
+        )
+    }
+
+    @Test
+    fun `API error classifier separates wrong password from geo-blocks`() {
+        val wrongPwdBody = """{"status":"error","code":401,"message":"Invalid username or password"}"""
+        val msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(wrongPwdBody)
+        assertEquals("Invalid username or password", msg)
+        assertFalse(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(401, wrongPwdBody, msg))
+        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isWrongCredentialsResponse(401, msg))
+
+        val bad400 = """{"status":"error","code":400,"message":"Invalid password"}"""
+        val bad400Msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(bad400)
+        assertFalse(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(400, bad400, bad400Msg))
+        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isWrongCredentialsResponse(400, bad400Msg))
+
+        val generic403 = """{"status":"error","code":403,"message":"Forbidden"}"""
+        val generic403Msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(generic403)
+        assertFalse(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(403, generic403, generic403Msg))
+
+        val geo403 = """{"status":"error","code":403,"message":"Qobuz is not available in your country."}"""
+        val geo403Msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(geo403)
+        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(403, geo403, geo403Msg))
+        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(451, "", null))
+    }
+
+    @Test
     fun `QobuzTrack merges title and version without duplicating`() {
         val remaster = QobuzTrack(
             id = 1L,

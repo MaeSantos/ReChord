@@ -33,6 +33,25 @@ import java.util.Locale
 
 private const val QOBUZ_LOGIN_URL = "https://play.qobuz.com/login"
 
+private const val QOBUZ_DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+private const val VIEWPORT_DESKTOP_JS = """
+(function(){
+  try {
+    var m = document.querySelector('meta[name="viewport"]');
+    if (!m && document.head) {
+      m = document.createElement('meta');
+      m.name = 'viewport';
+      document.head.appendChild(m);
+    }
+    if (m) {
+      m.setAttribute('content', 'width=1280, initial-scale=0.35, minimum-scale=0.2, maximum-scale=3.0, user-scalable=yes');
+    }
+  } catch (e) {}
+})()
+"""
+
 private val QOBUZ_COOKIE_URLS = listOf(
     "https://play.qobuz.com",
     "https://www.qobuz.com",
@@ -149,13 +168,21 @@ fun QobuzLoginScreen(
                     )
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.userAgentString = browserUserAgent(settings.userAgentString)
+                    // Qobuz's web player requires >= 1024px viewport width and rejects mobile UAs.
+                    settings.userAgentString = QOBUZ_DESKTOP_USER_AGENT
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    setInitialScale(35)
                     setBackgroundColor(0xFF121212.toInt())
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
                     webChromeClient = QuietWebChromeClient()
                     val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+                    val reloadedForWidth = java.util.concurrent.atomic.AtomicBoolean(false)
 
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
@@ -167,6 +194,16 @@ fun QobuzLoginScreen(
                                 post { geoBlocked = true }
                             }
                             return !isQobuzLoginHost(url)
+                        }
+
+                        override fun onPageStarted(
+                            view: WebView,
+                            url: String?,
+                            favicon: android.graphics.Bitmap?,
+                        ) {
+                            if (url != null && url.contains("qobuz.com", ignoreCase = true)) {
+                                view.evaluateJavascript(VIEWPORT_DESKTOP_JS, null)
+                            }
                         }
 
                         override fun shouldInterceptRequest(
@@ -193,7 +230,10 @@ fun QobuzLoginScreen(
                             if (isQobuzGeoBlockedUrl(url)) {
                                 geoBlocked = true
                             }
-                            // Detect country-unavailable copy rendered inline on play.qobuz.com
+                            if (url != null && url.contains("qobuz.com", ignoreCase = true)) {
+                                view.evaluateJavascript(VIEWPORT_DESKTOP_JS, null)
+                            }
+                            // Detect country-unavailable copy or 1024px desktop gate on play.qobuz.com
                             if (!delivered.get() && url != null && url.contains("qobuz.com", ignoreCase = true)) {
                                 view.evaluateJavascript(
                                     """
@@ -204,6 +244,9 @@ fun QobuzLoginScreen(
                                             txt.indexOf('unavailable in your country') !== -1 ||
                                             txt.indexOf('not yet available in your country') !== -1) {
                                           return 'geo_blocked';
+                                        }
+                                        if (txt.indexOf('1024 pixels wide') !== -1) {
+                                          return 'too_narrow';
                                         }
                                         var token = window.localStorage && (
                                           localStorage.getItem('user_auth_token') ||
@@ -218,6 +261,11 @@ fun QobuzLoginScreen(
                                     val cleaned = raw?.trim()?.removeSurrounding("\"") ?: return@evaluateJavascript
                                     when {
                                         cleaned == "geo_blocked" -> geoBlocked = true
+                                        cleaned == "too_narrow" && reloadedForWidth.compareAndSet(false, true) -> {
+                                            view.setInitialScale(30)
+                                            view.evaluateJavascript(VIEWPORT_DESKTOP_JS, null)
+                                            view.loadUrl(QOBUZ_LOGIN_URL)
+                                        }
                                         cleaned.startsWith("token:") -> {
                                             val token = cleaned.removePrefix("token:").trim()
                                             if (token.isNotEmpty() && delivered.compareAndSet(false, true)) {

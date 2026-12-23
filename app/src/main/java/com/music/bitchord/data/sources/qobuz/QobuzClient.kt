@@ -121,11 +121,20 @@ class QobuzClient(
                     }
                     parsed
                 }
-                401 -> throw QobuzAuthException("Incorrect Qobuz email or password")
-                403, 451 -> throw QobuzGeoBlockedException(
-                    "Qobuz blocked sign-in from this region. Turn on a VPN to a Qobuz-supported country and try again.",
-                )
-                else -> throw IOException("Qobuz login failed (HTTP ${response.code})")
+                else -> {
+                    val apiMessage = parseApiErrorMessage(body)
+                    when {
+                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                            apiMessage ?: "Qobuz blocked sign-in from this region. Turn on a VPN to a Qobuz-supported country and try again.",
+                        )
+                        isWrongCredentialsResponse(response.code, apiMessage) -> throw QobuzAuthException(
+                            "Incorrect Qobuz email or password.",
+                        )
+                        else -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz login failed (HTTP ${response.code})",
+                        )
+                    }
+                }
             }
         }
     }
@@ -160,10 +169,15 @@ class QobuzClient(
             when (response.code) {
                 200 -> json.decodeFromString(QobuzUser.serializer(), body)
                 401 -> throw QobuzAuthException("Qobuz session expired or token is invalid")
-                403, 451 -> throw QobuzGeoBlockedException(
-                    "Qobuz is unavailable in this region (HTTP ${response.code}). A VPN may be required.",
-                )
-                else -> throw IOException("Qobuz account check failed (HTTP ${response.code})")
+                else -> {
+                    val apiMessage = parseApiErrorMessage(body)
+                    if (isGeoBlockedResponse(response.code, body, apiMessage)) {
+                        throw QobuzGeoBlockedException(
+                            apiMessage ?: "Qobuz is unavailable in this region (HTTP ${response.code}). A VPN may be required.",
+                        )
+                    }
+                    throw QobuzAuthException(apiMessage ?: "Qobuz account check failed (HTTP ${response.code})")
+                }
             }
         }
     }
@@ -328,5 +342,42 @@ class QobuzClient(
         private const val STREAM_TTL_MS = 2L * 60L * 1000L
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        internal fun parseApiErrorMessage(body: String): String? {
+            if (body.isBlank()) return null
+            return runCatching {
+                val obj = errorJson.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject
+                val msg = (obj?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                msg?.trim()?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
+
+        internal fun isGeoBlockedResponse(code: Int, body: String, apiMessage: String?): Boolean {
+            if (code == 451) return true
+            val combined = "${apiMessage.orEmpty()} $body".lowercase(Locale.ROOT)
+            return combined.contains("not available in your country") ||
+                combined.contains("unavailable in your country") ||
+                combined.contains("not yet available in your country") ||
+                combined.contains("not available in your region") ||
+                combined.contains("country not supported") ||
+                combined.contains("geo-block") ||
+                combined.contains("geoblock")
+        }
+
+        internal fun isWrongCredentialsResponse(code: Int, apiMessage: String?): Boolean {
+            if (code == 401) return true
+            val lower = apiMessage?.lowercase(Locale.ROOT).orEmpty()
+            return (code == 400 || code == 403) && (
+                lower.contains("password") ||
+                    lower.contains("credential") ||
+                    lower.contains("email") ||
+                    lower.contains("login") ||
+                    lower.contains("username") ||
+                    lower.contains("unauthorized") ||
+                    lower.contains("authentication")
+                )
+        }
     }
 }

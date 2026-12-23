@@ -31,7 +31,7 @@ object QobuzBundleExtractor {
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private val BUNDLE_SCRIPT_REGEX = Regex("""<script\s+src="(/resources/\d+\.\d+\.\d+-[a-z0-9]+/bundle\.js)""""")
+    private val BUNDLE_SCRIPT_REGEX = Regex("""<script[^>]+src=["'](/resources/[^"']+/bundle\.js)["']""", RegexOption.IGNORE_CASE)
     private val APP_ID_REGEX = Regex("""production:\{api:\{appId:"(\d+)",appSecret:""")
     private val APP_ID_FALLBACK_REGEX = Regex("""app_id:"(\d+)"""")
     private val SEED_REGEX = Regex("""[a-z]\.initialSeed\("([\w=]+)",window\.utimezone\.([a-z]+)\)""")
@@ -44,24 +44,29 @@ object QobuzBundleExtractor {
     ): QobuzAppCredentials = mutex.withLock {
         withContext(Dispatchers.IO) {
             val loginHtml = fetchText(httpClient, LOGIN_PAGE_URL)
-            val bundlePath = BUNDLE_SCRIPT_REGEX.find(loginHtml)?.groupValues?.getOrNull(1)
-                ?: throw QobuzGeoBlockedException(
-                    "Qobuz web player is unavailable in this region. Turn on a VPN to a Qobuz-supported country to sign in once.",
+            val bundlePath = findBundleScriptPath(loginHtml)
+                ?: throw IllegalStateException(
+                    "Could not load Qobuz app configuration from play.qobuz.com. Try Sign in with Web or Auth Token.",
                 )
             val bundleJs = fetchText(httpClient, "$PLAY_ORIGIN$bundlePath")
             val parsed = parseBundle(bundleJs)
-                ?: throw QobuzGeoBlockedException(
-                    "Could not read Qobuz app configuration from play.qobuz.com.",
+                ?: throw IllegalStateException(
+                    "Could not parse Qobuz app configuration from play.qobuz.com. Try Sign in with Web or Auth Token.",
                 )
             val validSecret = parsed.second.firstOrNull { secret ->
                 verifySecret(httpClient, parsed.first, secret, userAuthToken)
             } ?: parsed.second.firstOrNull()
-                ?: throw QobuzGeoBlockedException("Could not verify Qobuz app credentials.")
+                ?: throw IllegalStateException(
+                    "Could not verify Qobuz app credentials. Try Sign in with Web or Auth Token.",
+                )
 
             TrackLog.d(TAG, "Qobuz: extracted web-player app credentials")
             QobuzAppCredentials(appId = parsed.first, appSecret = validSecret)
         }
     }
+
+    internal fun findBundleScriptPath(loginHtml: String): String? =
+        BUNDLE_SCRIPT_REGEX.find(loginHtml)?.groupValues?.getOrNull(1)
 
     /**
      * Pure parser extracted for deterministic JVM unit tests.
@@ -142,20 +147,19 @@ object QobuzBundleExtractor {
             .build()
         httpClient.newCall(request).execute().use { response ->
             val finalUrl = response.request.url.toString()
-            if (isQobuzGeoBlockedUrl(finalUrl) || response.code == 403 || response.code == 451) {
+            val body = response.body?.string().orEmpty()
+            val lower = body.lowercase(Locale.ROOT)
+            val bodyGeoBlocked = lower.contains("not available in your country") ||
+                lower.contains("unavailable in your country") ||
+                lower.contains("not yet available in your country") ||
+                lower.contains("not available in your region")
+            if (isQobuzGeoBlockedUrl(finalUrl) || response.code == 451 || bodyGeoBlocked) {
                 throw QobuzGeoBlockedException(
                     "Qobuz is not available in this region (HTTP ${response.code}). Turn on a VPN to a Qobuz-supported country to sign in once.",
                 )
             }
             if (!response.isSuccessful) {
                 throw IllegalStateException("Qobuz web player returned HTTP ${response.code}")
-            }
-            val body = response.body?.string().orEmpty()
-            val lower = body.lowercase(Locale.ROOT)
-            if (lower.contains("not available in your country") || lower.contains("not yet available in your country")) {
-                throw QobuzGeoBlockedException(
-                    "Qobuz is not available in this region. Turn on a VPN to a Qobuz-supported country to sign in once.",
-                )
             }
             return body
         }
