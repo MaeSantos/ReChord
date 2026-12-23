@@ -1338,6 +1338,7 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
     val syncedLyricsEnabled by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by PlayerSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val perSongOffsets by PlayerSettings.perSongLyricsOffsets.collectAsStateWithLifecycle()
+    val globalLyricsOffset by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     val lyricsStyle by PlayerSettings.lyricsStyle.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val savedHideVolumeBar by PlayerSettings.hideVolumeBarFor(args.layout).collectAsStateWithLifecycle()
@@ -1369,7 +1370,7 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
         hideStatusBar = hideStatusBar,
         syncedLyricsEnabled = syncedLyricsEnabled,
         hideLyricsPreview = hideLyricsPreview,
-        lyricsOffsetMs = perSongOffsets[args.song.videoId] ?: 0,
+        lyricsOffsetMs = effectiveLyricsOffsetMs(globalLyricsOffset, perSongOffsets[args.song.videoId] ?: 0),
         lyricsStyle = lyricsStyle,
         reduceAnimation = reduceAnimation,
         hideVolumeBar = args.previewHideVolume ?: savedHideVolumeBar,

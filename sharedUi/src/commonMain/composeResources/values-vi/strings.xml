@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Nâu cổ điển</string>
     <string name="tape_deck_tape_black">Đen tuyền</string>
     <string name="already_in_playlist">Đã có trong danh sách phát</string>
+    <string name="lyrics_offset_scope_song">Bài hát này</string>
+    <string name="lyrics_offset_scope_global">Tất cả bài hát</string>
+    <string name="lyrics_offset_global_description">Áp dụng cho mọi bài hát mà không thay thế mức chỉnh riêng của từng bài</string>
+    <string name="lyrics_offset_global_combined">Tất cả %1$s · Tổng %2$s</string>
+    <string name="lyrics_offset_song_combined">Bài này %1$s · Tổng %2$s</string>
 </resources>

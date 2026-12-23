@@ -354,4 +354,9 @@
     <string name="tape_deck_tape_brown">클래식 브라운</string>
     <string name="tape_deck_tape_black">제트 블랙</string>
     <string name="already_in_playlist">이미 재생목록에 있음</string>
+    <string name="lyrics_offset_scope_song">이 곡</string>
+    <string name="lyrics_offset_scope_global">모든 곡</string>
+    <string name="lyrics_offset_global_description">곡별 조정을 유지하면서 모든 곡에 적용됩니다</string>
+    <string name="lyrics_offset_global_combined">모든 곡 %1$s · 합계 %2$s</string>
+    <string name="lyrics_offset_song_combined">이 곡 %1$s · 합계 %2$s</string>
 </resources>

@@ -75,7 +75,11 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     private val main = Handler(Looper.getMainLooper())
 
     private val autoSyncEngine = com.music.bitchord.playback.audio.LyricsAutoSyncEngine(
-        saveOffset = AppSettings::setLyricsOffsetFor,
+        saveOffset = { songId, detectedTotalOffsetMs ->
+            val adjustedPerSong = (detectedTotalOffsetMs - AppSettings.lyricsOffsetMs.value)
+                .coerceIn(AppSettings.MIN_LYRICS_OFFSET_MS, AppSettings.MAX_LYRICS_OFFSET_MS)
+            AppSettings.setLyricsOffsetFor(songId, adjustedPerSong)
+        },
     )
 
     override fun setVisualizerActive(active: Boolean) {

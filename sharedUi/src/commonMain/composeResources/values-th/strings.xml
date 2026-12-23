@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">น้ำตาลคลาสสิก</string>
     <string name="tape_deck_tape_black">ดำสนิท</string>
     <string name="already_in_playlist">อยู่ในเพลย์ลิสต์แล้ว</string>
+    <string name="lyrics_offset_scope_song">เพลงนี้</string>
+    <string name="lyrics_offset_scope_global">ทุกเพลง</string>
+    <string name="lyrics_offset_global_description">ใช้กับทุกเพลงโดยไม่แทนที่การปรับเฉพาะเพลง</string>
+    <string name="lyrics_offset_global_combined">ทุกเพลง %1$s · รวม %2$s</string>
+    <string name="lyrics_offset_song_combined">เพลงนี้ %1$s · รวม %2$s</string>
 </resources>
