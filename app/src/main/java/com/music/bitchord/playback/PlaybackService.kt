@@ -2300,11 +2300,12 @@ class PlaybackService : MediaLibraryService() {
         outputTriggers.observe()
         scope.launch {
             var available = false
-            DacVolume.level.collect { level ->
-                val now = level != null
-                mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
-                available = now
-            }
+            kotlinx.coroutines.flow.combine(DacVolume.level, DacVolume.muted) { level, muted -> level to muted }
+                .collect { (level, _) ->
+                    val now = level != null
+                    mediaSession?.player.asSessionPlayer()?.onDacVolumeChanged(routeChanged = now != available)
+                    available = now
+                }
         }
         scope.launch {
             // Not applied to a player mid-transition: [CrossfadeController]

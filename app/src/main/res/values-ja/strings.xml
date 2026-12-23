@@ -1505,6 +1505,9 @@
     <string name="home_trending">急上昇</string>
     <string name="diagnostics">診断</string>
     <string name="export_diagnostic_log">診断ログをエクスポート</string>
+    <string name="usb_feedback_trace_title">USB フィードバックトレースを記録</string>
+    <string name="usb_feedback_trace_subtitle">次回の診断ログ出力用に USB クロックとタイミング詳細を記録します</string>
+    <string name="usb_feedback_trace_ready">トレース記録済み — エクスポート可能</string>
     <string name="diagnostic_report_error">診断レポートを開くかエクスポートできませんでした。</string>
     <string name="now_playing_layout">再生画面のレイアウト</string>
     <string name="settings_app_appearance">アプリの外観</string>

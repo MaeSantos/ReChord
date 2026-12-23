@@ -1510,6 +1510,9 @@
     <string name="home_trending">กำลังมาแรง</string>
     <string name="diagnostics">การวินิจฉัย</string>
     <string name="export_diagnostic_log">ส่งออกบันทึกการวินิจฉัย</string>
+    <string name="usb_feedback_trace_title">บันทึกข้อมูลจังหวะสัญญาณ USB</string>
+    <string name="usb_feedback_trace_subtitle">บันทึกรายละเอียดนาฬิกาและเวลา USB สำหรับการส่งออกบันทึกการวินิจฉัยครั้งถัดไป</string>
+    <string name="usb_feedback_trace_ready">บันทึกข้อมูลแล้ว — พร้อมส่งออก</string>
     <string name="diagnostic_report_error">ไม่สามารถเปิดหรือส่งออกรายงานการวินิจฉัยได้</string>
     <string name="now_playing_layout">รูปแบบหน้ากำลังเล่น</string>
     <string name="settings_app_appearance">รูปลักษณ์แอป</string>

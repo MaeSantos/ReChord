@@ -74,6 +74,7 @@ class UsbdacSessionHostTest {
         assertEquals(30, config.busQueueMs)
         assertEquals(15, config.transfersInFlight)
         assertEquals(2_000, config.transferPeriodUs)
+        assertFalse(config.captureFeedbackTrace)
         assertFalse(config.adaptiveQueue)
     }
 
@@ -85,6 +86,7 @@ class UsbdacSessionHostTest {
                 strictClockVerification = true,
                 bufferProfile = UsbBufferProfile.LOW_CPU,
                 requireHardwareVolume = false,
+                captureFeedbackTrace = true,
             ),
         )
         assertEquals(QuirkPolicy.SOURCE_BACKED, strict.quirkPolicy)
@@ -93,11 +95,12 @@ class UsbdacSessionHostTest {
         assertTrue(strict.requireVerifiedRate)
         assertFalse(strict.allowUnsynchronizedAsync)
         assertFalse(strict.requireHardwareVolume)
+        assertTrue(strict.captureFeedbackTrace)
         assertEquals(1_500, strict.bufferTargetMs)
         assertEquals(2_000, strict.bufferCapacityMs)
         assertEquals(120, strict.startThresholdMs)
-        assertEquals(32, strict.busQueueMs)
-        assertEquals(8, strict.transfersInFlight)
+        assertEquals(28, strict.busQueueMs)
+        assertEquals(7, strict.transfersInFlight)
         assertEquals(4_000, strict.transferPeriodUs)
         assertFalse(strict.adaptiveQueue)
 
@@ -360,5 +363,47 @@ class UsbdacSessionHostTest {
             UsbdacSessionHost.resolveRestoreLimitDb(-20.0, -60.0, 0.0),
             0.001,
         )
+    }
+
+    @Test
+    fun desiredNativeLogLevelUsesDebugForDebugBuildOrTraceCaptureAndWarnOtherwise() {
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = true, captureEnabled = false))
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = true))
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_WARN, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = false))
+    }
+
+    @Test
+    fun pendingCleanupRetainedUntilReadyAndFinishedOnAwait() {
+        var ready = false
+        var finished = false
+        val cleanup = object : UsbdacSessionHost.PendingCleanupHandle {
+            override val isReady: Boolean get() = ready
+            override fun finish(): Boolean {
+                if (!ready) return false
+                finished = true
+                return true
+            }
+        }
+        UsbdacSessionHost.registerPendingCleanup(deviceId = 777, cleanup = cleanup)
+        assertTrue(UsbdacSessionHost.hasPendingCleanup(777))
+        // Not ready yet: await returns false and retains handle.
+        assertFalse(UsbdacSessionHost.awaitPendingCleanup(deviceId = 777, timeoutMs = 15L, pollStepMs = 5L))
+        assertTrue(UsbdacSessionHost.hasPendingCleanup(777))
+        assertFalse(finished)
+        // Once ready, awaitPendingCleanup finishes and clears the handle.
+        ready = true
+        assertTrue(UsbdacSessionHost.awaitPendingCleanup(deviceId = 777, timeoutMs = 100L, pollStepMs = 5L))
+        assertTrue(finished)
+        assertFalse(UsbdacSessionHost.hasPendingCleanup(777))
+    }
+
+    @Test
+    fun uac3LegacyRejectionIsRememberedPerFormatAndClearedOnDetach() {
+        assertFalse(UsbdacSessionHost.isUac3LegacyRejected(deviceId = 888, rate = 96_000, channels = 2, sourceBits = 24))
+        UsbdacSessionHost.noteUac3LegacyRejected(deviceId = 888, rate = 96_000, channels = 2, sourceBits = 24)
+        assertTrue(UsbdacSessionHost.isUac3LegacyRejected(deviceId = 888, rate = 96_000, channels = 2, sourceBits = 24))
+        assertFalse(UsbdacSessionHost.isUac3LegacyRejected(deviceId = 888, rate = 192_000, channels = 2, sourceBits = 24))
+        UsbdacSessionHost.onDetached(888)
+        assertFalse(UsbdacSessionHost.isUac3LegacyRejected(deviceId = 888, rate = 96_000, channels = 2, sourceBits = 24))
     }
 }

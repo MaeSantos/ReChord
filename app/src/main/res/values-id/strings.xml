@@ -1504,6 +1504,9 @@
     <string name="home_trending">Sedang tren</string>
     <string name="diagnostics">Diagnostik</string>
     <string name="export_diagnostic_log">Ekspor log diagnostik</string>
+    <string name="usb_feedback_trace_title">Rekam jejak umpan balik USB</string>
+    <string name="usb_feedback_trace_subtitle">Catat detail clock dan timing USB untuk ekspor log diagnostik berikutnya</string>
+    <string name="usb_feedback_trace_ready">Jejak terekam — siap diekspor</string>
     <string name="diagnostic_report_error">Laporan diagnostik tidak dapat dibuka atau diekspor.</string>
     <string name="now_playing_layout">Tata letak pemutar</string>
     <string name="settings_app_appearance">Tampilan Aplikasi</string>

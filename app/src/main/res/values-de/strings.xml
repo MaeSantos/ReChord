@@ -1531,6 +1531,9 @@
     <string name="home_trending">Im Trend</string>
     <string name="diagnostics">Diagnose</string>
     <string name="export_diagnostic_log">Diagnoseprotokoll exportieren</string>
+    <string name="usb_feedback_trace_title">USB-Feedback-Protokoll aufzeichnen</string>
+    <string name="usb_feedback_trace_subtitle">USB-Takt- und Timing-Details für den nächsten Diagnoseexport aufzeichnen</string>
+    <string name="usb_feedback_trace_ready">Protokoll aufgezeichnet — bereit zum Export</string>
     <string name="diagnostic_report_error">Der Diagnosebericht konnte nicht geöffnet oder exportiert werden.</string>
     <string name="now_playing_layout">Wiedergabelayout</string>
     <string name="settings_app_appearance">App-Darstellung</string>

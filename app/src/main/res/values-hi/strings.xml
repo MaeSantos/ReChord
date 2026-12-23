@@ -1531,6 +1531,9 @@
     <string name="home_trending">चर्चित</string>
     <string name="diagnostics">निदान</string>
     <string name="export_diagnostic_log">निदान लॉग निर्यात करें</string>
+    <string name="usb_feedback_trace_title">USB फीडबैक ट्रेस कैप्चर करें</string>
+    <string name="usb_feedback_trace_subtitle">अगले निदान लॉग निर्यात के लिए USB क्लॉक और टाइमिंग विवरण रिकॉर्ड करें</string>
+    <string name="usb_feedback_trace_ready">ट्रेस कैप्चर हो गया — निर्यात के लिए तैयार</string>
     <string name="diagnostic_report_error">निदान रिपोर्ट खोली या निर्यात नहीं की जा सकी।</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>
     <string name="settings_app_appearance">ऐप का रूप</string>

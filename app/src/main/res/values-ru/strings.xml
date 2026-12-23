@@ -1571,6 +1571,9 @@
     <string name="home_trending">В тренде</string>
     <string name="diagnostics">Диагностика</string>
     <string name="export_diagnostic_log">Экспортировать журнал диагностики</string>
+    <string name="usb_feedback_trace_title">Запись трассировки обратной связи USB</string>
+    <string name="usb_feedback_trace_subtitle">Записывать данные тактирования и таймингов USB для следующего экспорта журнала</string>
+    <string name="usb_feedback_trace_ready">Трассировка записана — готова к экспорту</string>
     <string name="diagnostic_report_error">Не удалось открыть или экспортировать отчёт о диагностике.</string>
     <string name="now_playing_layout">Вид проигрывателя</string>
     <string name="settings_app_appearance">Оформление приложения</string>

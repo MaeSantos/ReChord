@@ -1579,6 +1579,9 @@
     <string name="home_trending">Na czasie</string>
     <string name="diagnostics">Diagnostyka</string>
     <string name="export_diagnostic_log">Eksportuj dziennik diagnostyczny</string>
+    <string name="usb_feedback_trace_title">Rejestruj ślad sprzężenia zwrotnego USB</string>
+    <string name="usb_feedback_trace_subtitle">Zapisuj szczegóły zegara i synchronizacji USB dla kolejnego eksportu dziennika</string>
+    <string name="usb_feedback_trace_ready">Ślad zapisany — gotowy do eksportu</string>
     <string name="diagnostic_report_error">Nie udało się otworzyć ani wyeksportować raportu diagnostycznego.</string>
     <string name="now_playing_layout">Układ odtwarzacza</string>
     <string name="settings_app_appearance">Wygląd aplikacji</string>

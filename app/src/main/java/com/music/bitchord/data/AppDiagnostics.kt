@@ -9,6 +9,9 @@ import com.music.bitchord.BuildConfig
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Collects bounded diagnostics for an explicit user export or submission. */
 internal object AppDiagnostics {
@@ -19,6 +22,7 @@ internal object AppDiagnostics {
 
     private const val MAX_USB_EVENTS = 64
     private const val MAX_USB_FILE_CHARS = 16 * 1024
+    private const val MAX_FEEDBACK_TRACE_CHARS = 128 * 1024
     private val usbEvents = ArrayDeque<String>()
     private val shownLayouts = HashSet<String>()
     private var pendingOpen: String? = null
@@ -26,6 +30,11 @@ internal object AppDiagnostics {
     private var pendingLayout: (() -> String)? = null
     private var usbFile: File? = null
     private var previousUsb: String = ""
+    @Volatile private var retainedFeedbackTrace: String? = null
+    @Volatile private var retainedFeedbackTraceTruncated: Boolean = false
+    @Volatile private var liveFeedbackTraceProvider: (() -> String?)? = null
+    private val _hasUsbFeedbackTrace = MutableStateFlow(false)
+    val hasUsbFeedbackTrace: StateFlow<Boolean> = _hasUsbFeedbackTrace.asStateFlow()
     private val startMs = System.nanoTime() / 1_000_000
     @Volatile private var snapshot: (() -> String)? = null
     private val writer by lazy {
@@ -122,6 +131,29 @@ internal object AppDiagnostics {
         snapshot = provider
     }
 
+    /** Optional live feedback-trace reader queried when exporting diagnostics. */
+    fun setLiveFeedbackTraceProvider(provider: (() -> String?)?) {
+        liveFeedbackTraceProvider = provider
+    }
+
+    /** Retains the latest non-empty USB feedback trace JSON across disconnects and stops. */
+    fun retainUsbFeedbackTrace(json: String?) {
+        val trimmed = json?.trim().orEmpty()
+        if (trimmed.isEmpty()) return
+        val truncated = trimmed.length > MAX_FEEDBACK_TRACE_CHARS
+        retainedFeedbackTraceTruncated = truncated
+        retainedFeedbackTrace = if (truncated) capTail(trimmed, MAX_FEEDBACK_TRACE_CHARS) else trimmed
+        _hasUsbFeedbackTrace.value = true
+    }
+
+    fun clearUsbFeedbackTrace() {
+        retainedFeedbackTrace = null
+        retainedFeedbackTraceTruncated = false
+        _hasUsbFeedbackTrace.value = false
+    }
+
+    internal fun currentUsbFeedbackTrace(): String? = retainedFeedbackTrace
+
     internal fun configureUsbStore(file: File?) {
         usbFile = file
         previousUsb = file?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }.orEmpty().trim()
@@ -138,6 +170,8 @@ internal object AppDiagnostics {
         usbFile = null
         previousUsb = ""
         snapshot = null
+        liveFeedbackTraceProvider = null
+        clearUsbFeedbackTrace()
     }
 
     internal fun usbSection(includePrevious: Boolean = true): String = buildString {
@@ -157,6 +191,17 @@ internal object AppDiagnostics {
             appendLine()
             appendLine("Output snapshot")
             appendLine(summary)
+        }
+        if (includePrevious) {
+            runCatching { liveFeedbackTraceProvider?.invoke() }.getOrNull()?.let(::retainUsbFeedbackTrace)
+            val trace = retainedFeedbackTrace
+            if (!trace.isNullOrBlank()) {
+                appendLine()
+                appendLine(
+                    if (retainedFeedbackTraceTruncated) "USB feedback trace (truncated)" else "USB feedback trace (JSON)",
+                )
+                appendLine(trace)
+            }
         }
     }
 

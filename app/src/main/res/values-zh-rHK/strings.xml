@@ -1499,6 +1499,9 @@
     <string name="home_trending">熱門趨勢</string>
     <string name="diagnostics">診斷</string>
     <string name="export_diagnostic_log">匯出診斷記錄</string>
+    <string name="usb_feedback_trace_title">擷取 USB 回饋追蹤</string>
+    <string name="usb_feedback_trace_subtitle">記錄 USB 時脈與時序詳細資料以供下次匯出診斷記錄</string>
+    <string name="usb_feedback_trace_ready">已擷取追蹤 — 可匯出</string>
     <string name="diagnostic_report_error">無法開啟或匯出診斷報告。</string>
     <string name="now_playing_layout">現正播放版面</string>
     <string name="settings_app_appearance">應用程式外觀</string>

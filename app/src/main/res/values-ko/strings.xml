@@ -1384,6 +1384,9 @@
     <string name="home_trending">인기 급상승</string>
     <string name="diagnostics">진단</string>
     <string name="export_diagnostic_log">진단 로그 내보내기</string>
+    <string name="usb_feedback_trace_title">USB 피드백 추적 기록</string>
+    <string name="usb_feedback_trace_subtitle">다음 진단 로그 내보내기를 위해 USB 클럭 및 타이밍 세부 정보를 기록합니다</string>
+    <string name="usb_feedback_trace_ready">추적 기록됨 — 내보내기 준비 완료</string>
     <string name="diagnostic_report_error">진단 보고서를 열거나 내보낼 수 없습니다.</string>
     <string name="now_playing_layout">재생 화면 레이아웃</string>
     <string name="settings_app_appearance">앱 외관</string>

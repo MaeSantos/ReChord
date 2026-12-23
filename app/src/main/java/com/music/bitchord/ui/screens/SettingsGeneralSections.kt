@@ -1296,34 +1296,54 @@ internal fun SettingsDiagnosticsSection(
     search: SettingsSearch,
 ) {
     val context = LocalContext.current
-            val exportTitle = stringResource(R.string.export_diagnostic_log)
-            val reportError = stringResource(R.string.diagnostic_report_error)
-            val diagnosticsScope = rememberCoroutineScope()
-            val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-                if (uri != null) diagnosticsScope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                                it.write(AppDiagnostics.report(context))
-                            }
-                        }
+    val exportTitle = stringResource(R.string.export_diagnostic_log)
+    val reportError = stringResource(R.string.diagnostic_report_error)
+    val traceTitle = stringResource(R.string.usb_feedback_trace_title)
+    val traceEnabled by BitPerfectOutput.usbFeedbackTraceEnabled.collectAsStateWithLifecycle()
+    val hasTrace by AppDiagnostics.hasUsbFeedbackTrace.collectAsStateWithLifecycle()
+    val diagnosticsScope = rememberCoroutineScope()
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) diagnosticsScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                        it.write(AppDiagnostics.report(context))
                     }
-                    if (result.isFailure) Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show()
                 }
             }
-            SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-                row(exportTitle, "crash", "logs") {
-                    SettingsRow(
-                        icon = SfIcons.Download,
-                        title = exportTitle,
-                        onClick = {
-                            runCatching { export.launch("rechord-diagnostics.txt") }
-                                .onFailure { Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show() }
-                        },
+            if (result.isFailure) Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show()
+        }
+    }
+    SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
+        row(traceTitle, "usb", "dac", "feedback", "trace", "clock", "logs", "diagnostics") {
+            SettingsRow(
+                icon = SfIcons.Usb,
+                title = traceTitle,
+                subtitle = if (hasTrace) {
+                    stringResource(R.string.usb_feedback_trace_ready)
+                } else {
+                    stringResource(R.string.usb_feedback_trace_subtitle)
+                },
+                trailing = {
+                    IosSwitch(
+                        checked = traceEnabled,
+                        onCheckedChange = BitPerfectOutput::setUsbFeedbackTraceEnabled,
                     )
-                }
-            }
-
+                },
+                onClick = { BitPerfectOutput.setUsbFeedbackTraceEnabled(!traceEnabled) },
+            )
+        }
+        row(exportTitle, "crash", "logs") {
+            SettingsRow(
+                icon = SfIcons.Download,
+                title = exportTitle,
+                onClick = {
+                    runCatching { export.launch("rechord-diagnostics.txt") }
+                        .onFailure { Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show() }
+                },
+            )
+        }
+    }
 }
 
 @Composable

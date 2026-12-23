@@ -1444,6 +1444,9 @@
     <string name="home_trending">Thịnh hành</string>
     <string name="diagnostics">Chẩn đoán</string>
     <string name="export_diagnostic_log">Xuất nhật ký chẩn đoán</string>
+    <string name="usb_feedback_trace_title">Ghi lại dấu vết phản hồi USB</string>
+    <string name="usb_feedback_trace_subtitle">Ghi chi tiết xung nhịp và thời gian USB cho lần xuất nhật ký chẩn đoán tiếp theo</string>
+    <string name="usb_feedback_trace_ready">Đã ghi dấu vết — sẵn sàng xuất</string>
     <string name="diagnostic_report_error">Không thể mở hoặc xuất báo cáo chẩn đoán.</string>
     <string name="now_playing_layout">Bố cục trình phát</string>
     <string name="settings_app_appearance">Giao diện ứng dụng</string>

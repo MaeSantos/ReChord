@@ -1532,6 +1532,9 @@
     <string name="home_trending">Tendances</string>
     <string name="diagnostics">Diagnostic</string>
     <string name="export_diagnostic_log">Exporter le journal de diagnostic</string>
+    <string name="usb_feedback_trace_title">Capturer la trace de retour USB</string>
+    <string name="usb_feedback_trace_subtitle">Enregistrer les détails d\'horloge et de synchronisation USB pour le prochain export</string>
+    <string name="usb_feedback_trace_ready">Trace capturée — prête à exporter</string>
     <string name="diagnostic_report_error">Impossible d’ouvrir ou d’exporter le rapport de diagnostic.</string>
     <string name="now_playing_layout">Disposition du lecteur</string>
     <string name="settings_app_appearance">Apparence de l\'app</string>

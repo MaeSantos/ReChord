@@ -1503,6 +1503,9 @@
     <string name="home_trending">Tendencias</string>
     <string name="diagnostics">Diagnóstico</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
+    <string name="usb_feedback_trace_title">Capturar traza de retorno USB</string>
+    <string name="usb_feedback_trace_subtitle">Registrar detalles de reloj y sincronización USB para la próxima exportación</string>
+    <string name="usb_feedback_trace_ready">Traza capturada — lista para exportar</string>
     <string name="diagnostic_report_error">No se pudo abrir ni exportar el informe de diagnóstico.</string>
     <string name="now_playing_layout">Diseño del reproductor</string>
     <string name="settings_app_appearance">Apariencia de la app</string>

@@ -477,8 +477,15 @@ internal class BitPerfectRoutingSink(
         if (!expectedDeparture && bitPerfect.lastFault != null) {
             com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
         }
-        com.music.bitchord.data.AppDiagnostics.recordUsb(fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime()))
-        Log.w(TAG, "Bit-perfect output failed; continuing on normal output", error)
+        val pauseOnDisconnect = pendingFault?.disconnected == true && !pendingFault.policy
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime(), pausedOnDisconnect = pauseOnDisconnect),
+        )
+        Log.w(
+            TAG,
+            if (pauseOnDisconnect) "Bit-perfect output disconnected; holding silent for pause" else "Bit-perfect output failed; continuing on normal output",
+            error,
+        )
         val pcm = bitPerfect.beginHandoff()
         val config = requireNotNull(activeConfig)
         val format = config.format
@@ -590,13 +597,19 @@ internal class BitPerfectRoutingSink(
     }
 }
 
-/** One line saying why bit-perfect output was left for normal output. Fixed codes and numbers only. */
-internal fun fallbackNote(fault: FaultNote?, error: Exception, nowMs: Long): String {
+/** One line saying why bit-perfect output was left or paused on disconnect. Fixed codes and numbers only. */
+internal fun fallbackNote(
+    fault: FaultNote?,
+    error: Exception,
+    nowMs: Long,
+    pausedOnDisconnect: Boolean = false,
+): String {
+    val action = if (pausedOnDisconnect) "paused on disconnect" else "fell back to normal output"
     val kind = (error as? BitPerfectTransportException)?.kind?.name
     return if (fault != null) {
-        "fell back to normal output ${nowMs - fault.atMs} ms after the first fault: " +
+        "$action ${nowMs - fault.atMs} ms after the first fault: " +
             "driver=${fault.driver}, kind=${fault.kind}, code=${fault.code}"
     } else {
-        "fell back to normal output: ${error.javaClass.simpleName}" + (kind?.let { ", kind=$it" } ?: "")
+        "$action: ${error.javaClass.simpleName}" + (kind?.let { ", kind=$it" } ?: "")
     }
 }

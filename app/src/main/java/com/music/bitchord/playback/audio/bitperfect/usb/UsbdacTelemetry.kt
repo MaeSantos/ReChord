@@ -6,6 +6,7 @@
 package com.music.bitchord.playback.audio.bitperfect.usb
 
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
+import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.TransportVerification
 import com.music.bitchord.playback.audio.bitperfect.VerificationTier
 import dev.usbdac.BitPerfectBlocker
@@ -156,6 +157,30 @@ internal object UsbdacTelemetry {
         altSetting = format.altSetting,
         endpointAddress = format.endpointAddress,
     )
+
+    /** Extends [setupSummary] with sanitized clock topology and pacing descriptions for USB diagnostics. */
+    fun openDiagnosticDetail(uac: UacVersion, format: StreamFormat): String = buildString {
+        append(setupSummary(uac, format))
+        val pacing = OutputDiagnostics.sanitize(format.pacing.description, 80)
+        if (pacing.isNotEmpty()) append(" pacing=").append(pacing)
+        val clock = format.clock?.description?.let { OutputDiagnostics.sanitize(it, 96) }.orEmpty()
+        if (clock.isNotEmpty()) append(" clock=").append(clock)
+    }
+
+    /** Fixed-code feedback timing counters appended to stale/underrun/loss diagnostics. */
+    fun feedbackDiagnosticsSuffix(pacing: Pacing, stats: DacStreamStats?): String {
+        if (stats == null) return ""
+        return buildString {
+            stats.feedbackAgeMs?.let { append(" ageMs=").append(it) }
+            append(" empty=").append(stats.feedbackEmpty)
+            append(" rej=").append(stats.feedbackRejected)
+            if (pacing is Pacing.ImplicitFeedback) {
+                append(" ifbDepth=").append(stats.implicitFifoDepth)
+                append(" ifbWaits=").append(stats.implicitWaits)
+                append(" ifbInvalid=").append(stats.implicitInvalidPackets)
+            }
+        }
+    }
 
     internal fun setupSummary(
         uac: UacVersion,

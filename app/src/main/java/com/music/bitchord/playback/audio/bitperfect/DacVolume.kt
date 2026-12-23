@@ -21,6 +21,8 @@ internal data class HardwareVolumeSnapshot(
     val stepDb: Double = 0.0,
     val currentDb: Double = 0.0,
     val restoreLimitDb: Double = 0.0,
+    val hasMute: Boolean = false,
+    val muted: Boolean = false,
 )
 
 /**
@@ -56,9 +58,13 @@ internal object DacVolume {
     private val _softwareLevel = MutableStateFlow<Float?>(null)
     val softwareLevel = _softwareLevel.asStateFlow()
 
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
     @Synchronized
     internal fun onSoftwareLevel(value: Float?) {
         _softwareLevel.value = value
+        if (value != null) _muted.value = false
         if (value != null || snapshot == null) _level.value = value
     }
 
@@ -69,11 +75,28 @@ internal object DacVolume {
     internal fun onSnapshot(value: HardwareVolumeSnapshot?) {
         snapshot = value
         _level.value = value?.takeIf { it.available }?.let(::fractionOf)
+        _muted.value = value?.takeIf { it.available && it.hasMute }?.muted == true
+    }
+
+    /** True when an open Direct USB DAC exposes a writable hardware mute control. */
+    @Synchronized
+    fun canMute(): Boolean =
+        _softwareLevel.value == null && snapshot?.let { it.available && it.hasMute } == true
+
+    /** Mutes or unmutes the active Direct USB DAC hardware Feature Unit when supported. */
+    @Synchronized
+    fun setMuted(muted: Boolean) {
+        if (!canMute()) return
+        _muted.value = muted
+        BitPerfectOutput.setHardwareMute(muted)
     }
 
     /** Sets the DAC to [fraction] of its travel. */
     @Synchronized
-    fun set(fraction: Float) {
+    fun set(fraction: Float) = applyLevel(fraction, unmuteIfPositive = true)
+
+    @Synchronized
+    private fun applyLevel(fraction: Float, unmuteIfPositive: Boolean) {
         val target = fraction.coerceIn(0f, 1f)
         if (_softwareLevel.value != null) {
             BitPerfectOutput.setSoftwareVolume(target)
@@ -82,7 +105,11 @@ internal object DacVolume {
         }
         val volume = snapshot?.takeIf { it.available } ?: return
         _level.value = target
+        // Queue the target level before unmuting so a muted DAC never bursts briefly at a louder old level.
         BitPerfectOutput.setHardwareVolume(dbOf(volume, target))
+        if (unmuteIfPositive && target > 0f && _muted.value && canMute()) {
+            setMuted(false)
+        }
     }
 
     /**
@@ -104,8 +131,14 @@ internal object DacVolume {
                 }
             }
         }
-        if (next == current) return false
-        set(next)
+        if (next == current) {
+            if (direction > 0 && _softwareLevel.value == null && _muted.value && canMute()) {
+                setMuted(false)
+                return true
+            }
+            return false
+        }
+        applyLevel(next, unmuteIfPositive = direction > 0)
         return true
     }
 

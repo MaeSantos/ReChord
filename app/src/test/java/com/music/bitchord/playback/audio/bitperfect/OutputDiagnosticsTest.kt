@@ -49,7 +49,12 @@ class OutputDiagnosticsTest {
             "fell back to normal output 640 ms after the first fault: driver=USB_DIRECT, kind=IO, code=USB worker failed",
             fallbackNote(fault, error, 1_640),
         )
+        assertEquals(
+            "paused on disconnect 40 ms after the first fault: driver=USB_DIRECT, kind=IO, code=USB worker failed",
+            fallbackNote(fault, error, 1_040, pausedOnDisconnect = true),
+        )
         assertTrue(fallbackNote(null, error, 5).contains("kind=IO"))
+        assertTrue(fallbackNote(null, error, 5, pausedOnDisconnect = true).startsWith("paused on disconnect:"))
     }
 
     @Test
@@ -267,5 +272,23 @@ class OutputDiagnosticsTest {
             "mixer unavailable (api)|mixerFormat unknown|probe none|route USB",
             OutputDiagnostics.androidSkipDetail("unavailable (api)", null, emptyMap(), "USB"),
         )
+    }
+
+    @Test
+    fun feedbackTraceRetainsLatestNonEmptyJsonAcrossDisconnectsAndAppearsInUsbSection() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        assertFalse(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":96000}")
+        assertTrue(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        // Null/blank after disconnect must not wipe a previously captured trace.
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(null)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("   ")
+        assertEquals("{\"rate\":96000}", com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
+        val section = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = true)
+        assertTrue(section.contains("USB feedback trace (JSON)"))
+        assertTrue(section.contains("{\"rate\":96000}"))
+        // Crash section (includePrevious = false) omits the verbose feedback JSON.
+        assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("USB feedback trace (JSON)"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
     }
 }

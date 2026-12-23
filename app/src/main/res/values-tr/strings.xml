@@ -1488,6 +1488,9 @@
     <string name="home_trending">Trendler</string>
     <string name="diagnostics">Tanılama</string>
     <string name="export_diagnostic_log">Tanılama günlüğünü dışa aktar</string>
+    <string name="usb_feedback_trace_title">USB geri bildirim izini yakala</string>
+    <string name="usb_feedback_trace_subtitle">Bir sonraki tanılama günlüğü dışa aktarımı için USB saat ve zamanlama ayrıntılarını kaydet</string>
+    <string name="usb_feedback_trace_ready">İz yakalandı — dışa aktarmaya hazır</string>
     <string name="diagnostic_report_error">Tanılama raporu açılamadı veya dışa aktarılamadı.</string>
     <string name="now_playing_layout">Şimdi çalıyor düzeni</string>
     <string name="settings_app_appearance">Uygulama Görünümü</string>

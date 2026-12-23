@@ -256,7 +256,11 @@ internal class SessionPlayer(
         else -> super.getDeviceVolume()
     }
 
-    override fun isDeviceMuted(): Boolean = if (cast.active || dac) false else super.isDeviceMuted()
+    override fun isDeviceMuted(): Boolean = when {
+        cast.active -> false
+        dac -> DacVolume.muted.value
+        else -> super.isDeviceMuted()
+    }
 
     override fun setDeviceVolume(volume: Int, flags: Int) {
         when {
@@ -310,12 +314,20 @@ internal class SessionPlayer(
     }
 
     override fun setDeviceMuted(muted: Boolean, flags: Int) {
-        if (!cast.active && !dac) super.setDeviceMuted(muted, flags)
+        when {
+            cast.active -> Unit
+            dac -> if (DacVolume.canMute()) DacVolume.setMuted(muted)
+            else -> super.setDeviceMuted(muted, flags)
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun setDeviceMuted(muted: Boolean) {
-        if (!cast.active && !dac) super.setDeviceMuted(muted)
+        when {
+            cast.active -> Unit
+            dac -> if (DacVolume.canMute()) DacVolume.setMuted(muted)
+            else -> super.setDeviceMuted(muted)
+        }
     }
 
     private fun nudgeReceiverVolume(delta: Float) =

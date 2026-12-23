@@ -7,6 +7,8 @@ package com.music.bitchord.playback.audio.bitperfect.usb
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import com.music.bitchord.BuildConfig
+import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.settings.UsbBufferProfile
 import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.data.settings.UsbDsdMode
@@ -14,6 +16,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
 import com.music.bitchord.playback.audio.bitperfect.HardwareVolumeSnapshot
+import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
 import dev.usbdac.AsyncFallbackPolicy
 import dev.usbdac.ClockReadbackPolicy
 import dev.usbdac.DacCapabilities
@@ -21,13 +24,21 @@ import dev.usbdac.DacConfig
 import dev.usbdac.DacDeviceInfo
 import dev.usbdac.DacErrorCode
 import dev.usbdac.DacException
+import dev.usbdac.DacPlaybackOpenException
+import dev.usbdac.DacPlaybackPreparation
 import dev.usbdac.DacSession
 import dev.usbdac.HandBack
+import dev.usbdac.PendingUsbConfigurationRestore
+import dev.usbdac.PlaybackConfigurationFallback
 import dev.usbdac.QuirkPolicy
 import dev.usbdac.StartupVolume
+import dev.usbdac.StreamRequest
 import dev.usbdac.UsbDac
 import dev.usbdac.DacVolume as UsbdacVolume
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Guards loading `libusbdac.so` against missing/corrupt native libraries so
@@ -99,6 +110,7 @@ internal data class UsbdacSessionOptions(
     val strictClockVerification: Boolean = false,
     val bufferProfile: UsbBufferProfile = UsbBufferProfile.BALANCED,
     val requireHardwareVolume: Boolean = true,
+    val captureFeedbackTrace: Boolean = false,
 )
 
 /**
@@ -116,6 +128,46 @@ internal object UsbdacSessionHost {
     /** Highest hardware volume (dB) explicitly confirmed by the listener on this attachment. */
     private val userConfirmedDbByDeviceId = ConcurrentHashMap<Int, Double>()
 
+    internal interface PendingCleanupHandle {
+        val isReady: Boolean
+        fun finish(): Boolean
+    }
+
+    private class PendingCleanupEntry(val cleanup: PendingCleanupHandle) {
+        var finished: Boolean = false
+    }
+
+    /** Retained configuration hand-back handles from failed UAC3 legacy-fallback opens. */
+    private val pendingCleanupsByDeviceId = ConcurrentHashMap<Int, PendingCleanupEntry>()
+
+    /** Typed hand-back failure captured by background poller so [awaitPendingCleanup] never loses it. */
+    private val lastCleanupErrorByDeviceId = ConcurrentHashMap<Int, DacException>()
+
+    /** Format keys where UAC3 legacy-config fallback was already rejected on this attachment. */
+    private val uac3LegacyRejectedByDeviceId = ConcurrentHashMap<Int, MutableSet<String>>()
+
+    private val cleanupExecutor by lazy {
+        Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "ReChord-usb-cleanup").apply { isDaemon = true }
+        }
+    }
+
+    private val appliedNativeLogLevel = AtomicInteger(-1)
+
+    internal const val LOG_LEVEL_WARN = 2
+    internal const val LOG_LEVEL_DEBUG = 4
+
+    internal fun desiredNativeLogLevel(isDebugBuild: Boolean, captureEnabled: Boolean): Int =
+        if (isDebugBuild || captureEnabled) LOG_LEVEL_DEBUG else LOG_LEVEL_WARN
+
+    fun applyNativeLogLevel(captureEnabled: Boolean) {
+        if (!UsbdacNativeGuard.available) return
+        val level = desiredNativeLogLevel(BuildConfig.DEBUG, captureEnabled)
+        if (appliedNativeLogLevel.getAndSet(level) != level) {
+            runCatching { UsbDac.setLogLevel(level) }
+        }
+    }
+
     fun cachedCapabilities(deviceId: Int): DacCapabilities? = capabilitiesByDeviceId[deviceId]
 
     fun rememberCapabilities(deviceId: Int, capabilities: DacCapabilities) {
@@ -131,11 +183,153 @@ internal object UsbdacSessionHost {
     fun onDetached(deviceId: Int) {
         capabilitiesByDeviceId.remove(deviceId)
         userConfirmedDbByDeviceId.remove(deviceId)
+        uac3LegacyRejectedByDeviceId.remove(deviceId)
+        lastCleanupErrorByDeviceId.remove(deviceId)
+        pendingCleanupsByDeviceId[deviceId]?.let { entry ->
+            // Run any USB hand-back finish off the BroadcastReceiver / main thread.
+            cleanupExecutor.execute {
+                runCatching { tryFinishEntry(deviceId, entry, recordError = false) }
+            }
+        }
     }
 
     fun clearCapabilities() {
         capabilitiesByDeviceId.clear()
         userConfirmedDbByDeviceId.clear()
+        uac3LegacyRejectedByDeviceId.clear()
+        lastCleanupErrorByDeviceId.clear()
+    }
+
+    internal fun isUac3LegacyRejected(deviceId: Int, rate: Int, channels: Int, sourceBits: Int): Boolean =
+        uac3LegacyRejectedByDeviceId[deviceId]?.contains("$rate:$channels:$sourceBits") == true
+
+    internal fun noteUac3LegacyRejected(deviceId: Int, rate: Int, channels: Int, sourceBits: Int) {
+        uac3LegacyRejectedByDeviceId
+            .computeIfAbsent(deviceId) { ConcurrentHashMap.newKeySet() }
+            .add("$rate:$channels:$sourceBits")
+    }
+
+    internal fun hasPendingCleanup(deviceId: Int): Boolean =
+        pendingCleanupsByDeviceId.containsKey(deviceId)
+
+    internal fun registerPendingCleanup(deviceId: Int, cleanup: PendingUsbConfigurationRestore) {
+        registerPendingCleanup(
+            deviceId = deviceId,
+            cleanup = object : PendingCleanupHandle {
+                override val isReady: Boolean get() = cleanup.isReady
+                override fun finish(): Boolean = cleanup.finish()
+            },
+        )
+    }
+
+    internal fun registerPendingCleanup(deviceId: Int, cleanup: PendingCleanupHandle) {
+        val entry = PendingCleanupEntry(cleanup)
+        lastCleanupErrorByDeviceId.remove(deviceId)
+        pendingCleanupsByDeviceId[deviceId] = entry
+        scheduleCleanupPoll(deviceId, entry, remainingAttempts = 100)
+    }
+
+    /** Serializes `isReady` + `finish()` + map removal for one cleanup handle across threads. */
+    private fun tryFinishEntry(deviceId: Int, entry: PendingCleanupEntry, recordError: Boolean): Boolean {
+        synchronized(entry) {
+            if (entry.finished) {
+                pendingCleanupsByDeviceId.remove(deviceId, entry)
+                return true
+            }
+            if (!entry.cleanup.isReady) return false
+            return try {
+                if (entry.cleanup.finish()) {
+                    entry.finished = true
+                    pendingCleanupsByDeviceId.remove(deviceId, entry)
+                    true
+                } else {
+                    false
+                }
+            } catch (error: DacException) {
+                // Per usbdac contract, hand-back failures are typed and not retried automatically.
+                entry.finished = true
+                pendingCleanupsByDeviceId.remove(deviceId, entry)
+                AppDiagnostics.recordUsb(
+                    "USB config handback failed: code=${error.code.name} detail=${OutputDiagnostics.sanitize(error.detail, 80)}",
+                )
+                if (recordError) lastCleanupErrorByDeviceId[deviceId] = error
+                throw error
+            }
+        }
+    }
+
+    /**
+     * Waits off the main thread for a pending UAC3 fallback cleanup to retire and finishes it once ready.
+     * Returns true when no cleanup remains; false if still retiring after [timeoutMs].
+     * Typed [DacException] hand-back failures clear the handle (never auto-retried) and are rethrown mapped.
+     */
+    internal fun awaitPendingCleanup(
+        deviceId: Int,
+        timeoutMs: Long = 1_500L,
+        pollStepMs: Long = 25L,
+    ): Boolean {
+        lastCleanupErrorByDeviceId.remove(deviceId)?.let { throw mapException(it, claimed = true) }
+        val entry = pendingCleanupsByDeviceId[deviceId] ?: return true
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
+        while (true) {
+            lastCleanupErrorByDeviceId.remove(deviceId)?.let { throw mapException(it, claimed = true) }
+            if (pendingCleanupsByDeviceId[deviceId] !== entry) {
+                lastCleanupErrorByDeviceId.remove(deviceId)?.let { throw mapException(it, claimed = true) }
+                return !pendingCleanupsByDeviceId.containsKey(deviceId)
+            }
+            try {
+                if (tryFinishEntry(deviceId, entry, recordError = false)) return true
+            } catch (error: DacException) {
+                throw mapException(error, claimed = true)
+            }
+            if (System.nanoTime() >= deadlineNs) return false
+            try {
+                Thread.sleep(pollStepMs.coerceAtLeast(1L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+    }
+
+    private fun scheduleCleanupPoll(
+        deviceId: Int,
+        entry: PendingCleanupEntry,
+        remainingAttempts: Int,
+    ) {
+        if (remainingAttempts <= 0) return
+        cleanupExecutor.schedule(
+            {
+                if (pendingCleanupsByDeviceId[deviceId] !== entry) return@schedule
+                try {
+                    if (!tryFinishEntry(deviceId, entry, recordError = true)) {
+                        scheduleCleanupPoll(deviceId, entry, remainingAttempts - 1)
+                    }
+                } catch (_: DacException) {
+                    // Already recorded into AppDiagnostics and lastCleanupErrorByDeviceId.
+                } catch (_: Throwable) {
+                    pendingCleanupsByDeviceId.remove(deviceId, entry)
+                }
+            },
+            100L,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun ensureNoPendingCleanup(deviceId: Int) {
+        lastCleanupErrorByDeviceId.remove(deviceId)?.let { throw mapException(it, claimed = true) }
+        val entry = pendingCleanupsByDeviceId[deviceId] ?: return
+        try {
+            if (tryFinishEntry(deviceId, entry, recordError = false)) return
+        } catch (error: DacException) {
+            throw mapException(error, claimed = true)
+        }
+        throw BitPerfectTransportException(
+            UsbdacDirectTransport.CLOSING_MESSAGE,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+            retrySame = true,
+        )
     }
 
     fun describe(device: UsbDevice): DacDeviceInfo? {
@@ -204,8 +398,8 @@ internal object UsbdacSessionHost {
             UsbBufferProfile.LOW_CPU -> {
                 bufferCapacityMs = 2_000
                 startThresholdMs = 120
-                busQueueMs = 32
-                transfersInFlight = 8
+                busQueueMs = 28
+                transfersInFlight = 7
                 transferPeriodUs = 4_000
             }
         }
@@ -227,6 +421,7 @@ internal object UsbdacSessionHost {
             transferPeriodUs = transferPeriodUs,
             startupVolume = StartupVolume.Attenuate(STARTUP_CAP_DB),
             requireHardwareVolume = options.requireHardwareVolume,
+            captureFeedbackTrace = options.captureFeedbackTrace,
             handBack = HandBack.RESTORE_ORIGINAL,
             cancelInFlightOnFlush = true,
             adaptiveQueue = false,
@@ -242,6 +437,8 @@ internal object UsbdacSessionHost {
         if (!UsbdacNativeGuard.available) {
             throw BitPerfectTransportException("unsupported", kind = FailureKind.FORMAT_REJECTED)
         }
+        applyNativeLogLevel(options.captureFeedbackTrace)
+        ensureNoPendingCleanup(device.deviceId)
         val info = UsbDac.describe(device)
             ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
         val config = buildConfig(options)
@@ -249,6 +446,60 @@ internal object UsbdacSessionHost {
             val session = UsbDac.open(context.applicationContext, info, config)
             rememberCapabilities(device.deviceId, session.capabilities)
             session
+        } catch (error: DacException) {
+            throw mapException(error, claimed = error.code != DacErrorCode.PERMISSION_DENIED && error.code != DacErrorCode.BUSY)
+        } catch (error: Throwable) {
+            throw BitPerfectTransportException(
+                error.message ?: "usb_open_failed",
+                error,
+                kind = FailureKind.IO,
+                awaitsHandback = true,
+            )
+        }
+    }
+
+    /**
+     * Opens a checked playback preparation allowing UAC3 BADD devices whose active
+     * configuration is incompatible with [request] (e.g. fixed-48 kHz or mic-only BADD)
+     * to fall back cleanly to legacy configuration index 0.
+     */
+    fun openPlaybackWithLegacyFallback(
+        context: Context,
+        device: UsbDevice,
+        request: StreamRequest,
+        options: UsbdacSessionOptions,
+    ): DacPlaybackPreparation {
+        if (!UsbdacNativeGuard.available) {
+            throw BitPerfectTransportException("unsupported", kind = FailureKind.FORMAT_REJECTED)
+        }
+        applyNativeLogLevel(options.captureFeedbackTrace)
+        ensureNoPendingCleanup(device.deviceId)
+        val info = UsbDac.describe(device)
+            ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
+        val config = buildConfig(options)
+        return try {
+            val prep = UsbDac.openPlaybackForRequest(
+                context = context.applicationContext,
+                device = info,
+                request = request,
+                config = config,
+                configurationId = null,
+                fallback = PlaybackConfigurationFallback.LEGACY_FIRST_IF_DESCRIPTOR_INCOMPATIBLE,
+            )
+            rememberCapabilities(device.deviceId, prep.session.capabilities)
+            prep
+        } catch (error: DacPlaybackOpenException) {
+            registerPendingCleanup(device.deviceId, error.pendingCleanup)
+            val failure = error.failure
+            if (failure is DacException) {
+                throw mapException(failure, claimed = true)
+            }
+            throw BitPerfectTransportException(
+                failure.message ?: "usb_open_failed",
+                failure,
+                kind = FailureKind.IO,
+                awaitsHandback = true,
+            )
         } catch (error: DacException) {
             throw mapException(error, claimed = error.code != DacErrorCode.PERMISSION_DENIED && error.code != DacErrorCode.BUSY)
         } catch (error: Throwable) {
@@ -354,6 +605,8 @@ internal object UsbdacSessionHost {
             stepDb = range.resDb.coerceAtLeast(0.0),
             currentDb = currentDb.coerceIn(range.minDb, range.maxDb),
             restoreLimitDb = limitDb,
+            hasMute = volume.hasMute,
+            muted = state.muted == true,
         )
     }
 

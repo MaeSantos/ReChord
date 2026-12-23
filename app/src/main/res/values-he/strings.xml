@@ -1536,6 +1536,9 @@
     <string name="home_trending">פופולרי עכשיו</string>
     <string name="diagnostics">אבחון</string>
     <string name="export_diagnostic_log">ייצוא יומן אבחון</string>
+    <string name="usb_feedback_trace_title">לכידת מעקב משוב USB</string>
+    <string name="usb_feedback_trace_subtitle">תיעוד פרטי שעון ותזמון USB עבור ייצוא יומן האבחון הבא</string>
+    <string name="usb_feedback_trace_ready">מעקב נלכד — מוכן לייצוא</string>
     <string name="diagnostic_report_error">לא ניתן לפתוח או לייצא את דוח האבחון.</string>
     <string name="now_playing_layout">פריסת הנגן</string>
     <string name="settings_app_appearance">מראה האפליקציה</string>

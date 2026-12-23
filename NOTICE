@@ -128,11 +128,14 @@ Module loading and QuickJS execution utilities ported in:
   - app/src/main/java/com/music/bitchord/data/sources/module/QuickJsExecutor.kt
 
 ================================================================================
-usbdac — GNU GPL-3.0-only
+usbdac — GNU GPL-3.0-only (incorporating Flick Player MIT-licensed origins)
 ================================================================================
 Source:    https://github.com/johnneerdael/usbdac
 Copyright: Copyright (c) 2026 Flick Player Contributors and usbdac contributors
 License:   GNU General Public License v3.0 only (GPL-3.0-only)
+Origin:    Derived in part from Flick Player's USB DAC driver (MIT License,
+           Copyright (c) Flick Player Contributors; original MIT notice
+           preserved per upstream requirements).
 
 Direct USB DAC core driver (Rust usbdac-core / libusbdac.so and Kotlin SDK,
 v0.2.6) integrated via:

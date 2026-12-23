@@ -1536,6 +1536,9 @@
     <string name="home_trending">Em alta</string>
     <string name="diagnostics">Diagnóstico</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
+    <string name="usb_feedback_trace_title">Capturar rastreamento de retorno USB</string>
+    <string name="usb_feedback_trace_subtitle">Registrar detalhes de clock e temporização USB para a próxima exportação</string>
+    <string name="usb_feedback_trace_ready">Rastreamento capturado — pronto para exportar</string>
     <string name="diagnostic_report_error">Não foi possível abrir ou exportar o relatório de diagnóstico.</string>
     <string name="now_playing_layout">Layout do leitor</string>
     <string name="settings_app_appearance">Aparência do app</string>

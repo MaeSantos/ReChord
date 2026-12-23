@@ -1470,6 +1470,9 @@
     <string name="home_trending">Di tendenza</string>
     <string name="diagnostics">Diagnostica</string>
     <string name="export_diagnostic_log">Esporta registro di diagnostica</string>
+    <string name="usb_feedback_trace_title">Acquisisci traccia feedback USB</string>
+    <string name="usb_feedback_trace_subtitle">Registra i dettagli di clock e temporizzazione USB per la prossima esportazione</string>
+    <string name="usb_feedback_trace_ready">Traccia acquisita — pronta per l\'esportazione</string>
     <string name="diagnostic_report_error">Impossibile aprire o esportare il rapporto di diagnostica.</string>
     <string name="now_playing_layout">Layout del lettore</string>
     <string name="settings_app_appearance">Aspetto dell\'app</string>

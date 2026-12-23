@@ -1441,6 +1441,9 @@
     <string name="home_trending">Trending</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="export_diagnostic_log">Export diagnostic log</string>
+    <string name="usb_feedback_trace_title">Capture USB feedback trace</string>
+    <string name="usb_feedback_trace_subtitle">Record USB clock and timing details for your next diagnostic log export</string>
+    <string name="usb_feedback_trace_ready">Trace captured — ready to export</string>
     <string name="diagnostic_report_error">Could not open or export the diagnostic report.</string>
     <string name="now_playing_layout">Now Playing layout</string>
     <string name="settings_app_appearance">App Appearance</string>

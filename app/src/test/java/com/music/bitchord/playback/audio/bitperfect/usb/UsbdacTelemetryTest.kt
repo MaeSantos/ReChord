@@ -158,4 +158,17 @@ class UsbdacTelemetryTest {
             assertEquals(blocker.name, UsbdacTelemetry.blockerCode(blocker))
         }
     }
+
+    @Test
+    fun formatsFeedbackDiagnosticsForExplicitAndImplicitPacing() {
+        val explicitStats = streamStats().copy(feedbackAgeMs = 12L, feedbackEmpty = 3L, feedbackRejected = 1L)
+        val explicit = UsbdacTelemetry.feedbackDiagnosticsSuffix(Pacing.ExplicitFeedback(0x81), explicitStats)
+        assertEquals(" ageMs=12 empty=3 rej=1", explicit)
+
+        val implicitStats = explicitStats.copy(implicitFifoDepth = 4, implicitWaits = 2L, implicitInvalidPackets = 1L)
+        val implicit = UsbdacTelemetry.feedbackDiagnosticsSuffix(Pacing.ImplicitFeedback(1, 1, 0x82), implicitStats)
+        assertEquals(" ageMs=12 empty=3 rej=1 ifbDepth=4 ifbWaits=2 ifbInvalid=1", implicit)
+
+        assertEquals("", UsbdacTelemetry.feedbackDiagnosticsSuffix(Pacing.Adaptive, null))
+    }
 }
