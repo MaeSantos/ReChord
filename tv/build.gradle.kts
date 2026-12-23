@@ -264,6 +264,10 @@ android {
             // so a test of that layer fails on the logging rather than on the
             // logic it was written to check.
             isReturnDefaultValues = true
+            all {
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2)
+                    .coerceIn(1, 2)
+            }
         }
     }
 }
