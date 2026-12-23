@@ -3,7 +3,7 @@ package com.music.bitchord.playback.audio.bitperfect.route
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectTransport
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport
 
 /**
  * The recovery ladder for one sink: walks a [RoutePlan], remembers what failed,
@@ -105,7 +105,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                         val rethrow = synchronized(this) {
                             if (error.retrySame) {
                                 // A parked DAC that could not move is claimed afresh: that is its retry.
-                                if (error.message == UsbDirectTransport.RETUNE_FAILED &&
+                                if (error.message == UsbdacDirectTransport.RETUNE_FAILED &&
                                     candidate.driver == BitPerfectDriver.USB_DIRECT && retried.add(candidate)
                                 ) {
                                     retrying = true

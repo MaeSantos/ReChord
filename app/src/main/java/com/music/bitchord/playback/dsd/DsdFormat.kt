@@ -62,11 +62,23 @@ data class DsdFormat(
     }
 
     companion object {
+        /** Custom Media3 sample MIME type for raw interleaved MSB-first DSD passthrough. */
+        const val RAW_DSD_MIME = "audio/x-rechord-dsd"
+
         /** What every DSD rate is decimated to. */
         const val PCM_RATE = 176_400
 
         /** Filter length for [bitRate]: 512 taps at DSD64, scaling with the rate. */
         fun tapsFor(bitRate: Int): Int = 512 * (bitRate / 2_822_400)
+
+        /** Extracts the DSD bit rate from a Media3 [Format] carrying [RAW_DSD_MIME]. */
+        fun rawDsdBitRate(sampleMimeType: String?, codecs: String?, byteFrameRateHz: Int): Int? {
+            if (sampleMimeType != RAW_DSD_MIME) return null
+            val fromCodec = codecs?.removePrefix("dsd")?.toIntOrNull()?.times(44_100)
+            if (fromCodec != null && supportsBitRate(fromCodec)) return fromCodec
+            val fromRate = byteFrameRateHz.takeIf { it > 0 }?.times(8)
+            return fromRate?.takeIf(::supportsBitRate)
+        }
 
         val supportedBitRates: List<Int> = listOf(2_822_400, 5_644_800, 11_289_600, 22_579_200, 45_158_400)
         fun supportsBitRate(rate: Int): Boolean = rate in supportedBitRates

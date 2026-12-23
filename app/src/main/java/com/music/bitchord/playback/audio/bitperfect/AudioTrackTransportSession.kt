@@ -223,7 +223,7 @@ internal class AudioTrackTransportSession(
             }
         }
         if (routedDevice == null && routeReported) {
-            fail(FailureKind.ROUTE_CHANGED, "Android audio route disappeared")
+            fail(FailureKind.ROUTE_CHANGED, "Android audio route disappeared", disconnected = true)
             return
         }
         if (routedDevice != null) routeReported = true
@@ -339,8 +339,8 @@ internal class AudioTrackTransportSession(
         }
     }
 
-    private fun fail(kind: FailureKind, message: String): TransportFailure {
-        val reason = failure ?: TransportFailure(kind, message)
+    private fun fail(kind: FailureKind, message: String, disconnected: Boolean = false): TransportFailure {
+        val reason = failure ?: TransportFailure(kind, message, disconnected = disconnected)
         failure = reason
         if (state != TransportState.CLOSED) state = TransportState.FAILED
         return reason

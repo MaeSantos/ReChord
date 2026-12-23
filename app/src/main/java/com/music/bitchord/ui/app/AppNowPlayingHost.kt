@@ -62,6 +62,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -101,6 +104,7 @@ import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.IosMenuPopover
+import com.music.bitchord.ui.components.LocalOpenAudioSettings
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.QueueActionNoticeHost
@@ -116,6 +120,7 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.ui.player.QueueSongPreview
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -150,6 +155,23 @@ internal fun AppPortraitNowPlayingSheet(
     songMenuBody: @Composable (Song) -> Unit,
 ) {
     val sheetDensity = LocalDensity.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = true
+                Lifecycle.Event.ON_STOP -> com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = false
+                else -> Unit
+            }
+        }
+        com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground =
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = false
+        }
+    }
     val latestReducePlayerMotion by rememberUpdatedState(reducePlayerMotion)
     val confirmSheetValue: (SheetValue) -> Boolean = { value ->
         if (value == SheetValue.Hidden && !latestReducePlayerMotion) {
@@ -440,7 +462,16 @@ internal fun AppNowPlayingContent(
         }
     val activeCompanionId = companionVideoId?.takeIf { displayedSong.videoId == player.song?.videoId }
 
-    NowPlayingScreen(
+    CompositionLocalProvider(
+        LocalOpenAudioSettings provides {
+            actions.dismissPlayer()
+            val target = AppRoute.SettingsSection(SettingsCategory.PLAYBACK)
+            if (viewModel.navigator.visibleRoute() != target) {
+                viewModel.navigator.push(target)
+            }
+        },
+    ) {
+        NowPlayingScreen(
         song = displayedSong.withLocalAlbumIdIfNeeded(),
         wantsPlayback = controller?.playWhenReady ?: player.isPlaying,
         companionVideoId = activeCompanionId,
@@ -589,7 +620,8 @@ internal fun AppNowPlayingContent(
         onClearAppendQueue = {
             controller?.let { c -> scope.launch { c.clearUserQueueWithUndo(QueueTier.APPEND_QUEUE) } }
         },
-    )
+        )
+    }
 }
 
 private fun rememberDisplayedPlayerSong(song: Song, shell: AppShellState): Song {

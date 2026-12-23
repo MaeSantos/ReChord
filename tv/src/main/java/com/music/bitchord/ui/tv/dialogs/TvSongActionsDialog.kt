@@ -217,7 +217,7 @@ fun TvSongActionMenuDialog(
             }
             item {
                 TvListRow(
-                    title = "Play Last",
+                    title = "Add to Queue",
                     trailingIcon = Icons.Rounded.PlaylistPlay,
                     onClick = {
                         mediaController?.let { controller ->
@@ -238,7 +238,7 @@ fun TvSongActionMenuDialog(
                                             playbackSource = "Queue",
                                             playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.QUEUE,
                                             playbackSourceId = null,
-                                        ).asQueueEntry(com.music.bitchord.data.model.QueueTier.APPEND_QUEUE)
+                                        ).asQueueEntry(com.music.bitchord.data.model.QueueTier.USER_QUEUE)
                                     }
                                     controller.addMediaItem(at, queued.toMediaItem())
                                 }

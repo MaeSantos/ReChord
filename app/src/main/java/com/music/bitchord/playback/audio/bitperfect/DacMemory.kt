@@ -1,6 +1,9 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.UsbBufferProfile
+import com.music.bitchord.data.settings.UsbCompatibilityMode
+import com.music.bitchord.data.settings.UsbDsdMode
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 
@@ -201,6 +204,26 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
     fun saveReconnectOnRateChange(id: DacId, reconnect: Boolean) =
         save(id, RATE, if (reconnect) RECONNECT else KEEP)
 
+    fun dsdMode(id: DacId, default: UsbDsdMode = UsbDsdMode.AUTO): UsbDsdMode =
+        first(id, DSD_MODE)?.let { raw -> UsbDsdMode.entries.firstOrNull { it.name == raw } } ?: default
+
+    fun saveDsdMode(id: DacId, mode: UsbDsdMode) = save(id, DSD_MODE, mode.name)
+
+    fun compatibilityMode(id: DacId, default: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD): UsbCompatibilityMode =
+        first(id, COMPAT_MODE)?.let { raw -> UsbCompatibilityMode.entries.firstOrNull { it.name == raw } } ?: default
+
+    fun saveCompatibilityMode(id: DacId, mode: UsbCompatibilityMode) = save(id, COMPAT_MODE, mode.name)
+
+    fun strictClockVerification(id: DacId, default: Boolean = false): Boolean =
+        first(id, STRICT_CLOCK)?.toBooleanStrictOrNull() ?: default
+
+    fun saveStrictClockVerification(id: DacId, strict: Boolean) = save(id, STRICT_CLOCK, strict.toString())
+
+    fun bufferProfile(id: DacId, default: UsbBufferProfile = UsbBufferProfile.BALANCED): UsbBufferProfile =
+        first(id, BUFFER_PROFILE)?.let { raw -> UsbBufferProfile.entries.firstOrNull { it.name == raw } } ?: default
+
+    fun saveBufferProfile(id: DacId, profile: UsbBufferProfile) = save(id, BUFFER_PROFILE, profile.name)
+
     fun clear() = store.clear()
 
     private fun failures(id: DacId): List<String> {
@@ -242,6 +265,10 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
 
         private const val LEAD_IN = "lead:"
         private const val RATE = "rate:"
+        private const val DSD_MODE = "dsd:"
+        private const val COMPAT_MODE = "compat:"
+        private const val STRICT_CLOCK = "strict_clk:"
+        private const val BUFFER_PROFILE = "buf:"
         private const val RECONNECT = "reconnect"
         private const val KEEP = "keep"
         private const val OLD_VOLUME = "vol:"

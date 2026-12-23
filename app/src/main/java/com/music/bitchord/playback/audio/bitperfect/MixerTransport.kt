@@ -53,6 +53,7 @@ internal class MixerTransport private constructor(
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.ANDROID_MIXER
+    override val verification = TransportVerification(tier = VerificationTier.PLATFORM_REQUESTED)
     override val startHeadroomFrames: Int get() = bufferSizeFrames.toInt()
     override val deviceName: String = device.productName?.toString().orEmpty().ifBlank { "USB audio" }
 

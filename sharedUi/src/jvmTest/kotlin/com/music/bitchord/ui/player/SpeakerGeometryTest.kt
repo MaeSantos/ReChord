@@ -304,4 +304,30 @@ class SpeakerGeometryTest {
         assertEquals(red, hold.tone(red, "c"))
         assertEquals(red, hold.ink(red, "c"))
     }
+
+    @Test
+    fun patternTilesMeetThemselves() {
+        for (density in listOf(0.5f, 1f, 1.5f, 2.625f, 3f, 3.5f, 4f)) {
+            for (step in listOf(2f * density, 4f * density)) {
+                val side = tileSide(step)
+                assertTrue("At least a pixel a cell", side >= 8)
+                if (step >= 2f) assertEquals("The pattern keeps its spacing", step, side / 8f, 0.07f)
+            }
+        }
+    }
+
+    @Test
+    fun theConeSkipsMovesTooSmallToSeeButNeverDrifts() {
+        assertTrue("Not laid out yet", coneMoved(0f, 0.0001f, 0f))
+        assertFalse(coneMoved(0.5f, 0.501f, 42f))
+        assertTrue(coneMoved(0.5f, 0.45f, 42f))
+        var shown = 0f
+        var pos = 0f
+        repeat(1000) {
+            pos += 0.001f
+            if (coneMoved(shown, pos, 42f)) shown = pos
+            assertTrue("Always within a quarter pixel", (pos - shown) * 42f < 0.25f)
+        }
+        assertTrue("A slow drift still shows", shown > 0.99f)
+    }
 }

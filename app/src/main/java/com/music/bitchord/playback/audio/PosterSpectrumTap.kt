@@ -10,6 +10,10 @@ object PosterSpectrumTap {
     @Volatile
     var active: Boolean = false
 
+    /** False while the UI activity is stopped (e.g. screen off), pausing FFTs on the audio thread. */
+    @Volatile
+    var uiForeground: Boolean = true
+
     @Volatile
     var autoSyncActive: Boolean = false
 
@@ -17,7 +21,7 @@ object PosterSpectrumTap {
     @Volatile
     var audible: HeardSpectrum? = null
 
-    val observing: Boolean get() = active || autoSyncActive
+    val observing: Boolean get() = (active && uiForeground) || autoSyncActive
 
     private val heard: HeardSpectrum? get() = if (observing) audible else null
 

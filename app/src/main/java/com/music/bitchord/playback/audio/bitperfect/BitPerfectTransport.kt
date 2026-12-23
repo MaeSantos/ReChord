@@ -29,11 +29,26 @@ internal interface BitPerfectTransport {
     val sampleRate: Int
     val channelCount: Int
 
-    /** Integer precision on the wire: 16, 24 or 32. */
+    /** Integer precision on the wire: 16, 24 or 32 (or 8 for raw DSD byte frames). */
     val outputBits: Int
 
     /** How many of [outputBits] the DAC actually resolves: 24 of a 32-bit USB slot, say. */
     val validBits: Int get() = outputBits
+
+    /** True when wire PCM frames are IEEE-754 32-bit floats (Android 10-11 Float32 Direct PCM). */
+    val wireIsFloat: Boolean get() = false
+
+    /** Active DSD transport mode when streaming raw DSD/DoP directly to a USB DAC. */
+    val dsdMode: DsdTransportMode get() = DsdTransportMode.NONE
+
+    /** True when the transport accepts raw interleaved MSB-first DSD byte-frames directly. */
+    val isRawDsd: Boolean get() = dsdMode != DsdTransportMode.NONE
+
+    /** Live transport verification & clock/pacing telemetry when available. */
+    val verification: TransportVerification? get() = null
+
+    /** How long this stream has been actively running, in ms, for silent-intro grace handling. */
+    val streamElapsedMs: Long get() = 0L
 
     /** How much audio the transport itself buffers, in frames. */
     val bufferSizeFrames: Long
@@ -101,7 +116,12 @@ internal enum class FailureKind { FORMAT_REJECTED, ROUTE_CHANGED, IO, TIMEOUT, P
  * settings or output change), not an output that misbehaved: it is never
  * blocked, counted against the retry budget or waited on like a fault.
  */
-internal data class TransportFailure(val kind: FailureKind, val message: String, val policy: Boolean = false)
+internal data class TransportFailure(
+    val kind: FailureKind,
+    val message: String,
+    val policy: Boolean = false,
+    val disconnected: Boolean = false,
+)
 
 internal sealed interface WriteResult {
     data class Accepted(val frames: Int) : WriteResult
@@ -117,6 +137,48 @@ internal data class HealthSnapshot(
     /** First unconfirmed frame in this generation, measured in the negotiated output format. */
     val confirmedFrame: Long,
     val failureReason: TransportFailure? = null,
+    val verification: TransportVerification? = null,
+)
+
+/** How raw DSD is carried on the wire when bypassing PCM decimation. */
+enum class DsdTransportMode {
+    NONE,
+    NATIVE_DSD,
+    DOP,
+}
+
+/**
+ * Authoritative verification tier of an exclusive/bit-perfect transport.
+ *
+ * Only [VERIFIED] earns the mint `Bit-Perfect` grade; platform-managed paths
+ * (`PLATFORM_REQUESTED`, `DIRECT_REQUESTED`, `EXCLUSIVE_REQUESTED`) stay
+ * positive and honest at `Original Quality` without overclaiming hardware checks.
+ */
+enum class VerificationTier {
+    /** Direct USB stream passing all 8 runtime usbdac checks. */
+    VERIFIED,
+    /** Direct USB stream running, with a named runtime blocker (syncing, clock-set, host-paced, lost frames, etc.). */
+    DIRECT_UNVERIFIED,
+    /** Android 14+ USB bit-perfect mixer requested and accepted by the platform. */
+    PLATFORM_REQUESTED,
+    /** Android Direct PCM track opened on a direct_pcm HAL profile. */
+    DIRECT_REQUESTED,
+    /** AAudio exclusive stream granted by the platform. */
+    EXCLUSIVE_REQUESTED,
+}
+
+data class TransportVerification(
+    val tier: VerificationTier,
+    val blockerCode: String? = null,
+    val uacVersion: String? = null,
+    val clockPath: String? = null,
+    val pacingMode: String? = null,
+    val feedbackLocked: Boolean? = null,
+    val feedbackRateHz: Double? = null,
+    val lostFrames: Long = 0L,
+    val underruns: Long = 0L,
+    val dsdMode: DsdTransportMode = DsdTransportMode.NONE,
+    val dsdBitRate: Int? = null,
 )
 
 private val transportGeneration = AtomicLong()

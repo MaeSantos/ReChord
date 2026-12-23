@@ -244,13 +244,8 @@ fun SettingsScreen(
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
     onEditSignatureApi: () -> Unit,
-    /**
-     * Asks before [mode] is turned on: it hands volume to the DAC at full
-     * scale. Shown in the app's frosted alert, which needs the app's blur.
-     */
-    onConfirmBitPerfect: (BitPerfectMode) -> Unit,
-    /** Asks before a DAC with no settable volume may play at full scale. */
-    onConfirmFixedVolume: () -> Unit,
+    /** Opens the full Audio Pipeline dialog from Settings -> Playback. */
+    onOpenAudioPipeline: () -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     /**
@@ -399,13 +394,11 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
+    val isAudioFidelityPage = section == SettingsCategory.PLAYBACK || section == SettingsCategory.USB_DAC_AUDIO
+    val settingsBody: @Composable (Boolean) -> Unit = { pinnedFidelity ->
+        if (!pinnedFidelity) {
+            SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
+        }
         if (section == null) {
             SearchField(
                 query = searchQuery,
@@ -505,15 +498,18 @@ fun SettingsScreen(
             ) {
                 val sourceTitle = stringResource(R.string.source)
                 val sourceSubtitle = if (localOnly) {
-                    "${stringResource(R.string.webdav)} · ${stringResource(R.string.smb)}"
+                    "${stringResource(R.string.webdav)} · ${stringResource(R.string.smb)} · ${stringResource(R.string.jellyfin)}"
                 } else {
                     stringResource(R.string.sources_subtitle)
                 }
                 row(
                     sourceTitle,
                     sourceSubtitle,
-                    if (localOnly) "webdav" else "addon",
-                    if (localOnly) "smb" else "lossless",
+                    "webdav",
+                    "smb",
+                    "jellyfin",
+                    if (localOnly) null else "addon",
+                    if (localOnly) null else "lossless",
                     key = "source",
                 ) {
                     SettingsRow(
@@ -627,11 +623,24 @@ fun SettingsScreen(
                 searching = searching,
                 playingDolbyAtmos = playingDolbyAtmos,
                 dacAttached = dacAttached,
-                leadInChoice = leadInChoice,
-                reconnectOnRateChange = reconnectOnRateChange,
-                onRequestResetDacSettings = { confirmResetDacSettings = true },
+                pinFidelityHeader = pinnedFidelity,
                 onOpenChoice = onOpenChoice,
                 onEqualizer = onEqualizer,
+                onOpenUsbDacAudio = { onOpenSection(SettingsCategory.USB_DAC_AUDIO) },
+                onOpenAudioPipeline = onOpenAudioPipeline,
+            )
+        }
+
+        if (shows(SettingsCategory.USB_DAC_AUDIO)) {
+            SettingsUsbDacAudioSection(
+                prefs = prefs,
+                search = search,
+                dacAttached = dacAttached,
+                leadInChoice = leadInChoice,
+                reconnectOnRateChange = reconnectOnRateChange,
+                pinFidelityHeader = pinnedFidelity,
+                onRequestResetDacSettings = { confirmResetDacSettings = true },
+                onOpenAudioPipeline = onOpenAudioPipeline,
             )
         }
 
@@ -747,6 +756,28 @@ fun SettingsScreen(
                 version = version,
                 onOpenCredits = { onOpenSection(SettingsCategory.CREDITS) },
             )
+        }
+    }
+
+    if (isAudioFidelityPage) {
+        PinnedAudioFidelityScaffold(
+            title = stringResource(section.title),
+            scrollState = scrollState,
+            contentPadding = contentPadding,
+            reduceAnimation = reduceAnimation,
+            onOpenAudioPipeline = onOpenAudioPipeline,
+            modifier = modifier,
+        ) { pinned ->
+            settingsBody(pinned)
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(contentPadding),
+        ) {
+            settingsBody(false)
         }
     }
 

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.ui.graphics.rememberCompactArtworkRequest
 import com.music.bitchord.R
+import com.music.bitchord.data.LocalGenreSplitter
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.matchesSearch
@@ -115,6 +116,7 @@ internal data class LocalHubSearchResult(
     val albums: List<LocalGroup> = emptyList(),
     val playlists: List<LocalGroup> = emptyList(),
     val folders: List<LocalGroup> = emptyList(),
+    val genres: List<LocalGroup> = emptyList(),
     val songs: List<Song> = emptyList(),
 )
 
@@ -138,11 +140,18 @@ internal fun computeLocalHubSearch(
     val matchedFolders = LocalGroups.foldersOf("local:all", allSongs)
         .filter { term.matches(it.title) || term.matches(it.subtitle) }
         .take(6)
+    val matchedGenres = LocalGroups.genresOf(
+        "local:all",
+        allSongs.filter { LocalGenreSplitter.split(it.localGenre).isNotEmpty() },
+    )
+        .filter { term.matches(it.title) }
+        .take(6)
     return LocalHubSearchResult(
         artists = matchedArtists,
         albums = matchedAlbums,
         playlists = matchedPlaylists,
         folders = matchedFolders,
+        genres = matchedGenres,
         songs = matchedSongs,
     )
 }
@@ -160,8 +169,12 @@ internal fun computeStaticHubCounts(
     for (s in songs) {
         if (s.sourceHiRes) hiRes++
         if (s.artist.isNotBlank()) artists += s.artist
-        val g = s.localGenre?.trim()?.takeIf { it.isNotEmpty() }
-        if (g != null) genres += g.lowercase(java.util.Locale.ROOT) else hasUnknownGenre = true
+        val splitGenres = LocalGenreSplitter.split(s.localGenre)
+        if (splitGenres.isEmpty()) {
+            hasUnknownGenre = true
+        } else {
+            for (g in splitGenres) genres += g.lowercase(java.util.Locale.ROOT)
+        }
         val y = s.localYear?.takeIf { it > 0 }
         if (y != null) years += y else hasUnknownYear = true
     }
@@ -303,9 +316,10 @@ internal fun LazyListScope.localMusicHubItems(
         val matchedArtists = searchResult.artists
         val matchedPlaylists = searchResult.playlists
         val matchedFolders = searchResult.folders
+        val matchedGenres = searchResult.genres
 
         if (matchedArtists.isEmpty() && matchedAlbums.isEmpty() && matchedPlaylists.isEmpty() &&
-            matchedFolders.isEmpty() && matchedSongs.isEmpty()
+            matchedFolders.isEmpty() && matchedGenres.isEmpty() && matchedSongs.isEmpty()
         ) {
             item(key = "hub-search-empty") {
                 com.music.bitchord.ui.components.MessageState(
@@ -359,6 +373,19 @@ internal fun LazyListScope.localMusicHubItems(
                 HubSectionHeader(stringResource(R.string.folders), palette)
             }
             items(matchedFolders, key = { "hub-fld:${it.browseId}" }, contentType = { "hub-group" }) { group ->
+                LocalGroupSearchRow(
+                    group = group,
+                    palette = palette,
+                    onClick = { folder.onOpenGroup(group) },
+                    onMore = { folder.onGroupLongPress(group) },
+                )
+            }
+        }
+        if (matchedGenres.isNotEmpty()) {
+            item(key = "hub-search-genres-hdr", contentType = "hub-header") {
+                HubSectionHeader(stringResource(R.string.local_tab_genres), palette)
+            }
+            items(matchedGenres, key = { "hub-gen:${it.browseId}" }, contentType = { "hub-group" }) { group ->
                 LocalGroupSearchRow(
                     group = group,
                     palette = palette,

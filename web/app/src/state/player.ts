@@ -655,7 +655,7 @@ function positions(queue: readonly QueueEntry[]): Map<string, number> {
 function insertUser(tracks: Track[], source: QueueSource | null, isNext: boolean) {
   if (!tracks.length) return;
   const { queue, index } = usePlayer.getState();
-  const tier: QueueTier = isNext ? 'user' : 'append';
+  const tier: QueueTier = 'user';
   const entries = tracks.map((t) => asEntry(t, tier, source));
   if (index < 0) {
     usePlayer.setState({ queue: entries });

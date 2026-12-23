@@ -62,6 +62,7 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.data.settings.SongSort
+import com.music.bitchord.data.jellyfin.JellyfinRepository
 import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
@@ -76,10 +77,12 @@ import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.AppLanguageDialog
+import com.music.bitchord.ui.components.AudioPipelineDialog
 import com.music.bitchord.ui.components.ChoiceAlert
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.FieldConfig
+import com.music.bitchord.ui.components.FixedVolumeAlert
 import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.components.ListenBrainzTokenAlert
 import com.music.bitchord.ui.components.LyricsSourcesDialog
@@ -327,6 +330,7 @@ internal fun AppChromeDialogsHost(
         shell = shell,
         viewModel = viewModel,
         playerRaised = playerRaised,
+        isPlaying = controller?.isPlaying == true,
     )
 }
 
@@ -679,6 +683,41 @@ private fun AppServerAndUploadDialogs(shell: AppShellState) {
         )
     }
 
+    if (modals.showJellyfinEditor) {
+        ServerEditorHost(
+            hazeState = shell.hazeState,
+            title = stringResource(R.string.jellyfin),
+            description = stringResource(R.string.jellyfin_description),
+            fields = listOf(
+                FieldConfig(
+                    initial = AppSettings.jellyfinUrl.value,
+                    placeholder = stringResource(R.string.jellyfin_server_url_hint),
+                    keyboardType = KeyboardType.Uri,
+                ),
+                FieldConfig(
+                    initial = AppSettings.jellyfinUsername.value,
+                    placeholder = stringResource(R.string.username),
+                ),
+                FieldConfig(
+                    initial = "",
+                    placeholder = stringResource(R.string.password),
+                    keyboardType = KeyboardType.Password,
+                    isPassword = true,
+                ),
+            ),
+            canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+            testFailedRes = R.string.jellyfin_test_failed,
+            onTest = { (url, username, password) ->
+                JellyfinRepository.testConnection(url.trim(), username.trim(), password)
+            },
+            onSaveSuspend = { (url, username, password) ->
+                JellyfinRepository.signInAndSave(url.trim(), username.trim(), password)
+            },
+            onSave = { modals.showJellyfinEditor = false },
+            onDismiss = { modals.showJellyfinEditor = false },
+        )
+    }
+
     val uploadConflict by WebDavUploads.conflict.collectAsStateWithLifecycle()
     uploadConflict?.let { req ->
         var applyToAll by remember(req) { mutableStateOf(false) }
@@ -784,6 +823,7 @@ private fun AppSourceAndSystemDialogs(
     shell: AppShellState,
     viewModel: MainViewModel,
     playerRaised: Boolean,
+    isPlaying: Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -864,46 +904,35 @@ private fun AppSourceAndSystemDialogs(
         )
     }
 
-    modals.confirmBitPerfect?.let { mode ->
-        ConfirmationAlert(
-            hazeState = shell.hazeState,
-            title = stringResource(R.string.bit_perfect_confirm_title),
-            description = stringResource(R.string.bit_perfect_confirm_message),
-            confirmLabel = stringResource(R.string.enable),
-            onConfirm = {
-                if (mode == BitPerfectMode.USB_DIRECT || mode == BitPerfectMode.USB_ANDROID) {
-                    BitPerfectOutput.chooseUsbDriver(context, mode)
-                }
-                AppSettings.setBitPerfectMode(mode)
-                modals.confirmBitPerfect = null
-            },
-            onDismiss = { modals.confirmBitPerfect = null },
-        )
-    }
-
     DriveBackupAlertsHost(
         alerts = modals.driveAlerts,
         hazeState = shell.hazeState,
         onRestoreStarted = { if (viewModel.navigator.visibleRoute() == AppRoute.DriveDevices) viewModel.navigator.pop() },
     )
 
-    if (modals.confirmFixedVolume || pendingFixedVolumeApproval != null) {
-        ConfirmationAlert(
+    if (modals.showAudioPipeline) {
+        BackHandler { modals.showAudioPipeline = false }
+        AudioPipelineDialog(
             hazeState = shell.hazeState,
-            title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
-            description = buildString {
-                pendingFixedVolumeApproval?.label?.let { append("$it: ") }
-                append(stringResource(R.string.usb_allow_fixed_volume_confirm_message))
-                append(" This approval is saved only for the connected DAC.")
-            },
-            confirmLabel = stringResource(R.string.enable),
-            onConfirm = {
+            onDismiss = { modals.showAudioPipeline = false },
+            isPlaying = isPlaying,
+            onOpenAudioSettings = null,
+        )
+    }
+
+    if (pendingFixedVolumeApproval != null) {
+        FixedVolumeAlert(
+            hazeState = shell.hazeState,
+            deviceLabel = pendingFixedVolumeApproval?.label,
+            onAllowFixedVolume = {
                 BitPerfectOutput.approveFixedVolume(context)
-                modals.confirmFixedVolume = false
+            },
+            onUseSoftwareVolume = {
+                AppSettings.setUsbSoftwareVolume(true)
+                BitPerfectOutput.dismissFixedVolumeApproval()
             },
             onDismiss = {
                 BitPerfectOutput.dismissFixedVolumeApproval()
-                modals.confirmFixedVolume = false
             },
         )
     }

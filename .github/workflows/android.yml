@@ -124,12 +124,12 @@ jobs:
           printf 'storeFile=bitchord-release.p12\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$RELEASE_STORE_PASSWORD" "$RELEASE_KEY_ALIAS" "$RELEASE_KEY_PASSWORD" > keystore.properties
 
-      - name: Build signed production APKs (Phone + TV Universal)
+      - name: Build signed production APKs (Phone with watch app + TV Universal)
         env:
           STATS_API_URL: ${{ vars.STATS_API_URL }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleProdRelease :tv:assembleProdRelease -Pbitchord.bundleWear=false \
+          ./gradlew :app:assembleProdRelease :tv:assembleProdRelease \
             --build-cache --parallel --max-workers=4 --stacktrace
 
       - name: Verify package, version and signing certificate
@@ -157,6 +157,25 @@ jobs:
             grep -q "package: name='com.music.rechord' " <<< "$info"
             grep -Fq "versionCode='$RECHORD_VERSION_CODE'" <<< "$info"
             grep -Fq "versionName='$RECHORD_VERSION'" <<< "$info"
+            # Settings only offers the watch app when the phone APK carries it, and
+            # the two only talk with the same package and signing certificate.
+            wear_apk="$RUNNER_TEMP/wear.apk"
+            if ! unzip -p "$apk" assets/wear/BitChordWear.apk > "$wear_apk"; then
+              echo "::error::No watch app inside $apk"; exit 1
+            fi
+            wear_sha="$(unzip -p "$apk" assets/wear/BitChordWear.sha256)"
+            if [ "$(sha256sum "$wear_apk" | awk '{print $1}')" != "$wear_sha" ]; then
+              echo "::error::Watch app checksum mismatch: $apk"; exit 1
+            fi
+            "$tools/apksigner" verify --verbose "$wear_apk"
+            wear_signer="$("$tools/apksigner" verify --print-certs "$wear_apk" |
+              sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p' |
+              head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+            if [ "$wear_signer" != "$expected" ]; then echo "::error::Watch app signing mismatch: $apk"; exit 1; fi
+            wear_info="$("$tools/aapt" dump badging "$wear_apk")"
+            grep -q "package: name='com.music.rechord' " <<< "$wear_info"
+            grep -Fq "versionCode='$RECHORD_VERSION_CODE'" <<< "$wear_info"
+            grep -Fq "versionName='$RECHORD_VERSION'" <<< "$wear_info"
             name="$(basename "$apk")"
             case "$name" in
               *arm64-v8a*) suffix="_arm64-v8a" ;;

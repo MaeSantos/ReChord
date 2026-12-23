@@ -17,6 +17,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - 'gradlew'
       - '.github/workflows/tv.yml'
   workflow_dispatch:
 

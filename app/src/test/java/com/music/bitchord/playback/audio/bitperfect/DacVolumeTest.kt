@@ -1,6 +1,5 @@
 package com.music.bitchord.playback.audio.bitperfect
 
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbVolume
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,7 +10,7 @@ import org.junit.Test
 class DacVolumeTest {
 
     private fun snapshot(current: Double, min: Double = -127.0, max: Double = 0.0) =
-        UsbVolume.Snapshot(available = true, minDb = min, maxDb = max, currentDb = current, restoreLimitDb = current)
+        HardwareVolumeSnapshot(available = true, minDb = min, maxDb = max, currentDb = current, restoreLimitDb = current)
 
     @After
     fun clear() = DacVolume.onSnapshot(null)
@@ -44,8 +43,83 @@ class DacVolumeTest {
 
     @Test
     fun noDacMeansNoLevel() {
-        DacVolume.onSnapshot(UsbVolume.Snapshot(available = false))
+        DacVolume.onSnapshot(HardwareVolumeSnapshot(available = false))
         assertNull(DacVolume.level.value)
         assertFalse(DacVolume.step(+1))
+        assertFalse(DacVolume.canMute())
+        assertFalse(DacVolume.muted.value)
+    }
+
+    @Test
+    fun hardwareMuteTracksSnapshotAndIgnoresWhenUnsupported() {
+        DacVolume.onSnapshot(
+            HardwareVolumeSnapshot(
+                available = true,
+                minDb = -60.0,
+                maxDb = 0.0,
+                currentDb = -20.0,
+                restoreLimitDb = -20.0,
+                hasMute = false,
+                muted = false,
+            ),
+        )
+        assertFalse(DacVolume.canMute())
+        DacVolume.setMuted(true)
+        assertFalse(DacVolume.muted.value)
+
+        DacVolume.onSnapshot(
+            HardwareVolumeSnapshot(
+                available = true,
+                minDb = -60.0,
+                maxDb = 0.0,
+                currentDb = -20.0,
+                restoreLimitDb = -20.0,
+                hasMute = true,
+                muted = false,
+            ),
+        )
+        assertTrue(DacVolume.canMute())
+        DacVolume.setMuted(true)
+        assertTrue(DacVolume.muted.value)
+
+        // External hardware knob/button snapshot updates both level and muted state.
+        DacVolume.onSnapshot(
+            HardwareVolumeSnapshot(
+                available = true,
+                minDb = -60.0,
+                maxDb = 0.0,
+                currentDb = -30.0,
+                restoreLimitDb = -20.0,
+                hasMute = true,
+                muted = false,
+            ),
+        )
+        assertFalse(DacVolume.muted.value)
+        assertEquals(0.5f, DacVolume.level.value!!, 1e-6f)
+
+        // Stepping volume down while muted lowers the level without unmuting.
+        DacVolume.setMuted(true)
+        assertTrue(DacVolume.muted.value)
+        assertTrue(DacVolume.step(-1))
+        assertTrue("step down must keep muted", DacVolume.muted.value)
+
+        // Setting volume > 0 or stepping volume up (even at 100%) automatically unmutes.
+        DacVolume.set(0.6f)
+        assertFalse(DacVolume.muted.value)
+
+        DacVolume.onSnapshot(
+            HardwareVolumeSnapshot(
+                available = true,
+                minDb = -60.0,
+                maxDb = 0.0,
+                currentDb = 0.0,
+                restoreLimitDb = 0.0,
+                hasMute = true,
+                muted = true,
+            ),
+        )
+        assertTrue(DacVolume.muted.value)
+        assertTrue("step up at max unmutes", DacVolume.step(+1))
+        assertFalse(DacVolume.muted.value)
     }
 }

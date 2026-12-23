@@ -91,6 +91,30 @@ class AudioEndpointRegistryTest {
             sdkInt = 31,
         )
         assertEquals(BitPerfectMode.OFF, standardOverride)
+
+        val directPcmApi29 = AudioPathPlanner.resolveEffectiveBitPerfectMode(
+            configuredMode = BitPerfectMode.USB_DIRECT,
+            wiredHiResDriver = WiredHiResDriver.DIRECT_PCM,
+            selectedOutputKind = null,
+            hasUsbDirectDevice = false,
+            hasAndroidUsbDevice = false,
+            hasWiredHiResDevice = true,
+            hasBluetoothOutput = false,
+            sdkInt = 29,
+        )
+        assertEquals(BitPerfectMode.DAP_EXCLUSIVE, directPcmApi29)
+
+        val directPcmApi28 = AudioPathPlanner.resolveEffectiveBitPerfectMode(
+            configuredMode = BitPerfectMode.USB_DIRECT,
+            wiredHiResDriver = WiredHiResDriver.DIRECT_PCM,
+            selectedOutputKind = null,
+            hasUsbDirectDevice = false,
+            hasAndroidUsbDevice = false,
+            hasWiredHiResDevice = true,
+            hasBluetoothOutput = false,
+            sdkInt = 28,
+        )
+        assertEquals(BitPerfectMode.OFF, directPcmApi28)
     }
 
     @Test

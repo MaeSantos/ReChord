@@ -1,19 +1,17 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.WiredHiResDriver
+import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.Alternate
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.ClockSelector
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.Device
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors.Endpoint
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbHealth
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,136 +49,12 @@ class OutputDiagnosticsTest {
             "fell back to normal output 640 ms after the first fault: driver=USB_DIRECT, kind=IO, code=USB worker failed",
             fallbackNote(fault, error, 1_640),
         )
+        assertEquals(
+            "paused on disconnect 40 ms after the first fault: driver=USB_DIRECT, kind=IO, code=USB worker failed",
+            fallbackNote(fault, error, 1_040, pausedOnDisconnect = true),
+        )
         assertTrue(fallbackNote(null, error, 5).contains("kind=IO"))
-    }
-
-    @Test
-    fun cleanHealthNeedsNoLineAndAHealDoes() {
-        assertFalse(UsbHealth.of(IntArray(9)).needsLine)
-        val health = UsbHealth.of(intArrayOf(1, 5, 240, 0, 3, 1, 1, 0, 0))
-        assertTrue(health.needsLine)
-        assertEquals(
-            "USB self-heal: recoveries=1, reason=clock_looked_off, took=240ms, clockReady=no, " +
-                "rateCheck=wrong, layoutShift=1, reprogrammed=1",
-            health.line(),
-        )
-    }
-
-    @Test
-    fun healthReportsFaultDetailAndAdaptiveRingSlots() {
-        val soft = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 12, 12, 2))
-        assertTrue(soft.needsLine)
-        assertEquals(
-            "USB self-heal: recoveries=0, reason=none, took=0ms, clockReady=no, " +
-                "rateCheck=none, layoutShift=0, reprogrammed=0, detail=pkt_ERROR, slots=12/12, glitches=2",
-            soft.line(),
-        )
-        val submit = UsbHealth.of(intArrayOf(1, 2, 23, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1, 8, 8, 0))
-        assertTrue(submit.needsLine)
-        assertEquals(
-            "USB self-heal: recoveries=1, reason=submit_failed, took=23ms, clockReady=yes, " +
-                "rateCheck=none, layoutShift=0, reprogrammed=0, detail=submit_IO, slots=8/8",
-            submit.line(),
-        )
-        assertEquals("urb_TIMED_OUT", UsbHealth.faultDetailName(2))
-        assertEquals("short_out", UsbHealth.faultDetailName(200))
-        assertEquals("submit_NO_MEM", UsbHealth.faultDetailName(-11))
-        // Clean steady stream with active/ceiling slots reported does not trigger a diagnostic line.
-        val cleanWithSlots = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 32, 0))
-        assertFalse(cleanWithSlots.needsLine)
-    }
-
-    @Test
-    fun silentKeepAliveStartsProactivelyOnAndroid14PlusAndVivo() {
-        assertTrue(com.music.bitchord.playback.audio.bitperfect.usb.SilentKeepAlive.shouldStartProactively(34, "Samsung"))
-        assertTrue(com.music.bitchord.playback.audio.bitperfect.usb.SilentKeepAlive.shouldStartProactively(36, "Google"))
-        assertTrue(com.music.bitchord.playback.audio.bitperfect.usb.SilentKeepAlive.shouldStartProactively(31, "vivo"))
-        assertTrue(com.music.bitchord.playback.audio.bitperfect.usb.SilentKeepAlive.shouldStartProactively(33, "iQOO"))
-        assertFalse(com.music.bitchord.playback.audio.bitperfect.usb.SilentKeepAlive.shouldStartProactively(33, "Google"))
-    }
-
-    @Test
-    fun speedRatioShowsADacPlayingAtAnotherSpeed() {
-        assertEquals(1.0, UsbHealth.speedRatio(192_000, 4_000_000_000L, 48_000), 1e-9)
-        assertEquals(0.5, UsbHealth.speedRatio(96_000, 4_000_000_000L, 48_000), 1e-9)
-        assertEquals(1.0, UsbHealth.speedRatio(0, 0, 48_000), 0.0)
-    }
-
-    @Test
-    fun speedRatioIsOneAtEveryRateForFramesPlayedAtThatRate() {
-        // Frames confirmed in 4 s at the rate itself: 44.1 and 96 kHz, and the 32-bit-only DAC's rates.
-        for (rate in intArrayOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)) {
-            assertEquals(1.0, UsbHealth.speedRatio(rate * 4L, 4_000_000_000L, rate), 1e-9)
-        }
-        // A real shortfall shows as itself: 6.5 % missing frames read as 0.935.
-        assertEquals(0.935, UsbHealth.speedRatio((96_000 * 4L * 0.935).toLong(), 4_000_000_000L, 96_000), 1e-4)
-    }
-
-    @Test
-    fun speedWindowReportsOnlyOutsideTheToleranceAndRestartsEachWindow() {
-        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
-        val s = 1_000_000_000L
-        window.tick(s, 0, advanced = true, steady = true, rate = 44_100)
-        window.tick(2 * s, 44_100, advanced = true, steady = true, rate = 44_100)
-        // 2.9 % short is inside the tolerance; 3.1 % short is outside it.
-        val inside = window.tick(6 * s, 44_100 + (44_100 * 4 * 0.971).toLong(), advanced = true, steady = true, rate = 44_100)!!
-        assertTrue(kotlin.math.abs(inside.ratio - 1.0) <= UsbHealth.SPEED_TOLERANCE)
-        val base = 44_100 + (44_100 * 4 * 0.971).toLong()
-        val outside = window.tick(10 * s, base + (44_100 * 4 * 0.969).toLong(), advanced = true, steady = true, rate = 44_100)!!
-        assertTrue(kotlin.math.abs(outside.ratio - 1.0) > UsbHealth.SPEED_TOLERANCE)
-        // The next window starts where the last one ended.
-        assertEquals(null, window.tick(11 * s, base + (44_100 * 4 * 0.969).toLong() + 44_100, advanced = true, steady = true, rate = 44_100))
-    }
-
-    @Test
-    fun healthReadsFeedbackCounters() {
-        val health = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 1923))
-        assertEquals(7, health.feedbackOff)
-        assertEquals(1923, health.feedbackRatioMilli)
-        assertFalse(health.needsLine)
-    }
-
-    @Test
-    fun speedWindowIgnoresPrimingAndJudgesASteadyStream() {
-        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
-        val s = 1_000_000_000L
-        // Playing but nothing confirmed yet (priming): never starts.
-        assertEquals(null, window.tick(s / 4, 0, advanced = false, steady = true, rate = 48_000))
-        assertEquals(null, window.tick(s / 2, 0, advanced = false, steady = true, rate = 48_000))
-        // First advance arms it; warm-up second, then a 4 s window of full-rate audio.
-        assertEquals(null, window.tick(s, 1_000, advanced = true, steady = true, rate = 48_000))
-        assertEquals(null, window.tick(2 * s, 49_000, advanced = true, steady = true, rate = 48_000))
-        assertEquals(null, window.tick(5 * s, 193_000, advanced = true, steady = true, rate = 48_000))
-        val ok = window.tick(6 * s, 241_000, advanced = true, steady = true, rate = 48_000)!!
-        assertEquals(1.0, ok.ratio, 0.01)
-    }
-
-    @Test
-    fun speedWindowReportsHalfSpeedAndResetsOnPause() {
-        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
-        val s = 1_000_000_000L
-        window.tick(s, 100, advanced = true, steady = true, rate = 48_000)
-        window.tick(2 * s, 100, advanced = true, steady = true, rate = 48_000)
-        val half = window.tick(6 * s, 100 + 96_000, advanced = true, steady = true, rate = 48_000)!!
-        assertEquals(0.5, half.ratio, 0.01)
-        // A pause drops the window: the next steady tick starts over.
-        assertEquals(null, window.tick(7 * s, 0, advanced = false, steady = false, rate = 48_000))
-        assertEquals(null, window.tick(8 * s, 0, advanced = true, steady = true, rate = 48_000))
-    }
-
-    @Test
-    fun speedWindowFlagsSchedulerStallAndFeedbackOkSuffixIsClear() {
-        val window = com.music.bitchord.playback.audio.bitperfect.usb.SpeedWindow()
-        val s = 1_000_000_000L
-        window.tick(s, 0, advanced = true, steady = true, rate = 44_100)
-        window.tick(2 * s, 44_100, advanced = true, steady = true, rate = 44_100)
-        // A 16.7 s gap (far beyond 4 s window + 1.5 s slack) is classified as a scheduler stall, not DAC drift.
-        val stalled = window.tick(18_700_000_000L, 44_100 + 105_840, advanced = true, steady = true, rate = 44_100)!!
-        assertTrue(stalled.stalled)
-        assertEquals(", feedback ok, 0 underruns", UsbHealth.speedDetailSuffix(UsbHealth.of(IntArray(12)), hasFeedback = true))
-        assertEquals(", feedback none, 0 underruns", UsbHealth.speedDetailSuffix(UsbHealth.of(IntArray(12)), hasFeedback = false))
-        val off = UsbHealth.of(intArrayOf(0, 0, 0, 0, 0, 0, 0, 2, 0, 6, 1089, 0))
-        assertEquals(", feedback 1.089 of nominal (6 off), 2 underruns", UsbHealth.speedDetailSuffix(off, hasFeedback = true))
+        assertTrue(fallbackNote(null, error, 5, pausedOnDisconnect = true).startsWith("paused on disconnect:"))
     }
 
     @Test
@@ -238,28 +112,107 @@ class OutputDiagnosticsTest {
     @Test
     fun snapshotIsEmptyUntilAnOpenHappens() {
         OutputDiagnostics.resetForTest()
-        assertEquals("", OutputDiagnostics.snapshot())
+        assertEquals("", OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false))
         OutputDiagnostics.noteOpened(BitPerfectDriver.USB_DIRECT, "USB_DIRECT usb=1234:abcd")
-        assertTrue(OutputDiagnostics.snapshot().contains("opens: USB_DIRECT 1"))
-        assertTrue(OutputDiagnostics.snapshot().contains("last open: USB_DIRECT usb=1234:abcd"))
+        assertTrue(OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false).contains("opens: USB_DIRECT 1"))
+        assertTrue(OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false).contains("last open: USB_DIRECT usb=1234:abcd"))
         OutputDiagnostics.resetForTest()
     }
 
     @Test
-    fun deviceSummaryIsBoundedAndHasNoNames() {
-        val data = Endpoint(address = 0x01, attributes = 0x05, maxPacket = 392, interval = 1)
-        val feedback = Endpoint(address = 0x81, attributes = 0x11, maxPacket = 4, interval = 4)
-        val alternates = (1..10).map {
-            Alternate(
-                alternate = it, uac2 = true, clock = 5, channels = 2, bits = 24, subslot = 3, pcm = true,
-                endpoints = listOf(data, feedback), selectors = listOf(ClockSelector(7, 2, false)), multiplied = it == 1,
-            )
-        }
-        val summary = Device(vendor = 0x152a, product = 0x8750, alternates = alternates).summary()
-        assertTrue(summary.startsWith("usb=152a:8750 uac2 10 alts a1[24/3 2ch ep1 sync1 pkt392 int1 fb81/4 clk5 sel7:2 mul]"))
-        assertTrue(summary.contains("+2 more"))
-        assertTrue(summary.length <= 600)
-        assertEquals("0001", UsbDescriptors.hex4(1))
+    fun snapshotSurfacesDirectBlockAndAtmosEvenWithoutOpens() {
+        OutputDiagnostics.resetForTest()
+        val snap = OutputDiagnostics.snapshot(
+            blockReason = DirectUsbBlockReason.DOLBY_ATMOS,
+            dolbyAtmos = true,
+        )
+        assertTrue(snap.contains("directBlock: DOLBY_ATMOS"))
+        assertTrue(snap.contains("atmos: on"))
+        OutputDiagnostics.resetForTest()
+    }
+
+    @Test
+    fun resolveBlockReasonCoversAllElevenGatesAndClearsWhenActiveOrOff() {
+        fun resolve(
+            configured: BitPerfectMode = BitPerfectMode.USB_DIRECT,
+            dolbyAtmos: Boolean = false,
+            effective: BitPerfectMode = configured,
+            active: Boolean = false,
+            driver: String? = null,
+            nativeAvailable: Boolean = true,
+            car: Boolean = false,
+            selected: AudioRouting.Kind? = null,
+            newest: AudioRouting.Kind? = AudioRouting.Kind.USB,
+            hasDirect: Boolean = true,
+            hasAndroidUsb: Boolean = true,
+            hasWired: Boolean = false,
+            wiredDriver: WiredHiResDriver = WiredHiResDriver.AUTO,
+            permitted: Boolean = true,
+            volumeApprovalNeeded: Boolean = false,
+            hold: Boolean = false,
+            channels: Int? = 2,
+            skips: List<SkipReason> = emptyList(),
+        ) = BitPerfectOutput.resolveBlockReason(
+            configuredMode = configured,
+            dolbyAtmos = dolbyAtmos,
+            effectiveMode = effective,
+            statusActive = active,
+            activeDriver = driver,
+            nativeAvailable = nativeAvailable,
+            isCarProjection = car,
+            selectedOutputKind = selected,
+            newestOutputKind = newest,
+            hasUsbDirectDevice = hasDirect,
+            hasAndroidUsbDevice = hasAndroidUsb,
+            hasWiredHiResDevice = hasWired,
+            wiredHiResDriver = wiredDriver,
+            directPermitted = permitted,
+            volumeApprovalNeeded = volumeApprovalNeeded,
+            systemOutputHold = hold,
+            lastChannels = channels,
+            lastPlanSkips = skips,
+        )
+
+        // Clears when OFF, active Direct USB, or intentional Android 14+ USB Direct PCM
+        assertNull(resolve(configured = BitPerfectMode.OFF))
+        assertNull(resolve(active = true, driver = BitPerfectDriver.USB_DIRECT.label))
+        assertNull(resolve(configured = BitPerfectMode.USB_ANDROID, active = true, driver = BitPerfectDriver.DIRECT_PCM.label))
+
+        // Still surfaces block reason when USB_DIRECT fell back to Direct PCM due to fixed volume
+        assertEquals(
+            DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED,
+            resolve(active = true, driver = BitPerfectDriver.DIRECT_PCM.label, volumeApprovalNeeded = true),
+        )
+
+        // All 11 gates
+        assertEquals(DirectUsbBlockReason.DOLBY_ATMOS, resolve(dolbyAtmos = true))
+        assertEquals(DirectUsbBlockReason.CAR_PROJECTION, resolve(car = true))
+        assertEquals(DirectUsbBlockReason.NATIVE_UNAVAILABLE, resolve(nativeAvailable = false))
+        assertEquals(DirectUsbBlockReason.NON_USB_OUTPUT, resolve(selected = AudioRouting.Kind.BLUETOOTH))
+        assertEquals(DirectUsbBlockReason.USB_HOST_UNAVAILABLE, resolve(hasDirect = false, hasAndroidUsb = true))
+        assertEquals(DirectUsbBlockReason.PERMISSION_NEEDED, resolve(permitted = false))
+        assertEquals(DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED, resolve(volumeApprovalNeeded = true))
+        assertEquals(
+            DirectUsbBlockReason.WIRED_STANDARD_SELECTED,
+            resolve(
+                effective = BitPerfectMode.OFF,
+                newest = AudioRouting.Kind.WIRED,
+                hasDirect = false,
+                hasAndroidUsb = false,
+                hasWired = true,
+                wiredDriver = WiredHiResDriver.STANDARD_AUDIO_TRACK,
+            ),
+        )
+        assertEquals(DirectUsbBlockReason.MULTICHANNEL, resolve(channels = 6))
+        assertEquals(DirectUsbBlockReason.TEMPORARY_HOLD, resolve(hold = true))
+        assertEquals(DirectUsbBlockReason.UNSUPPORTED_FORMAT, resolve(skips = listOf(SkipReason.UNSUPPORTED)))
+    }
+
+    @Test
+    fun usbIdsFormatAsFourDigitLowercaseHex() {
+        assertEquals("0001", UsbdacTelemetry.hex4(1))
+        assertEquals("152a", UsbdacTelemetry.hex4(0x152a))
+        assertEquals("8750", UsbdacTelemetry.hex4(0x8750))
     }
     @Test
     fun theLadderListsEveryStepWithItsReason() {
@@ -322,37 +275,20 @@ class OutputDiagnosticsTest {
     }
 
     @Test
-    fun usbProgressWatchdogToleratesSchedulerStallWakeupButStillTimesOutDeadDac() {
-        val watchdog = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog()
-        val ok = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.OK
-        val reanchored = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.STALL_REANCHORED
-        val timedOut = com.music.bitchord.playback.audio.bitperfect.usb.UsbProgressWatchdog.TickResult.TIMED_OUT
-        val s = 1_000_000_000L
-        watchdog.reset(s)
-
-        // Normal tick with advance.
-        assertEquals(ok, watchdog.onTick(nowNs = 2 * s, playing = true, hasPendingFrames = true, advanced = true))
-
-        // OS freezes process for 52.5 s; first wake-up tick has no confirmed advance yet -> re-anchor, no timeout.
-        val wakeup = 54_500_000_000L
-        assertEquals(reanchored, watchdog.onTick(nowNs = wakeup, playing = true, hasPendingFrames = true, advanced = false))
-
-        // Next tick 200 ms later advances -> stall counter resets cleanly.
-        assertEquals(ok, watchdog.onTick(nowNs = wakeup + 200_000_000L, playing = true, hasPendingFrames = true, advanced = true))
-
-        // Genuinely hung DAC: regular 500 ms ticks without advance time out at 2.5 s.
-        var t = wakeup + 200_000_000L
-        repeat(4) {
-            t += 500_000_000L
-            assertEquals(ok, watchdog.onTick(nowNs = t, playing = true, hasPendingFrames = true, advanced = false))
-        }
-        t += 500_000_000L
-        assertEquals(timedOut, watchdog.onTick(nowNs = t, playing = true, hasPendingFrames = true, advanced = false))
-
-        // Repeated OS stalls with zero advance cap at 2 grace re-anchors and trip on the 3rd stall.
-        watchdog.reset(s)
-        assertEquals(reanchored, watchdog.onTick(nowNs = 5 * s, playing = true, hasPendingFrames = true, advanced = false))
-        assertEquals(reanchored, watchdog.onTick(nowNs = 10 * s, playing = true, hasPendingFrames = true, advanced = false))
-        assertEquals(timedOut, watchdog.onTick(nowNs = 15 * s, playing = true, hasPendingFrames = true, advanced = false))
+    fun feedbackTraceRetainsLatestNonEmptyJsonAcrossDisconnectsAndAppearsInUsbSection() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        assertFalse(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":96000}")
+        assertTrue(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        // Null/blank after disconnect must not wipe a previously captured trace.
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(null)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("   ")
+        assertEquals("{\"rate\":96000}", com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
+        val section = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = true)
+        assertTrue(section.contains("USB feedback trace (JSON)"))
+        assertTrue(section.contains("{\"rate\":96000}"))
+        // Crash section (includePrevious = false) omits the verbose feedback JSON.
+        assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("USB feedback trace (JSON)"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
     }
 }

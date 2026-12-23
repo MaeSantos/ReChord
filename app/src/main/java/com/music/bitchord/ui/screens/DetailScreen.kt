@@ -731,7 +731,7 @@ fun DetailScreen(
         } else emptyList()
     }
     val isLocalRootLibrary = isLocalDeviceRoot || isLocalCategory ||
-        page.browseId == "local:smb" || page.browseId == "local:webdav"
+        page.browseId == "local:smb" || page.browseId == "local:webdav" || page.browseId == "local:jellyfin"
     val isLikedOfflinePage = OfflinePlaylists.isLikedPage(page.browseId)
     val localBestCoverBase = remember(isLocalRootLibrary, isLikedOfflinePage, effectivePageThumbUrl, rawSongs) {
         if (isLocalRootLibrary || isLikedOfflinePage || effectivePageThumbUrl != null) null

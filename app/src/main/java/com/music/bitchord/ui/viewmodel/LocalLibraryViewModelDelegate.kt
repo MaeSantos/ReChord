@@ -169,6 +169,16 @@ internal class LocalLibraryViewModelDelegate(
                 .debounce(300)
                 .collect { reloadRemoteDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) }
         }
+        scope.launch {
+            combine(
+                AppSettings.jellyfinUrl,
+                AppSettings.jellyfinUserId,
+                AppSettings.jellyfinToken,
+            ) { fields -> fields.toList() }
+                .drop(1)
+                .debounce(300)
+                .collect { reloadRemoteDetail(com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID) }
+        }
     }
 
     private data class RemoteLibrary(
@@ -187,13 +197,26 @@ internal class LocalLibraryViewModelDelegate(
                 R.string.smb_empty,
                 com.music.bitchord.data.smb.SmbRepository::getSongs,
             )
+        com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID ->
+            RemoteLibrary(
+                R.string.jellyfin_empty,
+                com.music.bitchord.data.jellyfin.JellyfinRepository::getSongs,
+            )
         else -> null
     }
 
     fun isRemoteLibrary(browseId: String): Boolean = remoteLibrary(browseId) != null
 
-    private suspend fun remoteSongsState(remote: RemoteLibrary): UiState<List<Song>> =
-        com.music.bitchord.data.remote.RemoteListing.state(runCatching { remote.songs() }, text(remote.emptyRes))
+    private suspend fun remoteSongsState(remote: RemoteLibrary): UiState<List<Song>> {
+        val result = try {
+            Result.success(remote.songs())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+        return com.music.bitchord.data.remote.RemoteListing.state(result, text(remote.emptyRes))
+    }
 
     private fun reloadRemoteDetail(browseId: String) {
         if (detailStack.value.any { page -> page.browseId == browseId }) {

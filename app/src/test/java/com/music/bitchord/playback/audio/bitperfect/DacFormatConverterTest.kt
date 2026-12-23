@@ -2,7 +2,6 @@ package com.music.bitchord.playback.audio.bitperfect
 
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import com.music.bitchord.playback.audio.bitperfect.usb.UsbDescriptors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -193,71 +192,36 @@ class DacFormatConverterTest {
     }
 
     @Test
-    fun aUac2DacIsOfferedEveryRateWithLosslessDepthsFirst() {
-        val endpoint = UsbDescriptors.Endpoint(address = 1, attributes = 1, maxPacket = 1024, interval = 1)
-        fun alternate(index: Int, bits: Int, subslot: Int) = UsbDescriptors.Alternate(
-            interface_ = 1, alternate = index, uac2 = true, clock = 41, channels = 2, bits = bits,
-            subslot = subslot, pcm = true, endpoints = listOf(endpoint),
+    fun floatWireOutputProducesNormalizedIeee754Samples() {
+        val converter = DacFormatConverter(
+            encoding = C.ENCODING_PCM_24BIT,
+            channels = 2,
+            inputRate = 96_000,
+            outputRate = 48_000,
+            validBits = 24,
+            containerBits = 32,
+            outputChannels = 2,
+            wireIsFloat = true,
         )
-        val device = UsbDescriptors.Device(alternates = listOf(alternate(1, 16, 2), alternate(2, 24, 3)))
-        val formats = UsbDescriptors.dacFormats(device, 96_000, 2, 24, convert = true)
-        // Its own rate first, deepest setting first because 24 bits is what the source needs.
-        assertEquals(96_000, formats[0].second.sampleRate)
-        assertEquals(24, formats[0].second.bits)
-        assertEquals(96_000, formats[1].second.sampleRate)
-        assertEquals(16, formats[1].second.bits)
-        assertTrue(formats.any { it.second.sampleRate == 48_000 })
-    }
-
-    @Test
-    fun aUac1DacIsOnlyOfferedTheRatesItLists() {
-        val endpoint = UsbDescriptors.Endpoint(address = 1, attributes = 1, maxPacket = 1024, interval = 1)
-        val alternate = UsbDescriptors.Alternate(
-            interface_ = 1, alternate = 1, channels = 2, bits = 16, subslot = 2, pcm = true,
-            rates = listOf(44_100 to 44_100, 48_000 to 48_000), endpoints = listOf(endpoint),
-        )
-        val formats = UsbDescriptors.dacFormats(UsbDescriptors.Device(alternates = listOf(alternate)), 96_000, 2, 24, convert = true)
-        assertEquals(listOf(48_000, 44_100), formats.map { it.second.sampleRate })
-        assertTrue(formats.all { it.second.bits == 16 })
-    }
-
-    // ---- With conversion off, as it is by default ------------------------------------------
-
-    private val cappedUac1Dac = UsbDescriptors.Device(
-        alternates = listOf(
-            UsbDescriptors.Alternate(
-                interface_ = 1, alternate = 1, channels = 2, bits = 16, subslot = 2, pcm = true,
-                rates = listOf(44_100 to 44_100, 48_000 to 48_000),
-                endpoints = listOf(UsbDescriptors.Endpoint(address = 1, attributes = 1, maxPacket = 1024, interval = 1)),
-            ),
-        ),
-    )
-
-    @Test
-    fun withoutConversionARateTheDacLacksIsNotOffered() {
-        assertTrue(UsbDescriptors.dacFormats(cappedUac1Dac, 96_000, 2, 16, convert = false).isEmpty())
-    }
-
-    @Test
-    fun withoutConversionADepthTheDacLacksIsNotOffered() {
-        assertTrue(UsbDescriptors.dacFormats(cappedUac1Dac, 48_000, 2, 24, convert = false).isEmpty())
-    }
-
-    @Test
-    fun withoutConversionATrackTheDacCanTakeIsOfferedAtItsOwnFormatOnly() {
-        val formats = UsbDescriptors.dacFormats(cappedUac1Dac, 44_100, 2, 16, convert = false)
-        assertEquals(listOf(44_100), formats.map { it.second.sampleRate })
-        assertEquals(listOf(16), formats.map { it.second.bits })
-    }
-
-    @Test
-    fun withoutConversionAUac2DacIsOnlyAskedForTheTracksOwnRate() {
-        val endpoint = UsbDescriptors.Endpoint(address = 1, attributes = 1, maxPacket = 1024, interval = 1)
-        val alternate = UsbDescriptors.Alternate(
-            interface_ = 1, alternate = 1, uac2 = true, clock = 41, channels = 2, bits = 24,
-            subslot = 3, pcm = true, endpoints = listOf(endpoint),
-        )
-        val formats = UsbDescriptors.dacFormats(UsbDescriptors.Device(alternates = listOf(alternate)), 96_000, 2, 24, convert = false)
-        assertEquals(listOf(96_000), formats.map { it.second.sampleRate })
+        val input = ByteBuffer.allocateDirect(960 * 6).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(960) { i ->
+            val v = (0.5 * sin(2 * PI * 1000.0 * i / 96_000) * 8_388_607).toInt()
+            repeat(2) {
+                input.put((v and 0xFF).toByte())
+                input.put(((v ushr 8) and 0xFF).toByte())
+                input.put(((v ushr 16) and 0xFF).toByte())
+            }
+        }
+        input.flip()
+        val out = ByteBuffer.allocateDirect(480 * 8).order(ByteOrder.LITTLE_ENDIAN)
+        converter.process(input, out)
+        converter.drain(out)
+        out.flip()
+        assertTrue(out.remaining() > 0)
+        var peak = 0f
+        while (out.remaining() >= 4) {
+            peak = maxOf(peak, abs(out.float))
+        }
+        assertTrue("expected audible normalized float output, got peak=$peak", peak in 0.25f..0.75f)
     }
 }

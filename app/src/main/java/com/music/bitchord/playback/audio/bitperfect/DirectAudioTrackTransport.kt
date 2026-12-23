@@ -72,12 +72,15 @@ internal class DirectAudioTrackTransport private constructor(
     override val sampleRate: Int,
     override val channelCount: Int,
     override val outputBits: Int,
+    override val validBits: Int,
+    override val wireIsFloat: Boolean,
     override val bufferSizeFrames: Long,
     routing: DirectRouting,
     progressTimeoutMs: Long,
 ) : BitPerfectTransport {
 
     override val driver = BitPerfectDriver.DIRECT_PCM
+    override val verification = TransportVerification(tier = VerificationTier.DIRECT_REQUESTED)
     override val startHeadroomFrames: Int get() = bufferSizeFrames.toInt()
     override val deviceName: String =
         device.productName?.toString().orEmpty().ifBlank { "Wired Hi-Res DAC" }
@@ -113,37 +116,46 @@ internal class DirectAudioTrackTransport private constructor(
     companion object {
         private const val TAG = "DirectAudioTrack"
 
-        val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
+        val ATTRIBUTES: AudioAttributes by lazy {
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+        }
 
         /**
          * Probes every standard PCM rate up to 384 kHz for Direct AudioTrack support
          * without opening any hardware stream. Called once per wired device and persisted.
          */
-        fun probeCapabilities(channels: Int = 2): Map<Int, Set<Int>> {
+        fun probeCapabilities(channels: Int = 2, allowFloat: Boolean = true): Map<Int, Set<Int>> {
             val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-            val candidateDepths = candidateDepths()
+            val candidateDepths = candidateDepths(allowFloat = allowFloat)
             val result = LinkedHashMap<Int, Set<Int>>()
             for (rate in BitPerfectPcm.STANDARD_RATES.filter { it <= 384_000 }) {
                 val supported = candidateDepths.filterTo(LinkedHashSet()) { bits ->
-                    val format = buildAudioFormat(rate, mask, bits) ?: return@filterTo false
-                    isDirectSupported(format)
+                    resolveSupportedAudioFormat(rate, mask, bits, allowFloat = allowFloat) != null
                 }
                 if (supported.isNotEmpty()) result[rate] = supported
             }
             return result
         }
 
-        /** Depths this build of Android can express, for capability queries. */
-        fun candidateDepths(): List<Int> =
-            if (Build.VERSION.SDK_INT >= 31) listOf(16, 24, 32) else listOf(16)
-
-        fun supports(rate: Int, channels: Int, bits: Int): Boolean {
-            val format = buildAudioFormat(rate, channelMask(channels), bits) ?: return false
-            return isDirectSupported(format)
+        /**
+         * Depths this build of Android can express for Direct PCM capability queries.
+         *
+         * On Android 12+ (API 31+), integer 24-bit packed and 32-bit encodings are used.
+         * On Android 10-11 (API 29-30), 24-bit integer encodings do not exist in the SDK,
+         * so `24` maps to `ENCODING_PCM_FLOAT` only when [allowFloat] is true (devices whose
+         * `direct_pcm` HAL accepts float, e.g. Android 10-11 DAPs; disabled on LG Quad DAC).
+         */
+        fun candidateDepths(sdkInt: Int = Build.VERSION.SDK_INT, allowFloat: Boolean = true): List<Int> = when {
+            sdkInt >= 31 -> listOf(16, 24, 32)
+            allowFloat -> listOf(16, 24)
+            else -> listOf(16)
         }
+
+        fun supports(rate: Int, channels: Int, bits: Int, allowFloat: Boolean = true): Boolean =
+            resolveSupportedAudioFormat(rate, channelMask(channels), bits, allowFloat = allowFloat) != null
 
         /**
          * Opens exactly [rate] and [bits] on [device], or throws; the route
@@ -157,18 +169,26 @@ internal class DirectAudioTrackTransport private constructor(
             bits: Int,
             routing: DirectRouting,
             progressTimeoutMs: Long,
+            allowFloat: Boolean = true,
+            allowCachedFallback: Boolean = false,
+            unresolvedKind: FailureKind = FailureKind.FORMAT_REJECTED,
         ): DirectAudioTrackTransport {
             val mask = channelMask(channels)
-            val encoding = encodingForBits(bits) ?: throw rejected()
-            val audioFormat = buildAudioFormat(rate, mask, bits) ?: throw rejected()
+            val (encoding, audioFormat) = resolveOpenEncoding(
+                bits = bits,
+                allowFloat = allowFloat,
+                allowCachedFallback = allowCachedFallback,
+                resolveLive = { resolveSupportedAudioFormat(rate, mask, bits, allowFloat = allowFloat) },
+                buildFormat = { enc -> buildAudioFormatForEncoding(rate, mask, enc) },
+            ) ?: throw BitPerfectTransportException("exclusive_unavailable", kind = unresolvedKind)
             var track: AudioTrack? = null
             try {
+                val isFloat = encoding == AudioFormat.ENCODING_PCM_FLOAT
+                val containerBits = if (isFloat) 32 else bits
                 val minimum = AudioTrack.getMinBufferSize(rate, mask, encoding)
                 if (minimum <= 0) throw rejected()
-                val frameBytes = channels * (bits / 8)
-                val bufferBytes = maxOf(minimum * 2, (rate / 2) * frameBytes)
-                    .let { (it / frameBytes) * frameBytes }
-                    .coerceAtLeast(frameBytes)
+                val frameBytes = channels * (containerBits / 8)
+                val bufferBytes = directBufferBytes(rate, frameBytes, minimum)
                 val built = AudioTrack.Builder()
                     .setAudioAttributes(ATTRIBUTES)
                     .setAudioFormat(audioFormat)
@@ -178,7 +198,8 @@ internal class DirectAudioTrackTransport private constructor(
                     .build()
                 track = built
                 val forced = routing == DirectRouting.PINNED || routing == DirectRouting.REQUESTED
-                if (forced && !built.setPreferredDevice(device) && routing == DirectRouting.PINNED) {
+                val preferredAccepted = !forced || built.setPreferredDevice(device)
+                if (!preferredAccepted && routing == DirectRouting.PINNED) {
                     throw BitPerfectTransportException("exclusive_unavailable")
                 }
                 // A preferred device can make Android replace the track underneath.
@@ -192,18 +213,37 @@ internal class DirectAudioTrackTransport private constructor(
                 ) {
                     throw rejected()
                 }
+                val grantedPerfMode = built.performanceMode
+                if (isMixerDowngraded(grantedPerfMode)) {
+                    Log.w(
+                        TAG,
+                        "Rejecting Direct PCM on ${device.productName} (${rate}Hz/$bits-bit, enc=$encoding): " +
+                            "Android routed track to mixer (performanceMode=$grantedPerfMode, " +
+                            "preferredAccepted=$preferredAccepted)",
+                    )
+                    throw BitPerfectTransportException(
+                        BitPerfectOutput.DIRECT_ROUTED_TO_MIXER,
+                        kind = mixerDowngradeFailureKind(preferredAccepted),
+                    )
+                }
                 built.setVolume(1f)
                 val transport = DirectAudioTrackTransport(
                     device = device,
                     track = built,
                     sampleRate = rate,
                     channelCount = channels,
-                    outputBits = bits,
+                    outputBits = containerBits,
+                    validBits = bits,
+                    wireIsFloat = isFloat,
                     bufferSizeFrames = built.bufferSizeInFrames.toLong(),
                     routing = routing,
                     progressTimeoutMs = progressTimeoutMs,
                 )
-                Log.i(TAG, "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/${bits}-bit")
+                Log.i(
+                    TAG,
+                    "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/" +
+                        if (isFloat) "32-bit float (24-bit)" else "$bits-bit",
+                )
                 track = null
                 return transport
             } catch (error: BitPerfectTransportException) {
@@ -223,22 +263,116 @@ internal class DirectAudioTrackTransport private constructor(
         private fun channelMask(channels: Int): Int =
             if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
 
-        private fun encodingForBits(bits: Int): Int? = when (bits) {
-            16 -> AudioFormat.ENCODING_PCM_16BIT
-            24 -> if (Build.VERSION.SDK_INT >= 31) AudioFormat.ENCODING_PCM_24BIT_PACKED else null
-            32 -> if (Build.VERSION.SDK_INT >= 31) AudioFormat.ENCODING_PCM_32BIT else null
-            else -> null
+        /**
+         * When the wired capability cache proved a depth is supported while wired was active,
+         * a negative live query (e.g., while Bluetooth is temporarily the active route) must
+         * fail transiently (`IO`), never as a permanent persisted `FORMAT_REJECTED`.
+         */
+        internal fun unresolvedFailureKind(cachedWiredDepth: Boolean): FailureKind =
+            if (cachedWiredDepth) FailureKind.IO else FailureKind.FORMAT_REJECTED
+
+        /**
+         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, the granted
+         * performance mode belongs to the competing route rather than the requested wired jack,
+         * so the rejection must stay transient (`IO`) instead of permanently blacklisting the jack.
+         */
+        internal fun mixerDowngradeFailureKind(preferredAccepted: Boolean): FailureKind =
+            if (preferredAccepted) FailureKind.FORMAT_REJECTED else FailureKind.IO
+
+        /**
+         * Resolves the `(encoding, format)` pair to open for Direct PCM.
+         *
+         * Prefers live platform direct-support approval; falls back to the first allowed
+         * candidate encoding only when [allowCachedFallback] is true (a wired jack explicitly
+         * requested while a USB DAC is currently the active route queried by
+         * `AudioManager.getDirectPlaybackSupport`, and the depth came from the wired cache).
+         */
+        internal fun <T> resolveOpenEncoding(
+            bits: Int,
+            sdkInt: Int = Build.VERSION.SDK_INT,
+            allowFloat: Boolean = true,
+            allowCachedFallback: Boolean = false,
+            resolveLive: () -> Pair<Int, T>?,
+            buildFormat: (Int) -> T?,
+        ): Pair<Int, T>? {
+            resolveLive()?.let { return it }
+            if (!allowCachedFallback) return null
+            val fallbackEncoding = candidateEncodingsForBits(bits, sdkInt = sdkInt, allowFloat = allowFloat)
+                .firstOrNull() ?: return null
+            return buildFormat(fallbackEncoding)?.let { fallbackEncoding to it }
         }
 
-        private fun buildAudioFormat(rate: Int, mask: Int, bits: Int): AudioFormat? {
-            val encoding = encodingForBits(bits) ?: return null
-            return runCatching {
+        /**
+         * Picks a streaming buffer size below AOSP's 100 ms `AudioTrack.shouldEnablePowerSaving`
+         * threshold so Android does not auto-inject `FLAG_DEEP_BUFFER` (which steers linear PCM
+         * onto the `deep_buffer` mixer instead of `direct_pcm`), while still respecting [minimumBytes]
+         * and frame alignment.
+         */
+        internal fun directBufferBytes(rate: Int, frameBytes: Int, minimumBytes: Int): Int {
+            val frame = frameBytes.toLong().coerceAtLeast(1L)
+            val deepBufferThreshold = (rate.toLong() * DEEP_BUFFER_THRESHOLD_MS / 1_000L) * frame
+            val maxBelowDeepBuffer = ((deepBufferThreshold - frame) / frame).coerceAtLeast(1L) * frame
+            val targetBytes = (rate.toLong() * DIRECT_BUFFER_TARGET_MS / 1_000L) * frame
+            val minAligned = ((minimumBytes.toLong().coerceAtLeast(frame) + frame - 1L) / frame) * frame
+            return if (minAligned <= maxBelowDeepBuffer) {
+                minOf(maxOf(minAligned * 2L, targetBytes), maxBelowDeepBuffer).toInt()
+            } else {
+                minAligned.toInt()
+            }
+        }
+
+        private const val DEEP_BUFFER_THRESHOLD_MS = 100L
+        private const val DIRECT_BUFFER_TARGET_MS = 90L
+
+        /**
+         * `AudioTrack.getPerformanceMode()` reads the granted native output flags (`mFlags = output.flags`
+         * in AOSP `AudioTrack.cpp`). A genuine `AUDIO_OUTPUT_FLAG_DIRECT` thread never carries
+         * `DEEP_BUFFER` (`PERFORMANCE_MODE_POWER_SAVING`) or `FAST` (`PERFORMANCE_MODE_LOW_LATENCY`),
+         * so any non-`NONE` performance mode proves Android routed the track to a mixer thread.
+         * (Note: an unflagged `PRIMARY` mixer also reports `NONE`, so format/profile gating stays required.)
+         */
+        internal fun isMixerDowngraded(performanceMode: Int): Boolean =
+            performanceMode != AudioTrack.PERFORMANCE_MODE_NONE
+
+        internal fun candidateEncodingsForBits(
+            bits: Int,
+            sdkInt: Int = Build.VERSION.SDK_INT,
+            allowFloat: Boolean = true,
+        ): List<Int> = when (bits) {
+            16 -> listOf(AudioFormat.ENCODING_PCM_16BIT)
+            24 -> if (sdkInt >= 31) {
+                if (allowFloat) {
+                    listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT)
+                } else {
+                    listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED)
+                }
+            } else {
+                if (allowFloat) listOf(AudioFormat.ENCODING_PCM_FLOAT) else emptyList()
+            }
+            32 -> if (sdkInt >= 31) listOf(AudioFormat.ENCODING_PCM_32BIT) else emptyList()
+            else -> emptyList()
+        }
+
+        private fun buildAudioFormatForEncoding(rate: Int, mask: Int, encoding: Int): AudioFormat? =
+            runCatching {
                 AudioFormat.Builder()
                     .setEncoding(encoding)
                     .setSampleRate(rate)
                     .setChannelMask(mask)
                     .build()
             }.getOrNull()
+
+        private fun resolveSupportedAudioFormat(
+            rate: Int,
+            mask: Int,
+            bits: Int,
+            allowFloat: Boolean = true,
+        ): Pair<Int, AudioFormat>? {
+            for (encoding in candidateEncodingsForBits(bits, allowFloat = allowFloat)) {
+                val format = buildAudioFormatForEncoding(rate, mask, encoding) ?: continue
+                if (isDirectSupported(format)) return encoding to format
+            }
+            return null
         }
 
         private fun isDirectSupported(format: AudioFormat): Boolean =

@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -58,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.R
 import com.music.bitchord.data.FastAudioTagReader
 import com.music.bitchord.data.LocalAudioMetadata
+import com.music.bitchord.data.LocalGenreSplitter
 import com.music.bitchord.data.LocalSongSharer
 import com.music.bitchord.data.model.Song
 import java.io.File
@@ -221,7 +224,10 @@ internal fun LocalSongInfoDialog(
                             InfoRow(stringResource(R.string.local_info_album_artist), details.albumArtist)
                             InfoRow(stringResource(R.string.local_info_track_number), details.trackNumber?.toString())
                             InfoRow(stringResource(R.string.local_info_disc_number), details.discNumber?.toString())
-                            InfoRow(stringResource(R.string.local_info_genre), details.genre)
+                            GenreChipsRow(
+                                label = stringResource(R.string.local_info_genre),
+                                genres = remember(details.genre) { LocalGenreSplitter.split(details.genre) },
+                            )
                             InfoRow(stringResource(R.string.local_info_year), details.year)
                             InfoRow(
                                 stringResource(R.string.local_info_embedded_art),
@@ -344,6 +350,46 @@ private fun InfoSectionCard(
             color = scheme.onSurfaceVariant,
         )
         content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GenreChipsRow(label: String, genres: List<String>) {
+    if (genres.isEmpty()) return
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            genres.forEach { genre ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = scheme.onSurface.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.45f)),
+                    tonalElevation = 0.dp,
+                ) {
+                    Text(
+                        text = genre,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

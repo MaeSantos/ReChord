@@ -481,7 +481,7 @@ internal class AppPlaybackActions(
                 playbackSource = queueLabel,
                 playbackSourceType = PlaybackSourceType.QUEUE,
                 playbackSourceId = null,
-            ).asQueueEntry(if (inParty) QueueTier.USER_QUEUE else QueueTier.APPEND_QUEUE)
+            ).asQueueEntry(QueueTier.USER_QUEUE)
             c.addMediaItem(at, queued.toMediaItem())
             recordOnlineQueueIntent(song)
             shell.showQueueNotice(context.getString(R.string.song_added_to_queue))
@@ -590,7 +590,7 @@ internal class AppPlaybackActions(
                         songs
                     }
                     val at = QueueCoordinator.findUserQueueInsertionIndex(c, isNext = next)
-                    val targetTier = if (next || inParty) QueueTier.USER_QUEUE else QueueTier.APPEND_QUEUE
+                    val targetTier = QueueTier.USER_QUEUE
                     c.addMediaItems(
                         at,
                         toAdd.map {

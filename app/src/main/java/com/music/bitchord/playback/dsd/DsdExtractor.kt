@@ -21,6 +21,7 @@ import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.metadata.id3.Id3Decoder
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import com.music.bitchord.playback.aiff.AiffExtractor
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.flac.TolerantFlacExtractor
 import java.io.EOFException
 import java.nio.ByteBuffer
@@ -62,13 +63,18 @@ class DsdExtractorsFactory(private val delegate: ExtractorsFactory = DefaultExtr
  * phone ever sees DSD itself.
  */
 @UnstableApi
-class DsdExtractor : Extractor {
+class DsdExtractor(
+    private val preferRawDsd: (bitRate: Int, channels: Int) -> Boolean = { bitRate, channels ->
+        BitPerfectOutput.canStreamRawDsd(bitRate, channels)
+    },
+) : Extractor {
     private enum class State { HEADER, DFF_CHUNKS, DST_CHUNKS, DSF_METADATA, AUDIO }
 
     private var state = State.HEADER
     private lateinit var output: ExtractorOutput
     private var track: TrackOutput? = null
     private var format: DsdFormat? = null
+    private var rawPassthrough = false
     private var decoder: DsdBlockDecoder? = null
     private var rawSource: DsdRawSource? = null
     private var fileEnd = 0L
@@ -118,6 +124,26 @@ class DsdExtractor : Extractor {
 
     override fun seek(position: Long, timeUs: Long) {
         val f = format ?: return
+        if (rawPassthrough) {
+            val byteFrameRate = f.bitRate / 8L
+            val targetByte = if (timeUs > 0 && timeUs >= f.durationUs) {
+                f.bytesPerChannel
+            } else {
+                (timeUs.coerceAtLeast(0) * byteFrameRate / 1_000_000L).coerceAtMost(f.bytesPerChannel)
+            }
+            val alignedByte = when {
+                dstFrames.isNotEmpty() -> (targetByte / DST_FRAME_BYTES) * DST_FRAME_BYTES
+                f.container == DsdContainer.DSF -> (targetByte / f.blockBytes) * f.blockBytes
+                else -> targetByte
+            }
+            if (dstFrames.isNotEmpty()) {
+                dstFrame = (alignedByte / DST_FRAME_BYTES).toInt(); dstByte = 0; dstLoaded = false
+                dstDecoder?.close(); dstDecoder = DstDecoder(f.channels)
+            } else {
+                rawSource?.seek(alignedByte)
+            }
+            return
+        }
         val frame = f.seekFrame(timeUs)
         val requestedByte = f.prerollByte(frame)
         // DST frames can only be decoded whole, so start at the one holding the preroll.
@@ -197,6 +223,7 @@ class DsdExtractor : Extractor {
                         "DST index does not match its frames."
                     }
                 }
+                declaredDstIndex = null
             } else {
                 require(dffDataBytes % p.channels == 0L && dffDataBytes / p.channels <= Long.MAX_VALUE / 8) { "Misaligned DFF data." }
             }
@@ -330,7 +357,11 @@ class DsdExtractor : Extractor {
     private fun startAudio() {
         val f = checkNotNull(format)
         decoder?.close()
-        decoder = DsdBlockDecoder(f)
+        decoder = null
+        rawPassthrough = preferRawDsd(f.bitRate, f.channels)
+        if (!rawPassthrough) {
+            decoder = DsdBlockDecoder(f)
+        }
         rawSource = DsdRawSource(f)
         dstFrame = 0; dstByte = 0; dstLoaded = false
         if (dstFrames.isNotEmpty()) {
@@ -338,24 +369,49 @@ class DsdExtractor : Extractor {
             dstDecoded = ByteArray(DST_FRAME_BYTES * f.channels)
         }
         track = output.track(0, C.TRACK_TYPE_AUDIO).also { track ->
-            track.format(
-                Format.Builder()
+            val builder = Format.Builder()
+                .setContainerMimeType(if (f.container == DsdContainer.DSF) "audio/x-dsf" else "audio/x-dff")
+                .setCodecs("dsd${f.bitRate / 44_100}")
+                .setChannelCount(f.channels)
+                .setAverageBitrate(f.bitRate * f.channels)
+                .setMetadata(Metadata(metadata))
+            if (rawPassthrough) {
+                builder
+                    .setSampleMimeType(DsdFormat.RAW_DSD_MIME)
+                    .setSampleRate(f.bitRate / 8)
+                    .setMaxInputSize(8192)
+            } else {
+                builder
                     .setSampleMimeType(MimeTypes.AUDIO_RAW)
-                    .setContainerMimeType(if (f.container == DsdContainer.DSF) "audio/x-dsf" else "audio/x-dff")
-                    .setCodecs("dsd${f.bitRate / 44_100}")
                     .setSampleRate(f.pcmRate)
-                    .setChannelCount(f.channels)
                     .setPcmEncoding(C.ENCODING_PCM_FLOAT)
-                    .setAverageBitrate(f.bitRate * f.channels)
                     .setMaxInputSize(pcmBytes.size)
-                    .setMetadata(Metadata(metadata))
-                    .build(),
-            )
+            }
+            track.format(builder.build())
         }
         output.seekMap(object : SeekMap {
             override fun isSeekable() = true
             override fun getDurationUs() = f.durationUs
             override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
+                if (rawPassthrough) {
+                    val byteFrameRate = f.bitRate / 8L
+                    val targetByte = if (timeUs > 0 && timeUs >= f.durationUs) {
+                        f.bytesPerChannel
+                    } else {
+                        (timeUs.coerceAtLeast(0) * byteFrameRate / 1_000_000L).coerceAtMost(f.bytesPerChannel)
+                    }
+                    val alignedByte = when {
+                        dstFrames.isNotEmpty() -> (targetByte / DST_FRAME_BYTES) * DST_FRAME_BYTES
+                        f.container == DsdContainer.DSF -> (targetByte / f.blockBytes) * f.blockBytes
+                        else -> targetByte
+                    }
+                    val position = if (dstFrames.isNotEmpty()) {
+                        dstFrames[(alignedByte / DST_FRAME_BYTES).toInt().coerceAtMost(dstFrames.lastIndex)].offset
+                    } else {
+                        f.position(alignedByte)
+                    }
+                    return SeekMap.SeekPoints(SeekPoint(alignedByte * 1_000_000L / byteFrameRate, position))
+                }
                 val frame = f.seekFrame(timeUs)
                 val first = f.prerollByte(frame)
                 val position = if (dstFrames.isNotEmpty()) {
@@ -372,6 +428,15 @@ class DsdExtractor : Extractor {
 
     private fun readAudio(input: ExtractorInput, seek: PositionHolder): Int {
         if (dstFrames.isNotEmpty()) return readDstAudio(input, seek)
+        if (rawPassthrough) {
+            val raw = checkNotNull(rawSource)
+            if (raw.ended) return Extractor.RESULT_END_OF_INPUT
+            if (input.position != raw.filePosition) return reposition(seek, raw.filePosition)
+            val size = raw.readSize
+            input.readFully(cache, 0, size)
+            writeRawDsd(raw.consume(cache, size))
+            return Extractor.RESULT_CONTINUE
+        }
         val d = checkNotNull(decoder)
         if (d.ended) return Extractor.RESULT_END_OF_INPUT
         val raw = checkNotNull(rawSource)
@@ -390,6 +455,23 @@ class DsdExtractor : Extractor {
 
     private fun readDstAudio(input: ExtractorInput, seek: PositionHolder): Int {
         val f = checkNotNull(format)
+        if (rawPassthrough) {
+            if (dstFrame >= dstFrames.size) return Extractor.RESULT_END_OF_INPUT
+            val entry = dstFrames[dstFrame]
+            if (!dstLoaded) {
+                if (input.position != entry.offset) return reposition(seek, entry.offset)
+                checkNotNull(dstDecoder).decode(bytes(input, entry.size), dstDecoded)
+                require(entry.crc == null || entry.crc == DstFrameCrc.calculate(dstDecoded)) { "DST frame checksum failed." }
+                dstLoaded = true; dstByte = 0
+            }
+            val count = minOf(8192 - 8192 % f.channels, dstDecoded.size - dstByte)
+            dstDecoded.copyInto(cache, 0, dstByte, dstByte + count)
+            val block = DsdRawBlock(cache, count, dstFrame * DST_FRAME_SAMPLES + dstByte / f.channels * 8L, count / f.channels * 8L)
+            dstByte += count
+            if (dstByte == dstDecoded.size) { dstLoaded = false; dstFrame++ }
+            writeRawDsd(block)
+            return Extractor.RESULT_CONTINUE
+        }
         val d = checkNotNull(decoder)
         if (d.ended) return Extractor.RESULT_END_OF_INPUT
         var block: DsdRawBlock? = null
@@ -410,6 +492,16 @@ class DsdExtractor : Extractor {
         val frame = d.outputFrame
         writePcm(d.decode(block, pcm), frame)
         return Extractor.RESULT_CONTINUE
+    }
+
+    private fun writeRawDsd(block: DsdRawBlock) {
+        if (block.size <= 0) return
+        val f = checkNotNull(format)
+        packet.reset(block.bytes, block.size)
+        val output = checkNotNull(track)
+        output.sampleData(packet, block.size)
+        val ptsUs = block.firstSample * 1_000_000L / f.bitRate
+        output.sampleMetadata(ptsUs, C.BUFFER_FLAG_KEY_FRAME, block.size, 0, null)
     }
 
     private fun writePcm(frames: Int, firstFrame: Long) {

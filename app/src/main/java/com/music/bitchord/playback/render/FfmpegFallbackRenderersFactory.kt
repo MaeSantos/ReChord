@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import com.music.bitchord.playback.dsd.DsdPassthroughAudioRenderer
 import kotlinx.coroutines.flow.first
 
 /**
@@ -78,6 +79,7 @@ internal open class FfmpegFallbackRenderersFactory(context: Context) : DefaultRe
             }
         }
         out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink))
+        out.add(DsdPassthroughAudioRenderer(eventHandler, eventListener, audioSink))
     }
 }
 

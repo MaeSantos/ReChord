@@ -510,8 +510,7 @@ internal suspend fun SessionQueue.moveQueueEntryToUser(args: Bundle): Boolean {
     ) return false
     val item = activePlayer.getMediaItemAt(from)
     val swipePlayNext = AppSettings.swipeToPlayNext.value
-    val inParty = ListenTogether.state.value.inParty
-    val targetTier = if (swipePlayNext || inParty) QueueTier.USER_QUEUE else QueueTier.APPEND_QUEUE
+    val targetTier = QueueTier.USER_QUEUE
     val insertion = QueueCoordinator.findUserQueueInsertionIndex(
         player = activePlayer,
         isNext = swipePlayNext,

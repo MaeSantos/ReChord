@@ -39,5 +39,29 @@ class FocusHandoffTest {
     fun theListenersOwnPauseIsNotALoss() {
         focus.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         assertFalse(focus.taken)
+        assertTrue(focus.playerPaused)
+        focus.onPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        assertFalse(focus.playerPaused)
+    }
+
+    @Test
+    fun onTakenCallbackFiresOncePerFocusLossTransition() {
+        var callbacks = 0
+        val tracked = FocusHandoff(onTaken = { callbacks++ })
+        tracked.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        assertEquals(0, callbacks)
+
+        tracked.onSuppression(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+        assertEquals(1, callbacks)
+
+        // Turning into lasting loss while already taken must not double-fire.
+        tracked.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        assertEquals(1, callbacks)
+
+        // Listener resumes, then another lasting loss fires again.
+        tracked.onPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        assertFalse(tracked.taken)
+        tracked.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        assertEquals(2, callbacks)
     }
 }

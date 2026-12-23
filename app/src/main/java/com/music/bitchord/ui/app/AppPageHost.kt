@@ -1359,6 +1359,7 @@ internal fun SettingsAndIntegrationRoute(
                 onChooseSourceQuality = { choosingSourceQuality = it },
                 onEditWebDav = { showWebDavEditor = true },
                 onEditSmb = { showSmbEditor = true },
+                onEditJellyfin = { showJellyfinEditor = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },
             )
             AppRoute.Downloads -> DownloadManagerPage(
@@ -1400,7 +1401,6 @@ internal fun SettingsAndIntegrationRoute(
                 windowWidth = windowWidth,
                 windowHeight = windowHeight,
                 onChosen = { navigator.pop() },
-                onConfirmBitPerfect = { confirmBitPerfect = it },
                 contentPadding = contentPadding,
                 currentArtwork = rememberRemoteArtworkUrl(player.song),
                 onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
@@ -1427,8 +1427,7 @@ internal fun SettingsAndIntegrationRoute(
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
                 onAppLanguage = { showAppLanguage = true },
                 onEditSignatureApi = { editingSignatureApi = true },
-                onConfirmBitPerfect = { confirmBitPerfect = it },
-                onConfirmFixedVolume = { confirmFixedVolume = true },
+                onOpenAudioPipeline = { showAudioPipeline = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },
                 contentPadding = contentPadding,
             )

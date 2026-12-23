@@ -1,7 +1,9 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.playback.PlaybackPosition
 
@@ -24,6 +26,9 @@ fun SyncedLyricsPanel(
     centerFocus: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val perSongOffsets by PlayerSettings.perSongLyricsOffsets.collectAsStateWithLifecycle()
+    val globalOffset by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val effectiveOffset = effectiveLyricsOffsetMs(globalOffset, perSongOffsets[trackKey] ?: 0)
     LyricsPanel(
         lines = lines,
         subLines = subLines,
@@ -31,7 +36,7 @@ fun SyncedLyricsPanel(
         playhead = rememberLyricPlayhead(position, trackKey),
         looking = looking,
         isPlaying = isPlaying,
-        onSeekToLine = onSeekToLine,
+        onSeekToLine = { lineTimeMs -> onSeekToLine(adjustedLyricsSeekTarget(lineTimeMs, effectiveOffset)) },
         controlsOpen = true,
         onRevealControls = {},
         onHideControls = {},
