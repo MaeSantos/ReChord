@@ -23,6 +23,7 @@ class JellyfinMappingTest {
             productionYear = 1959,
             genres = listOf("Jazz", "Modal Jazz"),
             parentIndexNumber = 1,
+            indexNumber = 3,
             mediaSources = listOf(
                 JellyfinClient.MediaSource(
                     container = "flac",
@@ -53,6 +54,8 @@ class JellyfinMappingTest {
         assertEquals(42_000_000L, song.localFileSizeBytes)
         assertEquals(1959, song.localYear)
         assertEquals("Jazz, Modal Jazz", song.localGenre)
+        assertEquals(1, song.localDiscNumber)
+        assertEquals(3, song.trackNumber)
         assertEquals(JellyfinConfig.BROWSE_ID, song.playbackSourceId)
         assertTrue(song.localUri!!.endsWith("/Audio/track-99/stream?static=true&container=flac"))
         assertTrue(song.thumbnailUrl!!.contains("/Items/album-1/Images/Primary"))

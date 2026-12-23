@@ -179,6 +179,7 @@ object JellyfinConfig {
         channels: Int?,
         sizeBytes: Long?,
         discNumber: Int?,
+        trackNumber: Int? = null,
     ): Song {
         val artworkId = when {
             !primaryImageTag.isNullOrBlank() -> itemId to primaryImageTag
@@ -201,6 +202,7 @@ object JellyfinConfig {
             playbackSourceType = PlaybackSourceType.BROWSE,
             playbackSourceId = BROWSE_ID,
             localAlbumArtist = albumArtist?.takeIf { it.isNotBlank() },
+            trackNumber = trackNumber?.takeIf { it > 0 },
             localDiscNumber = discNumber?.takeIf { it > 0 },
             localAlbumArtwork = albumId?.takeIf { it.isNotBlank() }
                 ?.takeIf { !albumPrimaryImageTag.isNullOrBlank() }

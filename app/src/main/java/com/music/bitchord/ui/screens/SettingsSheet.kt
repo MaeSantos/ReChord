@@ -512,8 +512,11 @@ fun SettingsScreen(
                 row(
                     sourceTitle,
                     sourceSubtitle,
-                    if (localOnly) "webdav" else "addon",
-                    if (localOnly) "jellyfin" else "lossless",
+                    "webdav",
+                    "smb",
+                    "jellyfin",
+                    if (localOnly) null else "addon",
+                    if (localOnly) null else "lossless",
                     key = "source",
                 ) {
                     SettingsRow(

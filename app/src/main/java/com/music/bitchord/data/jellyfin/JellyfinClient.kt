@@ -277,6 +277,7 @@ object JellyfinClient {
             channels = audioStream?.channels,
             sizeBytes = source?.size,
             discNumber = item.parentIndexNumber,
+            trackNumber = item.indexNumber,
         )
     }
 
@@ -336,6 +337,7 @@ object JellyfinClient {
         @SerialName("Genres") val genres: List<String>? = null,
         @SerialName("Container") val container: String? = null,
         @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
+        @SerialName("IndexNumber") val indexNumber: Int? = null,
         @SerialName("MediaSources") val mediaSources: List<MediaSource>? = null,
     )
 
