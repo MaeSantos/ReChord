@@ -91,7 +91,18 @@ internal fun LyricsOffsetSheet(
     modifier: Modifier = Modifier,
 ) {
     val perSongOffsets by PlayerSettings.perSongLyricsOffsets.collectAsStateWithLifecycle()
-    val offsetMs = perSongOffsets[songId] ?: 0
+    val globalOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val songOffsetMs = perSongOffsets[songId] ?: 0
+    val totalOffsetMs = effectiveLyricsOffsetMs(globalOffsetMs, songOffsetMs)
+    var globalScope by remember { mutableStateOf(false) }
+    val activeOffsetMs = if (globalScope) globalOffsetMs else songOffsetMs
+    val setActiveOffset: (Int) -> Unit = { next ->
+        if (globalScope) {
+            PlayerSettings.setLyricsOffsetMs(next)
+        } else {
+            PlayerSettings.setLyricsOffsetFor(songId, next)
+        }
+    }
     val autoSyncState by PlayerPlatform.host.lyricsAutoSync.collectAsStateWithLifecycle()
     val hasTimedLyrics = remember(lyrics) { lyrics.any { !it.isGap && (it.timeMs > 0L || it.sungUntilMs != null) } }
     val haptics = rememberHaptics()
@@ -197,13 +208,26 @@ internal fun LyricsOffsetSheet(
                     color = Color.White,
                     modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
                 )
+                Spacer(Modifier.height(10.dp))
+                LyricsOffsetScopeSelector(
+                    globalScope = globalScope,
+                    onSelectScope = { isGlobal ->
+                        if (globalScope != isGlobal) {
+                            haptics.play(Haptic.Select)
+                            globalScope = isGlobal
+                        }
+                    },
+                )
                 Text(
-                    text = stringResource(Res.string.lyrics_offset_per_song_description),
+                    text = stringResource(
+                        if (globalScope) Res.string.lyrics_offset_global_description
+                        else Res.string.lyrics_offset_per_song_description,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.55f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, top = 3.dp, bottom = 14.dp),
+                        .padding(start = 4.dp, top = 8.dp, bottom = 14.dp),
                 )
 
                 Column(
@@ -215,12 +239,35 @@ internal fun LyricsOffsetSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = formatOffset(offsetMs),
+                        text = formatOffset(activeOffsetMs),
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = Color.White,
                     )
+                    if (!globalScope && globalOffsetMs != 0) {
+                        Text(
+                            text = stringResource(
+                                Res.string.lyrics_offset_global_combined,
+                                formatOffset(globalOffsetMs),
+                                formatOffset(totalOffsetMs),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    } else if (globalScope && songOffsetMs != 0) {
+                        Text(
+                            text = stringResource(
+                                Res.string.lyrics_offset_song_combined,
+                                formatOffset(songOffsetMs),
+                                formatOffset(totalOffsetMs),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -230,14 +277,14 @@ internal fun LyricsOffsetSheet(
                         OffsetButton(
                             label = "−",
                             contentDescription = stringResource(Res.string.decrease_lyrics_offset),
-                            enabled = offsetMs > MIN_LYRICS_OFFSET_MS,
+                            enabled = activeOffsetMs > MIN_LYRICS_OFFSET_MS,
                         ) {
                             haptics.play(Haptic.Select)
-                            PlayerSettings.setLyricsOffsetFor(songId, offsetMs - StepMs)
+                            setActiveOffset(activeOffsetMs - StepMs)
                         }
                         ThinSlider(
-                            value = offsetToFraction(offsetMs),
-                            onValueChange = { PlayerSettings.setLyricsOffsetFor(songId, fractionToOffset(it)) },
+                            value = offsetToFraction(activeOffsetMs),
+                            onValueChange = { setActiveOffset(fractionToOffset(it)) },
                             idleHeight = 6.dp,
                             activeHeight = 10.dp,
                             modifier = Modifier.weight(1f),
@@ -245,10 +292,10 @@ internal fun LyricsOffsetSheet(
                         OffsetButton(
                             label = "+",
                             contentDescription = stringResource(Res.string.increase_lyrics_offset),
-                            enabled = offsetMs < MAX_LYRICS_OFFSET_MS,
+                            enabled = activeOffsetMs < MAX_LYRICS_OFFSET_MS,
                         ) {
                             haptics.play(Haptic.Select)
-                            PlayerSettings.setLyricsOffsetFor(songId, offsetMs + StepMs)
+                            setActiveOffset(activeOffsetMs + StepMs)
                         }
                     }
                 }
@@ -259,7 +306,8 @@ internal fun LyricsOffsetSheet(
                     is LyricsAutoSyncState.Failed -> if (s.songId == songId) s else null
                     LyricsAutoSyncState.Idle -> null
                 }
-                if (activeSync is LyricsAutoSyncState.Listening) {
+                if (!globalScope) {
+                    if (activeSync is LyricsAutoSyncState.Listening) {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,51 +362,108 @@ internal fun LyricsOffsetSheet(
                         modifier = Modifier.padding(top = 10.dp),
                     )
                 }
+                }
 
                 Row(
                     modifier = Modifier.padding(top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val listening = activeSync is LyricsAutoSyncState.Listening
-                    Text(
-                        text = if (listening) stringResource(Res.string.cancel) else stringResource(Res.string.lyrics_auto_sync),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = if (hasTimedLyrics) 0.92f else 0.35f),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (hasTimedLyrics) 0.14f else 0.05f))
-                            .clickable(enabled = hasTimedLyrics) {
-                                haptics.play(Haptic.Tap)
-                                if (listening) {
-                                    PlayerPlatform.host.cancelLyricsAutoSync()
-                                } else {
-                                    PlayerPlatform.host.startLyricsAutoSync(
-                                        songId = songId,
-                                        lines = lyrics,
-                                        isPlaying = { isPlaying },
-                                        currentPositionMs = currentPositionMs,
-                                        previousOffsetMs = offsetMs,
-                                    )
+                    if (!globalScope) {
+                        val listening = activeSync is LyricsAutoSyncState.Listening
+                        Text(
+                            text = if (listening) stringResource(Res.string.cancel) else stringResource(Res.string.lyrics_auto_sync),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White.copy(alpha = if (hasTimedLyrics) 0.92f else 0.35f),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (hasTimedLyrics) 0.14f else 0.05f))
+                                .clickable(enabled = hasTimedLyrics) {
+                                    haptics.play(Haptic.Tap)
+                                    if (listening) {
+                                        PlayerPlatform.host.cancelLyricsAutoSync()
+                                    } else {
+                                        PlayerPlatform.host.startLyricsAutoSync(
+                                            songId = songId,
+                                            lines = lyrics,
+                                            isPlaying = { isPlaying },
+                                            currentPositionMs = currentPositionMs,
+                                            previousOffsetMs = songOffsetMs,
+                                        )
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 18.dp, vertical = 9.dp),
-                    )
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                    }
                     Text(
                         text = stringResource(Res.string.lyrics_offset_reset),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = if (offsetMs == 0) 0.35f else 0.8f),
+                        color = Color.White.copy(alpha = if (activeOffsetMs == 0) 0.35f else 0.8f),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable(enabled = offsetMs != 0) {
+                            .clickable(enabled = activeOffsetMs != 0) {
                                 haptics.play(Haptic.Tap)
-                                PlayerSettings.setLyricsOffsetFor(songId, 0)
+                                setActiveOffset(0)
                             }
                             .padding(horizontal = 18.dp, vertical = 9.dp),
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LyricsOffsetScopeSelector(
+    globalScope: Boolean,
+    onSelectScope: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ScopeChip(
+            label = stringResource(Res.string.lyrics_offset_scope_song),
+            selected = !globalScope,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelectScope(false) },
+        )
+        ScopeChip(
+            label = stringResource(Res.string.lyrics_offset_scope_global),
+            selected = globalScope,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelectScope(true) },
+        )
+    }
+}
+
+@Composable
+private fun ScopeChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(if (selected) Color.White.copy(alpha = 0.2f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = Color.White.copy(alpha = if (selected) 1f else 0.62f),
+            maxLines = 1,
+        )
     }
 }
 

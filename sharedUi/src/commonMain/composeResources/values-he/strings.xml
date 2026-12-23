@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">חום קלאסי</string>
     <string name="tape_deck_tape_black">שחור עמוק</string>
     <string name="already_in_playlist">כבר בפלייליסט</string>
+    <string name="lyrics_offset_scope_song">השיר הזה</string>
+    <string name="lyrics_offset_scope_global">כל השירים</string>
+    <string name="lyrics_offset_global_description">חל על כל השירים מבלי להחליף התאמות לשיר בודד</string>
+    <string name="lyrics_offset_global_combined">כל השירים %1$s · סה״כ %2$s</string>
+    <string name="lyrics_offset_song_combined">השיר הזה %1$s · סה״כ %2$s</string>
 </resources>

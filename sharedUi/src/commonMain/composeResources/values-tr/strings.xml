@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Klasik kahverengi</string>
     <string name="tape_deck_tape_black">Simsiyah</string>
     <string name="already_in_playlist">Zaten çalma listesinde</string>
+    <string name="lyrics_offset_scope_song">Bu şarkı</string>
+    <string name="lyrics_offset_scope_global">Tüm şarkılar</string>
+    <string name="lyrics_offset_global_description">Şarkıya özel ayarları değiştirmeden tüm şarkılara uygulanır</string>
+    <string name="lyrics_offset_global_combined">Tüm şarkılar %1$s · Toplam %2$s</string>
+    <string name="lyrics_offset_song_combined">Bu şarkı %1$s · Toplam %2$s</string>
 </resources>

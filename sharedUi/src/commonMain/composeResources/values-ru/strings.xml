@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Классический коричневый</string>
     <string name="tape_deck_tape_black">Угольно-чёрный</string>
     <string name="already_in_playlist">Уже в плейлисте</string>
+    <string name="lyrics_offset_scope_song">Этот трек</string>
+    <string name="lyrics_offset_scope_global">Все треки</string>
+    <string name="lyrics_offset_global_description">Применяется ко всем трекам, не заменяя настройки отдельных треков</string>
+    <string name="lyrics_offset_global_combined">Все треки %1$s · Итого %2$s</string>
+    <string name="lyrics_offset_song_combined">Этот трек %1$s · Итого %2$s</string>
 </resources>

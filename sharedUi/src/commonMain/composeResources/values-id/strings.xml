@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Cokelat klasik</string>
     <string name="tape_deck_tape_black">Hitam pekat</string>
     <string name="already_in_playlist">Sudah ada di playlist</string>
+    <string name="lyrics_offset_scope_song">Lagu ini</string>
+    <string name="lyrics_offset_scope_global">Semua lagu</string>
+    <string name="lyrics_offset_global_description">Berlaku untuk semua lagu tanpa mengganti penyesuaian per lagu</string>
+    <string name="lyrics_offset_global_combined">Semua lagu %1$s · Total %2$s</string>
+    <string name="lyrics_offset_song_combined">Lagu ini %1$s · Total %2$s</string>
 </resources>

@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">經典棕</string>
     <string name="tape_deck_tape_black">烏黑</string>
     <string name="already_in_playlist">已在播放清單中</string>
+    <string name="lyrics_offset_scope_song">目前歌曲</string>
+    <string name="lyrics_offset_scope_global">所有歌曲</string>
+    <string name="lyrics_offset_global_description">套用至所有歌曲，不會覆蓋單曲個別的偏移設定</string>
+    <string name="lyrics_offset_global_combined">所有歌曲 %1$s · 總計 %2$s</string>
+    <string name="lyrics_offset_song_combined">目前歌曲 %1$s · 總計 %2$s</string>
 </resources>

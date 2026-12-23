@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Klasyczny brąz</string>
     <string name="tape_deck_tape_black">Głęboka czerń</string>
     <string name="already_in_playlist">Już na playliście</string>
+    <string name="lyrics_offset_scope_song">Ten utwór</string>
+    <string name="lyrics_offset_scope_global">Wszystkie utwory</string>
+    <string name="lyrics_offset_global_description">Dotyczy wszystkich utworów bez zastępowania ustawień dla pojedynczego utworu</string>
+    <string name="lyrics_offset_global_combined">Wszystkie %1$s · Razem %2$s</string>
+    <string name="lyrics_offset_song_combined">Ten utwór %1$s · Razem %2$s</string>
 </resources>

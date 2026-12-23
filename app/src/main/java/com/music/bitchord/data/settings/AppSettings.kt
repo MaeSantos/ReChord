@@ -2403,6 +2403,11 @@ object AppSettings {
         prefs.edit().putInt(KEY_LYRICS_OFFSET_MS, normalized).apply()
     }
 
+    /** Combined global + per-song lyrics timing offset for [songId], clamped to valid bounds. */
+    fun effectiveLyricsOffsetFor(songId: String): Int =
+        (lyricsOffsetMs.value + (perSongLyricsOffsets.value[songId] ?: 0))
+            .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+
     /** Blank restores "follow the app language"; see [translationLanguage]. */
     fun setTranslationLanguage(value: String) {
         translationLanguage.value = value
