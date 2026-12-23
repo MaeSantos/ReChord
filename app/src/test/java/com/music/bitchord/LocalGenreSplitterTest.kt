@@ -3,6 +3,7 @@ package com.music.bitchord
 import com.music.bitchord.data.LocalGenreSplitter
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.matchesSearch
+import com.music.bitchord.data.normalizedGenre
 import com.music.bitchord.data.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,5 +109,13 @@ class LocalGenreSplitterTest {
         assertTrue(track.matchesSearch("R&B/Soul"))
         assertTrue(track.matchesSearch("rock"))
         assertFalse(track.matchesSearch("Classical"))
+    }
+
+    @Test
+    fun normalizedGenre_usesFirstSplitGenreAndTreatsDelimiterOnlyAsMissing() {
+        assertEquals("Rock", song("1", "A", "Rock; Indie").normalizedGenre())
+        assertEquals("R&B/Soul", song("2", "B", "R&B/Soul, Pop").normalizedGenre())
+        assertEquals(null, song("3", "C", " ; , | / ").normalizedGenre())
+        assertEquals(null, song("4", "D", null).normalizedGenre())
     }
 }

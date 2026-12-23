@@ -4841,7 +4841,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                             .graphicsLayer {
                                                 alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
                                                 val drop = if (showNerdStats) {
-                                                    0f
+                                                    // Lift the Best Part pill above the overlaid Stats for Nerds foot.
+                                                    -34.dp.toPx()
                                                 } else {
                                                     BANNER_FOOT_DROP.toPx() * if (spotifyCanvasPresentation) {
                                                         1f - p()
@@ -4985,7 +4986,9 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 // the band as well: it is a gap in one block, not a seam
                                 // between two, and a finger should not be able to find it.
                                 .onGloballyPositioned {
-                                    dismissBandBottom = it.boundsInRoot().bottom + with(density) { portraitOriginHeight.toPx() }
+                                    if (spotifyCanvasPresentation && p() < 0.5f) {
+                                        dismissBandBottom = it.boundsInRoot().bottom + with(density) { portraitOriginHeight.toPx() }
+                                    }
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
