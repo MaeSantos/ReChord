@@ -271,7 +271,7 @@ class QueueCoordinatorTest {
     }
 
     @Test
-    fun `findUserQueueInsertionIndex for addToQueue inserts after context and ahead of autoplay`() {
+    fun `findUserQueueInsertionIndex for addToQueue inserts at tail of USER_QUEUE ahead of context and autoplay`() {
         val timeline = listOf(
             testSong("song0"),
             testSong("u1", tier = QueueTier.USER_QUEUE),
@@ -281,11 +281,11 @@ class QueueCoordinatorTest {
         )
 
         val index = QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false)
-        assertEquals(4, index) // After c1, ahead of a1
+        assertEquals(3, index) // After u2, ahead of c1 and a1
     }
 
     @Test
-    fun `findUserQueueInsertionIndex for addToQueue with no autoplay inserts at end of context`() {
+    fun `findUserQueueInsertionIndex for addToQueue with no user queue inserts immediately after current ahead of context`() {
         val timeline = listOf(
             testSong("song0"),
             testSong("c1", tier = QueueTier.CONTEXT),
@@ -293,7 +293,32 @@ class QueueCoordinatorTest {
         )
 
         val index = QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false)
-        assertEquals(3, index) // End of playlist/context
+        assertEquals(1, index) // Immediately after song0, ahead of c1
+    }
+
+    @Test
+    fun `findUserQueueInsertionIndex for addToQueue with only user queue appends at end`() {
+        val timeline = listOf(
+            testSong("song0"),
+            testSong("u1", tier = QueueTier.USER_QUEUE),
+            testSong("u2", tier = QueueTier.USER_QUEUE),
+        )
+
+        val index = QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false)
+        assertEquals(3, index) // FIFO tail of USER_QUEUE
+    }
+
+    @Test
+    fun `findUserQueueInsertionIndex for addToQueue after backward seek preserves FIFO behind existing USER_QUEUE`() {
+        val timeline = listOf(
+            testSong("c0", tier = QueueTier.CONTEXT),
+            testSong("c1", tier = QueueTier.CONTEXT),
+            testSong("u1", tier = QueueTier.USER_QUEUE),
+            testSong("c2", tier = QueueTier.CONTEXT),
+        )
+
+        val index = QueueCoordinator.findUserQueueInsertionIndex(timeline, currentIndex = 0, isNext = false)
+        assertEquals(3, index) // Behind u1 so FIFO order is preserved
     }
 
     @Test

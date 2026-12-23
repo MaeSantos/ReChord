@@ -151,8 +151,8 @@ object QueueTimeline {
      *
      * Invariant:
      * - "Play Next" (isNext = true) inserts at the head of USER_QUEUE (immediately after currentIndex).
-     * - "Add to Queue" (isNext = false) inserts at the end of CONTEXT and APPEND_QUEUE,
-     *   immediately before the first AUTOPLAY track (or at the end of the timeline if none).
+     * - "Add to Queue" (isNext = false) inserts at the tail of USER_QUEUE (FIFO order, ahead of
+     *   CONTEXT, legacy APPEND_QUEUE, and AUTOPLAY).
      */
     fun findUserQueueInsertionIndex(
         timeline: List<Song>,
@@ -162,10 +162,10 @@ object QueueTimeline {
         if (timeline.isEmpty()) return 0
         val start = (currentIndex + 1).coerceIn(0, timeline.size)
         if (isNext) return start
-        for (i in start until timeline.size) {
-            if (timeline[i].queueTier == QueueTier.AUTOPLAY) return i
+        for (i in timeline.lastIndex downTo start) {
+            if (timeline[i].queueTier == QueueTier.USER_QUEUE) return i + 1
         }
-        return timeline.size
+        return start
     }
 
     /**

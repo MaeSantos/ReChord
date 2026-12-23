@@ -65,9 +65,10 @@ object QueueCoordinator {
     ): Int = QueueTimeline.findUserQueueInsertionIndex(timeline, currentIndex, isNext)
 
     /**
-     * Live-player overload of [findUserQueueInsertionIndex] that also respects Repeat-All
-     * next-cycle bounded context rows (`contextCycleId > activeCycleId`), ensuring "Add to Queue"
-     * lands after the active cycle and ahead of both next-cycle context and AutoPlay.
+     * Live-player overload of [findUserQueueInsertionIndex]:
+     * - "Play Next" (`isNext = true`) inserts at the head of [QueueTier.USER_QUEUE] (`currentIndex + 1`).
+     * - "Add to Queue" (`isNext = false`) inserts at the tail of [QueueTier.USER_QUEUE] (FIFO order,
+     *   ahead of [QueueTier.CONTEXT], legacy [QueueTier.APPEND_QUEUE], and [QueueTier.AUTOPLAY]).
      */
     fun findUserQueueInsertionIndex(player: Player, isNext: Boolean): Int {
         val count = player.mediaItemCount
@@ -75,23 +76,10 @@ object QueueCoordinator {
         val currentIndex = player.currentMediaItemIndex
         val start = (currentIndex + 1).coerceIn(0, count)
         if (isNext) return start
-        val activeCycleId = player.currentMediaItem?.contextCycleId
-            ?: (start until count)
-                .mapNotNull { idx ->
-                    val item = player.getMediaItemAt(idx)
-                    if (item.queueTier == QueueTier.CONTEXT) item.contextCycleId else null
-                }
-                .minOrNull()
-        for (i in start until count) {
-            val item = player.getMediaItemAt(i)
-            val tier = item.queueTier
-            if (tier == QueueTier.AUTOPLAY) return i
-            if (tier == QueueTier.CONTEXT && activeCycleId != null) {
-                val cycle = item.contextCycleId
-                if (cycle != null && cycle > activeCycleId) return i
-            }
+        for (i in (count - 1) downTo start) {
+            if (player.getMediaItemAt(i).queueTier == QueueTier.USER_QUEUE) return i + 1
         }
-        return count
+        return start
     }
 
     /**
