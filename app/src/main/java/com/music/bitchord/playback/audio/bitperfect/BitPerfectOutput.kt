@@ -14,6 +14,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.media.AudioManager
 import android.os.Build
+import android.os.Looper
 import android.util.Log
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.settings.AppSettings
@@ -1495,7 +1496,54 @@ internal object BitPerfectOutput {
 
     fun canStreamRawDsd(dsdBitRate: Int, channels: Int): Boolean {
         val context = appContextForApprovals ?: return false
+        probeColdStartDsdCapabilitiesIfNeeded(context, dsdBitRate, channels)
         return canOpenRawDsd(context, dsdBitRate, channels, requester = null)
+    }
+
+    /**
+     * Whether the currently connected USB DAC advertises DoP support for [dsdBitRate]
+     * (used to surface an actionable Audio Fidelity hint while in Auto DSD mode).
+     */
+    fun connectedUsbSupportsDop(context: Context, dsdBitRate: Int): Boolean {
+        if (dsdBitRate <= 0) return false
+        val manager = UsbDirectDevices.manager(context) ?: return false
+        val device = UsbDirectDevices.audioDevice(manager) ?: return false
+        return resolveDsdModeForDevice(context, device, dsdBitRate, channels = 2, dsdMode = UsbDsdMode.DOP) ==
+            DsdTransportMode.DOP
+    }
+
+    private fun probeColdStartDsdCapabilitiesIfNeeded(context: Context, dsdBitRate: Int, channels: Int) {
+        if (!UsbdacNativeGuard.available || dsdBitRate <= 0 || channels !in 1..2) return
+        if (Looper.myLooper() == Looper.getMainLooper()) return
+        synchronized(openLock) {
+            val probeTarget = synchronized(this) {
+                if (systemOutputOnly || owner != null || openingRequester != null) return@synchronized null
+                if (android.os.SystemClock.elapsedRealtime() < rawDsdSuppressedUntilMs) return@synchronized null
+                val audio = context.getSystemService(AudioManager::class.java) ?: return@synchronized null
+                // Never claim a newly attached DAC while another app or Android mixer is playing audio.
+                if (audio.isMusicActive) return@synchronized null
+                if (resolveEffectiveMode(context, audio) != BitPerfectMode.USB_DIRECT) return@synchronized null
+                val manager = UsbDirectDevices.manager(context) ?: return@synchronized null
+                val device = UsbDirectDevices.audioDevice(manager) ?: return@synchronized null
+                if (!manager.hasPermission(device)) return@synchronized null
+                val options = resolveUsbOptions(context, device)
+                if (options.dsdMode == UsbDsdMode.PCM) return@synchronized null
+                if (UsbdacSessionHost.cachedCapabilities(device.deviceId) != null) return@synchronized null
+                val devKey = deviceKey(device)
+                val persisted = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+                    .getString("$USB_DSD_CAP_PREFIX$devKey", null)
+                    ?.let(PersistedDsdCapabilities::decode)
+                if (persisted != null) return@synchronized null
+                Triple(device, devKey, options)
+            } ?: return
+            val (device, devKey, options) = probeTarget
+            val probed = UsbdacSessionHost.probeCapabilitiesOnce(context, device, options) ?: return
+            context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("usb_hw_vol_$devKey", probed.hasHardwareVolume)
+                .putString("$USB_DSD_CAP_PREFIX$devKey", PersistedDsdCapabilities.from(probed).encode())
+                .apply()
+        }
     }
 
     @Synchronized

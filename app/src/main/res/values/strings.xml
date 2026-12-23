@@ -1918,7 +1918,7 @@
     <string name="artwork_crop_hint">Drag to reposition · Pinch to zoom</string>
     <string name="artwork_reset_crop">Reset crop</string>
     <string name="usb_dsd_mode">DSD over USB</string>
-    <string name="usb_dsd_mode_subtitle">Auto sends Native DSD only when your DAC advertises it, else clean 176.4 kHz PCM. Saved for this DAC.</string>
+    <string name="usb_dsd_mode_subtitle">Auto uses Native DSD when advertised, else clean 176.4 kHz PCM for safety. Pick DoP manually if your DAC supports DSD over PCM. Saved for this DAC.</string>
     <string name="usb_dsd_auto">Auto</string>
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>

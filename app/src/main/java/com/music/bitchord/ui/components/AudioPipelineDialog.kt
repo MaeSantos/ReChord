@@ -127,6 +127,7 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
+    val usbDsdMode by BitPerfectOutput.usbDsdModeChoice.collectAsStateWithLifecycle()
     val blockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
     val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
@@ -149,6 +150,19 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
     val verifiedDedicated = verifiedUsb || bitPerfect.exclusiveOutputVerified
     val rawDsdMode = bitPerfect.verification?.dsdMode
         ?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
+    val usbDsdDopHint = remember(
+        dsdRateHz,
+        rawDsdMode,
+        bitPerfect.dacOutputVerified,
+        usbDsdMode,
+        bitPerfect.driver,
+    ) {
+        dsdRateHz != null &&
+            rawDsdMode == null &&
+            bitPerfect.dacOutputVerified &&
+            usbDsdMode == com.music.bitchord.data.settings.UsbDsdMode.AUTO &&
+            BitPerfectOutput.connectedUsbSupportsDop(context, dsdRateHz)
+    }
 
     val assessment = AudioFidelity.assess(
         AudioFidelity.Inputs(
@@ -172,6 +186,7 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
             equalizerActive = eqEnabled,
             spatialActive = spatialAudio,
             dsd = dsdRateHz != null,
+            usbDsdDopHint = usbDsdDopHint,
             sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
             outputRateHz = if (bitPerfect.active) bitPerfect.sampleRateHz else comparableAudioTrackRate,
             verification = bitPerfect.verification.takeIf { bitPerfect.active },

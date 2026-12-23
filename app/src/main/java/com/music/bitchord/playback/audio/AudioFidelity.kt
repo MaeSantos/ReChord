@@ -52,6 +52,8 @@ object AudioFidelity {
         val simAtmosActive: Boolean = false,
         /** True when the source track is DSD (decimated to PCM unless raw DSD/DoP transport is active). */
         val dsd: Boolean = false,
+        /** True when a DoP-capable USB DAC is in Auto DSD mode and fell back to PCM decimation. */
+        val usbDsdDopHint: Boolean = false,
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val usbOpening: Boolean = false,
@@ -188,7 +190,12 @@ object AudioFidelity {
 
         // Only decimated DSD->PCM counts as conversion; Native DSD and DoP carry raw DSD intact.
         if (inputs.dsd && !rawDsdActive) {
-            deductions += Deduction("DSD converted to PCM", DSD_CONVERSION_POINTS)
+            val label = if (inputs.usbDsdDopHint) {
+                "DSD converted to PCM — switch to DoP in USB & DAC Audio if your DAC supports it"
+            } else {
+                "DSD converted to PCM"
+            }
+            deductions += Deduction(label, DSD_CONVERSION_POINTS)
         }
         if (!rawDsdActive) {
             val source = inputs.sourceRateHz?.takeIf { it > 0 }

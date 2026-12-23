@@ -7,6 +7,8 @@ package com.music.bitchord.playback.audio.bitperfect.usb
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import android.os.Looper
+import android.os.SystemClock
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.settings.UsbBufferProfile
@@ -146,6 +148,14 @@ internal object UsbdacSessionHost {
     /** Format keys where UAC3 legacy-config fallback was already rejected on this attachment. */
     private val uac3LegacyRejectedByDeviceId = ConcurrentHashMap<Int, MutableSet<String>>()
 
+    /** Per-device negative cooldown after a failed cold-start capability probe. */
+    private val probeCooldownUntilByDeviceId = ConcurrentHashMap<Int, Long>()
+
+    /** Serializes concurrent cold-start probes for the same attached UsbDevice. */
+    private val probeLocksByDeviceId = ConcurrentHashMap<Int, Any>()
+
+    internal const val PROBE_FAILURE_COOLDOWN_MS = 30_000L
+
     private val cleanupExecutor by lazy {
         Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "ReChord-usb-cleanup").apply { isDaemon = true }
@@ -185,6 +195,8 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.remove(deviceId)
         uac3LegacyRejectedByDeviceId.remove(deviceId)
         lastCleanupErrorByDeviceId.remove(deviceId)
+        probeCooldownUntilByDeviceId.remove(deviceId)
+        probeLocksByDeviceId.remove(deviceId)
         pendingCleanupsByDeviceId[deviceId]?.let { entry ->
             // Run any USB hand-back finish off the BroadcastReceiver / main thread.
             cleanupExecutor.execute {
@@ -199,6 +211,47 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.clear()
         uac3LegacyRejectedByDeviceId.clear()
         lastCleanupErrorByDeviceId.clear()
+        probeCooldownUntilByDeviceId.clear()
+        probeLocksByDeviceId.clear()
+    }
+
+    internal fun isProbeCoolingDown(deviceId: Int, nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
+        (probeCooldownUntilByDeviceId[deviceId] ?: 0L) > nowMs
+
+    internal fun noteProbeFailed(deviceId: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
+        probeCooldownUntilByDeviceId[deviceId] = nowMs + PROBE_FAILURE_COOLDOWN_MS
+    }
+
+    /**
+     * One-shot off-main-thread descriptor probe for a newly attached USB DAC whose
+     * capabilities have not been cached or persisted yet, so the very first DSD track
+     * can negotiate Native DSD / DoP without falling back to PCM.
+     */
+    fun probeCapabilitiesOnce(
+        context: Context,
+        device: UsbDevice,
+        options: UsbdacSessionOptions,
+    ): DacCapabilities? {
+        cachedCapabilities(device.deviceId)?.let { return it }
+        if (!UsbdacNativeGuard.available) return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        if (isProbeCoolingDown(device.deviceId)) return null
+        val lock = probeLocksByDeviceId.computeIfAbsent(device.deviceId) { Any() }
+        synchronized(lock) {
+            cachedCapabilities(device.deviceId)?.let { return it }
+            if (isProbeCoolingDown(device.deviceId)) return null
+            var session: DacSession? = null
+            return try {
+                session = openSession(context, device, options.copy(requireHardwareVolume = false))
+                probeCooldownUntilByDeviceId.remove(device.deviceId)
+                session.capabilities
+            } catch (_: Throwable) {
+                noteProbeFailed(device.deviceId)
+                null
+            } finally {
+                runCatching { session?.close() }
+            }
+        }
     }
 
     internal fun isUac3LegacyRejected(deviceId: Int, rate: Int, channels: Int, sourceBits: Int): Boolean =

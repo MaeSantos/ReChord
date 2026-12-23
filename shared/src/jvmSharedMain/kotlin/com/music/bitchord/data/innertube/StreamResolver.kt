@@ -781,8 +781,15 @@ object StreamResolver {
             // destination can accept.
             val format = if (requireM4a) "MP4" else "Opus"
             if (found == null) TrackLog.w(TAG, "InnerTubeX found no usable $format for $videoId; extracting")
-            runCatching {
-                newPipeStream(videoId) { candidates ->
+            var sawCandidates = false
+            var sawOtherContainer = false
+            var transientFailure = false
+            try {
+                return@withContext newPipeStream(videoId) { candidates ->
+                    sawCandidates = true
+                    if (requireM4a && candidates.any { it.second.isWebmOpus }) {
+                        sawOtherContainer = true
+                    }
                     // Capped the same way as the player-response selection, off
                     // the same setting, or the failsafe would quietly hand back
                     // a rendition the user said they didn't want to keep.
@@ -792,12 +799,21 @@ object StreamResolver {
                     underCeiling(matching, maxKbps)
                         ?.also { offered = true }
                 }
-            }.onSuccess { return@withContext it }
-                .onFailure { TrackLog.w(TAG, "extraction found no $format for $videoId: ${it.message}") }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (err: Exception) {
+                if (!sawCandidates && permanentReason(err) == null) {
+                    transientFailure = true
+                }
+                TrackLog.w(TAG, "extraction found no $format for $videoId: ${err.message}")
+            }
 
             // A rung above the ceiling beats no download at all; extraction does the same.
             found?.let { return@withContext it }
-            if (offered) error("Couldn't reach a downloadable copy just now — try again")
+            if (offered || transientFailure) error("Couldn't reach a downloadable copy just now — try again")
+            if (requireM4a && sawOtherContainer) {
+                error("No M4A audio for this track — try Private storage in Downloads settings")
+            }
             error("No downloadable audio for this track")
         }
 

@@ -406,4 +406,47 @@ class UsbdacSessionHostTest {
         UsbdacSessionHost.onDetached(888)
         assertFalse(UsbdacSessionHost.isUac3LegacyRejected(deviceId = 888, rate = 96_000, channels = 2, sourceBits = 24))
     }
+
+    @Test
+    fun coldStartProbeCooldownExpiresAndClearsOnDetach() {
+        val deviceId = 991
+        val t0 = 10_000L
+        UsbdacSessionHost.onDetached(deviceId)
+        assertFalse(UsbdacSessionHost.isProbeCoolingDown(deviceId, t0))
+        UsbdacSessionHost.noteProbeFailed(deviceId, t0)
+        assertTrue(UsbdacSessionHost.isProbeCoolingDown(deviceId, t0 + 1_000L))
+        assertFalse(UsbdacSessionHost.isProbeCoolingDown(deviceId, t0 + UsbdacSessionHost.PROBE_FAILURE_COOLDOWN_MS))
+        UsbdacSessionHost.noteProbeFailed(deviceId, t0)
+        UsbdacSessionHost.onDetached(deviceId)
+        assertFalse(UsbdacSessionHost.isProbeCoolingDown(deviceId, t0 + 1_000L))
+    }
+
+    @Test
+    fun audioFidelityIncludesDopHintOnlyWhenUsbDopHintEnabled() {
+        val withHint = com.music.bitchord.playback.audio.AudioFidelity.assess(
+            com.music.bitchord.playback.audio.AudioFidelity.Inputs(
+                routeKind = com.music.bitchord.playback.AudioRouting.Kind.USB,
+                verifiedTransportActive = true,
+                verifiedTransportExact = true,
+                dsd = true,
+                usbDsdDopHint = true,
+                sourceRateHz = 176_400,
+                outputRateHz = 176_400,
+            ),
+        )
+        assertTrue(withHint.deductions.any { it.label.contains("DoP") })
+
+        val withoutHint = com.music.bitchord.playback.audio.AudioFidelity.assess(
+            com.music.bitchord.playback.audio.AudioFidelity.Inputs(
+                routeKind = com.music.bitchord.playback.AudioRouting.Kind.USB,
+                verifiedTransportActive = true,
+                verifiedTransportExact = true,
+                dsd = true,
+                usbDsdDopHint = false,
+                sourceRateHz = 176_400,
+                outputRateHz = 176_400,
+            ),
+        )
+        assertTrue(withoutHint.deductions.any { it.label == "DSD converted to PCM" })
+    }
 }
