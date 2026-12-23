@@ -13,12 +13,6 @@ internal class BluetoothLossGuard(
     private val outputListed: (AudioRouting.Kind) -> Boolean,
     private val pause: () -> Unit,
 ) {
-    /** Convenience constructor for Bluetooth-only callers/tests. */
-    constructor(bluetoothListed: () -> Boolean, pause: () -> Unit) : this(
-        outputListed = { kind -> kind == AudioRouting.Kind.BLUETOOTH && bluetoothListed() },
-        pause = pause,
-    )
-
     /** The external output last applied, which a removal replaces before it is noticed. */
     private var heardExternal: AudioRouting.Kind? = null
 

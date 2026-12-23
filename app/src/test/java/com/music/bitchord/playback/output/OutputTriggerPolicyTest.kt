@@ -81,7 +81,9 @@ class OutputTriggerPolicyTest {
 
     private var listed = true
     private var pauses = 0
-    private val guard = BluetoothLossGuard({ listed }) { pauses++ }
+    private val guard = BluetoothLossGuard(
+        outputListed = { it == AudioRouting.Kind.BLUETOOTH && listed },
+    ) { pauses++ }
 
     @Test
     fun losingTheHeardBluetoothOutputPausesOnce() {
