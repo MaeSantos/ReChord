@@ -56,6 +56,24 @@ enum class SourceKind(
     val rank: Int,
 ) {
     /**
+     * First-party Qobuz account streaming up to 24-bit / 192 kHz Hi-Res FLAC.
+     *
+     * Ranked at `-1`, strictly ahead of user-added addons (`rank = 0`), so
+     * signed-in listeners always fetch directly from Qobuz at maximum quality
+     * even when addons are installed, falling back to addons → JioSaavn →
+     * YouTube when Qobuz misses or only offers a 30-second preview.
+     */
+    QOBUZ(
+        label = "Qobuz",
+        detail = "Direct Hi-Res & Lossless streaming from your Qobuz account (up to 24-bit / 192 kHz FLAC).",
+        labels = listOf("Hi-Res", "FLAC", "24-bit/192kHz"),
+        needsServer = false,
+        canServeLossless = true,
+        worthPrefetching = true,
+        rank = -1,
+    ),
+
+    /**
      * An addon server the user pointed at themselves.
      *
      * The one kind that can be added on the sources screen, and the answer to

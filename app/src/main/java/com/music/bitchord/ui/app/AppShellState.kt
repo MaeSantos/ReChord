@@ -180,6 +180,8 @@ internal class AppChromeModals {
     var showJellyfinEditor by mutableStateOf(false)
     var showDiscordLogin by mutableStateOf(false)
     var showSpotifyLogin by mutableStateOf(false)
+    var showQobuzAccount by mutableStateOf(false)
+    var showQobuzLogin by mutableStateOf(false)
     var discordDialog by mutableStateOf<DiscordDialog?>(null)
     var songActions by mutableStateOf<Song?>(null)
     var showLyricsOffset by mutableStateOf(false)

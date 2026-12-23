@@ -1,0 +1,266 @@
+package com.music.bitchord
+
+import com.music.bitchord.auth.isQobuzGeoBlockedUrl
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.MusicSource
+import com.music.bitchord.data.sources.QobuzSource
+import com.music.bitchord.data.sources.QobuzSource.Companion.toStreamFormat
+import com.music.bitchord.data.sources.SourceHealth
+import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.data.sources.SourceRegistry
+import com.music.bitchord.data.sources.SourceResolver
+import com.music.bitchord.data.sources.SourceStream
+import com.music.bitchord.data.sources.StreamFormat
+import com.music.bitchord.data.sources.StreamRequest
+import com.music.bitchord.data.sources.TrackMatcher
+import com.music.bitchord.data.sources.qobuz.QobuzAlbum
+import com.music.bitchord.data.sources.qobuz.QobuzArtist
+import com.music.bitchord.data.sources.qobuz.QobuzBundleExtractor
+import com.music.bitchord.data.sources.qobuz.QobuzFileUrlResponse
+import com.music.bitchord.data.sources.qobuz.QobuzQualityTier
+import com.music.bitchord.data.sources.qobuz.QobuzRestriction
+import com.music.bitchord.data.sources.qobuz.QobuzTrack
+import com.music.bitchord.playback.AudioCache
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class QobuzIntegrationTest {
+
+    @Test
+    fun `bundle parser extracts app_id and decodes timezone secret`() {
+        val expectedSecret = "0123456789abcdef0123456789abcdef"
+        val encoded = Base64.getEncoder().encodeToString(expectedSecret.toByteArray(Charsets.UTF_8))
+        val padding44 = "A".repeat(44)
+        val combined = encoded + padding44
+        val seed = combined.substring(0, 12)
+        val info = combined.substring(12, 28)
+        val extras = combined.substring(28)
+
+        val bundleJs = """
+            var x={production:{api:{appId:"950096963",appSecret:""}}};
+            d.initialSeed("$seed",window.utimezone.berlin);
+            {name:"Europe/Berlin",info:"$info",extras:"$extras"}
+        """.trimIndent()
+
+        val parsed = QobuzBundleExtractor.parseBundle(bundleJs)
+        assertNotNull(parsed)
+        assertEquals("950096963", parsed!!.first)
+        assertEquals(listOf(expectedSecret), parsed.second)
+    }
+
+    @Test
+    fun `request_sig computes deterministic lowercase MD5`() {
+        val sig = QobuzBundleExtractor.signGetFileUrl(
+            trackId = "5966783",
+            formatId = 27,
+            requestTs = "1700000000",
+            appSecret = "secret123",
+        )
+        assertEquals(32, sig.length)
+        assertEquals(
+            QobuzBundleExtractor.md5Hex("trackgetFileUrlformat_id27intentstreamtrack_id59667831700000000secret123"),
+            sig,
+        )
+    }
+
+    @Test
+    fun `geo-blocked URL detection flags unavailable redirects`() {
+        assertTrue(isQobuzGeoBlockedUrl("https://www.qobuz.com/us-en/unavailable"))
+        assertTrue(isQobuzGeoBlockedUrl("https://play.qobuz.com/country-not-supported"))
+        assertFalse(isQobuzGeoBlockedUrl("https://play.qobuz.com/login"))
+        assertFalse(isQobuzGeoBlockedUrl("https://play.qobuz.com/featured"))
+    }
+
+    @Test
+    fun `QobuzTrack merges title and version without duplicating`() {
+        val remaster = QobuzTrack(
+            id = 1L,
+            title = "Take on Me",
+            version = "2015 Remaster",
+            performer = QobuzArtist("a-ha"),
+            album = QobuzAlbum("Hunting High and Low", artist = QobuzArtist("Various Artists")),
+        )
+        assertEquals("Take on Me (2015 Remaster)", remaster.fullTitle)
+        assertEquals("a-ha", remaster.bestArtist)
+
+        val alreadyIncluded = QobuzTrack(
+            id = 2L,
+            title = "Take on Me (Live)",
+            version = "Live",
+        )
+        assertEquals("Take on Me (Live)", alreadyIncluded.fullTitle)
+    }
+
+    @Test
+    fun `QobuzFileUrlResponse converts sampling rate kHz to Hz and rejects previews`() {
+        val hiRes = QobuzFileUrlResponse(
+            trackId = 10L,
+            duration = 225,
+            url = "https://streaming-qobuz-std.akamaized.net/file.flac",
+            formatId = 27,
+            mimeType = "audio/flac",
+            samplingRateKhz = 192.0,
+            bitDepth = 24,
+            sample = false,
+        )
+        val format = hiRes.toStreamFormat()
+        assertEquals("flac", format.codec)
+        assertEquals(24, format.bitDepth)
+        assertEquals(192_000, format.sampleRateHz)
+        assertEquals(true, format.isLossless)
+        assertFalse(hiRes.isPreviewOrRestricted)
+
+        val preview = hiRes.copy(sample = true)
+        assertTrue(preview.isPreviewOrRestricted)
+
+        val restricted = hiRes.copy(restrictions = listOf(QobuzRestriction("TrackRestrictedByRightHolders")))
+        assertTrue(restricted.isPreviewOrRestricted)
+    }
+
+    @Test
+    fun `quality tier fallback ladder steps down from requested tier`() {
+        assertEquals(
+            listOf(
+                QobuzQualityTier.HI_RES_192,
+                QobuzQualityTier.HI_RES_96,
+                QobuzQualityTier.CD_LOSSLESS,
+                QobuzQualityTier.MP3_320,
+            ),
+            QobuzQualityTier.fallbackLadder(QobuzQualityTier.HI_RES_192),
+        )
+        assertEquals(
+            listOf(QobuzQualityTier.CD_LOSSLESS, QobuzQualityTier.MP3_320),
+            QobuzQualityTier.fallbackLadder(QobuzQualityTier.CD_LOSSLESS),
+        )
+    }
+
+    @Test
+    fun `Qobuz ranks ahead of addons and wins even when an addon answers faster`() = runBlocking {
+        assertTrue(SourceKind.QOBUZ.rank < SourceKind.ADDON.rank)
+
+        val target = TrackMatcher.Target(title = "Dreams", artist = "Fleetwood Mac", durationSec = 257)
+        val qobuz = FakeSource(
+            configId = "qobuz-1",
+            kind = SourceKind.QOBUZ,
+            delayMs = 150L,
+            stream = SourceStream(
+                url = "https://streaming-qobuz-std.akamaized.net/dreams.flac",
+                format = StreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000),
+                durationSec = 257,
+            ),
+        )
+        val fastAddon = FakeSource(
+            configId = "addon-1",
+            kind = SourceKind.ADDON,
+            delayMs = 10L,
+            stream = SourceStream(
+                url = "https://addon.example/dreams.flac",
+                format = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100),
+                durationSec = 257,
+            ),
+        )
+
+        val winner = SourceResolver.bestAcross(
+            sources = listOf(qobuz, fastAddon),
+            target = target,
+            request = StreamRequest.Lossless,
+            waitForAll = false,
+            strictLength = true,
+            requireSharedArtist = true,
+        )
+        assertNotNull(winner)
+        assertEquals(SourceKind.QOBUZ, winner!!.first.kind)
+        assertEquals(96_000, winner.second.format.sampleRateHz)
+    }
+
+    @Test
+    fun `held addon answer wins immediately when Qobuz has no match`() = runBlocking {
+        val target = TrackMatcher.Target(title = "Rare Track", artist = "Indie Artist", durationSec = 200)
+        val qobuzMiss = FakeSource(
+            configId = "qobuz-1",
+            kind = SourceKind.QOBUZ,
+            delayMs = 80L,
+            stream = null,
+        )
+        val fastAddon = FakeSource(
+            configId = "addon-1",
+            kind = SourceKind.ADDON,
+            delayMs = 10L,
+            stream = SourceStream(
+                url = "https://addon.example/rare.flac",
+                format = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100),
+                durationSec = 200,
+            ),
+        )
+
+        val winner = SourceResolver.bestAcross(
+            sources = listOf(qobuzMiss, fastAddon),
+            target = target,
+            request = StreamRequest.Lossless,
+            waitForAll = false,
+            strictLength = true,
+            requireSharedArtist = true,
+        )
+        assertNotNull(winner)
+        assertEquals(SourceKind.ADDON, winner!!.first.kind)
+    }
+
+    @Test
+    fun `AudioCache gates Origin QOBUZ on qobuzEnabled flag`() {
+        assertTrue(
+            AudioCache.isAllowedCachedOrigin(
+                origin = AudioCache.Origin.QOBUZ,
+                jioSaavnEnabled = false,
+                allowOther = false,
+                qobuzEnabled = true,
+            ),
+        )
+        assertFalse(
+            AudioCache.isAllowedCachedOrigin(
+                origin = AudioCache.Origin.QOBUZ,
+                jioSaavnEnabled = true,
+                allowOther = true,
+                qobuzEnabled = false,
+            ),
+        )
+    }
+
+    private class FakeSource(
+        override val configId: String,
+        override val kind: SourceKind,
+        private val delayMs: Long,
+        private val stream: SourceStream?,
+    ) : MusicSource {
+        override val displayName: String = kind.label
+        override suspend fun health(): SourceHealth = SourceHealth.Ok()
+
+        override suspend fun search(
+            query: String,
+            limit: Int,
+            waitForAll: Boolean,
+            request: StreamRequest?,
+        ): List<Song> {
+            delay(delayMs)
+            if (stream == null) return emptyList()
+            val dur = stream.durationSec ?: 200
+            return listOf(
+                Song(
+                    videoId = SourceRegistry.trackKey(configId, "track-1"),
+                    title = if (query.contains("Rare", ignoreCase = true)) "Rare Track" else "Dreams",
+                    artist = if (query.contains("Rare", ignoreCase = true)) "Indie Artist" else "Fleetwood Mac",
+                    thumbnailUrl = "",
+                    durationText = "${dur / 60}:${"%02d".format(dur % 60)}",
+                    fromAutoplay = false,
+                ),
+            )
+        }
+
+        override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? = stream
+    }
+}

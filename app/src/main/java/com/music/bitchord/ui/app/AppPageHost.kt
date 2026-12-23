@@ -1357,6 +1357,7 @@ internal fun SettingsAndIntegrationRoute(
                 onEditSource = { editingSource = it },
                 onImportSources = { importingSources = true },
                 onChooseSourceQuality = { choosingSourceQuality = it },
+                onOpenQobuzAccount = { showQobuzAccount = true },
                 onEditWebDav = { showWebDavEditor = true },
                 onEditSmb = { showSmbEditor = true },
                 onEditJellyfin = { showJellyfinEditor = true },
