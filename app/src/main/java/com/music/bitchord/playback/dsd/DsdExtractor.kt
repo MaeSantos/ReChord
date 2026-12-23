@@ -223,6 +223,7 @@ class DsdExtractor(
                         "DST index does not match its frames."
                     }
                 }
+                declaredDstIndex = null
             } else {
                 require(dffDataBytes % p.channels == 0L && dffDataBytes / p.channels <= Long.MAX_VALUE / 8) { "Misaligned DFF data." }
             }

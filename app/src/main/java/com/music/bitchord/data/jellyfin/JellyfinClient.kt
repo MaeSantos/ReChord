@@ -3,6 +3,7 @@ package com.music.bitchord.data.jellyfin
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.sources.cleartextPermitted
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -27,7 +29,22 @@ object JellyfinClient {
 
     private const val PAGE_SIZE = 500
     private const val MAX_ITEMS = 25_000
+    private const val MAX_SMALL_BODY_BYTES = 1 * 1024 * 1024
+    private const val MAX_PAGE_BODY_BYTES = 16 * 1024 * 1024
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private fun readBoundedBody(body: ResponseBody?, maxBytes: Int): String {
+        if (body == null) return ""
+        val contentLength = body.contentLength()
+        if (contentLength > maxBytes) {
+            throw IOException("Jellyfin response too large ($contentLength bytes)")
+        }
+        val source = body.source()
+        if (source.request(maxBytes.toLong() + 1L)) {
+            throw IOException("Jellyfin response exceeded $maxBytes byte limit")
+        }
+        return source.readUtf8()
+    }
 
     internal val json = Json {
         ignoreUnknownKeys = true
@@ -62,7 +79,7 @@ object JellyfinClient {
                 if (!response.isSuccessful) {
                     throw IOException("Server returned HTTP ${response.code}")
                 }
-                val body = response.body?.string().orEmpty()
+                val body = readBoundedBody(response.body, MAX_SMALL_BODY_BYTES)
                 val info = runCatching { json.decodeFromString<PublicSystemInfo>(body) }.getOrNull()
                 info?.serverName?.takeIf { it.isNotBlank() }
             }
@@ -87,7 +104,7 @@ object JellyfinClient {
                     .build()
                 authClient.newCall(pingReq).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching null
-                    json.decodeFromString<PublicSystemInfo>(resp.body?.string().orEmpty())
+                    json.decodeFromString<PublicSystemInfo>(readBoundedBody(resp.body, MAX_SMALL_BODY_BYTES))
                         .serverName?.takeIf { it.isNotBlank() }
                 }
             }.getOrNull()
@@ -110,7 +127,7 @@ object JellyfinClient {
                 if (!response.isSuccessful) {
                     throw IOException("Sign-in failed (HTTP ${response.code})")
                 }
-                val body = response.body?.string().orEmpty()
+                val body = readBoundedBody(response.body, MAX_SMALL_BODY_BYTES)
                 val parsed = json.decodeFromString<AuthResponse>(body)
                 val token = parsed.accessToken?.takeIf { it.isNotBlank() }
                     ?: throw IOException("Jellyfin did not return an access token")
@@ -187,7 +204,7 @@ object JellyfinClient {
         token: String,
         deviceId: String,
     ): Result<List<Song>> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val normalized = validateBaseUrl(baseUrl)
             require(userId.isNotBlank()) { "Jellyfin user ID is missing" }
             require(token.isNotBlank()) { "Session expired — sign in again in Sources" }
@@ -195,7 +212,7 @@ object JellyfinClient {
             val encodedUserId = encodePathSegment(userId)
             val collected = ArrayList<Song>()
             var startIndex = 0
-            while (collected.size < MAX_ITEMS) {
+            while (collected.size < MAX_ITEMS && startIndex < MAX_ITEMS) {
                 coroutineContext.ensureActive()
                 val url = buildString {
                     append("$normalized/Users/$encodedUserId/Items")
@@ -222,13 +239,14 @@ object JellyfinClient {
                     if (!response.isSuccessful) {
                         throw IOException("Failed to load Jellyfin library (HTTP ${response.code})")
                     }
-                    val body = response.body?.string().orEmpty()
+                    val body = readBoundedBody(response.body, MAX_PAGE_BODY_BYTES)
                     json.decodeFromString<ItemsResponse>(body)
                 }
 
                 val items = page.items.orEmpty()
                 if (items.isEmpty()) break
                 for (item in items) {
+                    if (collected.size >= MAX_ITEMS) break
                     val song = mapItemToSong(normalized, item) ?: continue
                     collected.add(song)
                 }
@@ -238,7 +256,11 @@ object JellyfinClient {
                     break
                 }
             }
-            collected
+            Result.success(collected)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 

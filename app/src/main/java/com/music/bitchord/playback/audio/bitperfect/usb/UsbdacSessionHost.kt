@@ -189,6 +189,7 @@ internal object UsbdacSessionHost {
             // Run any USB hand-back finish off the BroadcastReceiver / main thread.
             cleanupExecutor.execute {
                 runCatching { tryFinishEntry(deviceId, entry, recordError = false) }
+                pendingCleanupsByDeviceId.remove(deviceId, entry)
             }
         }
     }

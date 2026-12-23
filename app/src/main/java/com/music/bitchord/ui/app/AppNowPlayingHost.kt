@@ -62,6 +62,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -152,6 +155,23 @@ internal fun AppPortraitNowPlayingSheet(
     songMenuBody: @Composable (Song) -> Unit,
 ) {
     val sheetDensity = LocalDensity.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = true
+                Lifecycle.Event.ON_STOP -> com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = false
+                else -> Unit
+            }
+        }
+        com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground =
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            com.music.bitchord.playback.audio.PosterSpectrumTap.uiForeground = false
+        }
+    }
     val latestReducePlayerMotion by rememberUpdatedState(reducePlayerMotion)
     val confirmSheetValue: (SheetValue) -> Boolean = { value ->
         if (value == SheetValue.Hidden && !latestReducePlayerMotion) {

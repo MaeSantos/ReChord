@@ -148,13 +148,13 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink {
-            // 400ms-750ms PCM AudioTrack ring buffer adds screen-off CPU
-            // throttling headroom while preserving Media3's stock 750ms ceiling
-            // so crossfade timing stays unchanged. Bit-perfect routes bypass
-            // DefaultAudioSink completely.
+            // 750ms-1500ms PCM AudioTrack ring buffer gives OEM screen-off CPU
+            // throttling (notably MediaTek/Android 14) enough headroom to avoid
+            // DMA ring-buffer underrun loops. Seeks flush the track immediately;
+            // bit-perfect routes bypass DefaultAudioSink completely.
             val defaultBufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-                .setMinPcmBufferDurationUs(400_000)
-                .setMaxPcmBufferDurationUs(750_000)
+                .setMinPcmBufferDurationUs(750_000)
+                .setMaxPcmBufferDurationUs(1_500_000)
                 .build()
             val cappedBufferSizeProvider = DefaultAudioSink.AudioTrackBufferSizeProvider {
                 minBufferSizeInBytes, encoding, outputMode, pcmFrameSize, sampleRate, bitrate,
@@ -236,6 +236,7 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
                 // cannot publish "not exact" over the playing track's verdict.
                 isAudible = { transition === dsp.activeFilter },
                 heard = heard,
+                context = context,
             )
             // In front of everything above: a track the bit-perfect output can
             // carry skips the DSP chain and Media3's sink altogether.
