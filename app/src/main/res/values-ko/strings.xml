@@ -1893,4 +1893,27 @@
     <string name="usb_strict_clock_verification">엄격한 DAC 검증</string>
     <string name="usb_strict_clock_verification_subtitle">클럭 읽기나 피드백 동기화가 없는 DAC를 거부합니다. 일반 동글 호환을 위해 꺼 두세요. 이 DAC에 저장됩니다.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB 일시 중지 · Dolby Atmos 켜짐</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB 대기 중 · 탭하여 USB 권한 허용</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB 대기 중 · 고정 볼륨 승인 필요</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB 불가 · USB 호스트 미노출</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect 일시 중지 · Android Auto 활성</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB 대기 중 · 비 USB 출력 활성</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect 일시 중지 · 서라운드 트랙(&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB 대기 중 · DAC가 지원하지 않는 형식</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB 일시 중지 · 출력 오류 복구 중</string>
+    <string name="bit_perfect_block_wired_standard">유선 Hi-Res 꺼짐 · 표준 AudioTrack 선택됨</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB 불가 · 드라이버 라이브러리 없음</string>
+    <string name="turn_off_dolby_atmos">Dolby Atmos 끄기</string>
+    <string name="grant_usb_access">USB 액세스 허용</string>
+    <string name="grant_usb_access_subtitle">이 DAC의 Direct USB 권한을 Android에 요청합니다</string>
+    <string name="allow_fixed_volume_dac">고정 볼륨 DAC 허용</string>
+    <string name="allow_fixed_volume_dac_subtitle">풀스케일 출력을 승인하거나 USB 소프트웨어 볼륨으로 전환합니다</string>
+    <string name="audio_settings">오디오 설정</string>
+    <string name="live_audio_fidelity_title">오디오 충실도</string>
+    <string name="live_audio_fidelity_idle">트랙을 재생하면 실시간 점수가 표시됩니다</string>
+    <string name="live_audio_fidelity_tap_details">탭하여 전체 오디오 파이프라인 보기</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">이 승인은 이 DAC에만 저장됩니다.</string>
+    <string name="usb_allow_fixed_volume_action">고정 볼륨 허용</string>
+    <string name="usb_use_software_volume_action">USB 소프트웨어 볼륨 사용</string>
 </resources>

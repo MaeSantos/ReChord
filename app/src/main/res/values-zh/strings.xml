@@ -2013,4 +2013,27 @@
     <string name="usb_strict_clock_verification">严格 DAC 校验</string>
     <string name="usb_strict_clock_verification_subtitle">拒绝不支持时钟回读或反馈同步的 DAC。保持关闭可让普通小尾巴流畅播放。为此 DAC 单独保存。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB 已暂停 · 杜比全景声已开启</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB 等待中 · 点按授予 USB 权限</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB 等待中 · 请批准固定音量</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB 不可用 · 未公开 USB 主机</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect 已暂停 · Android Auto 运行中</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB 等待中 · 当前为非 USB 输出</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect 已暂停 · 环绕声轨（&gt;2 声道）</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB 等待中 · DAC 不支持此格式</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB 已暂停 · 输出错误恢复中</string>
+    <string name="bit_perfect_block_wired_standard">有线高解析已关 · 已选标准 AudioTrack</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB 不可用 · 缺少驱动库</string>
+    <string name="turn_off_dolby_atmos">关闭杜比全景声</string>
+    <string name="grant_usb_access">授予 USB 访问权限</string>
+    <string name="grant_usb_access_subtitle">向 Android 请求此 DAC 的 Direct USB 权限</string>
+    <string name="allow_fixed_volume_dac">允许固定音量 DAC</string>
+    <string name="allow_fixed_volume_dac_subtitle">批准满量程输出或改用 USB 软件音量</string>
+    <string name="audio_settings">音频设置</string>
+    <string name="live_audio_fidelity_title">音频保真度</string>
+    <string name="live_audio_fidelity_idle">播放曲目以查看实时评分</string>
+    <string name="live_audio_fidelity_tap_details">点按查看完整音频链路</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">此批准仅针对此 DAC 保存。</string>
+    <string name="usb_allow_fixed_volume_action">允许固定音量</string>
+    <string name="usb_use_software_volume_action">使用 USB 软件音量</string>
 </resources>

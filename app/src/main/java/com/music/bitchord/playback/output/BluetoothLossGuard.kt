@@ -1,25 +1,61 @@
 package com.music.bitchord.playback.output
 
+import com.music.bitchord.playback.AudioRouting
+
 /**
- * Losing Bluetooth pauses, as players do; other outputs hand playback on.
- * [pause] runs when the Bluetooth output being heard is lost, whichever of the
- * "becoming noisy" notice and the route change arrives first.
+ * Physically disconnecting ANY external output (USB DAC, wired headphones, or
+ * Bluetooth) pauses playback immediately instead of spilling onto the phone
+ * speaker or next route. Switching routes while the prior device is still
+ * attached continues playback normally.
  */
 internal class BluetoothLossGuard(
-    /** Whether Android still lists a Bluetooth output. */
-    private val bluetoothListed: () -> Boolean,
+    /** Whether Android or USB host still lists an output of [kind]. */
+    private val outputListed: (AudioRouting.Kind) -> Boolean,
     private val pause: () -> Unit,
 ) {
-    /** Whether the route last applied was Bluetooth, which a removal replaces before it is noticed. */
-    private var heard = false
+    /** Convenience constructor for Bluetooth-only callers/tests. */
+    constructor(bluetoothListed: () -> Boolean, pause: () -> Unit) : this(
+        outputListed = { kind -> kind == AudioRouting.Kind.BLUETOOTH && bluetoothListed() },
+        pause = pause,
+    )
 
-    fun onRoute(isBluetooth: Boolean) {
-        if (heard && !isBluetooth && !bluetoothListed()) pause()
-        heard = isBluetooth
+    /** The external output last applied, which a removal replaces before it is noticed. */
+    private var heardExternal: AudioRouting.Kind? = null
+
+    fun onRoute(isBluetooth: Boolean) =
+        onRouteKind(if (isBluetooth) AudioRouting.Kind.BLUETOOTH else AudioRouting.Kind.PHONE)
+
+    fun onRouteKind(kind: AudioRouting.Kind) {
+        val previous = heardExternal
+        val nextExternal = kind.takeIf(::isExternal)
+        if (previous != null && previous != nextExternal && !outputListed(previous)) {
+            pause()
+        }
+        heardExternal = nextExternal
     }
 
-    /** [onBluetooth] says whether the current output is Bluetooth, asked only if needed. */
-    fun onBecomingNoisy(onBluetooth: () -> Boolean) {
-        if (heard || onBluetooth()) pause()
+    /** [onExternal] says whether the current output is external, asked only if needed. */
+    fun onBecomingNoisy(
+        usbClaimInFlight: Boolean = false,
+        onExternal: () -> Boolean,
+    ) {
+        if (usbClaimInFlight && heardExternal == AudioRouting.Kind.USB) return
+        if (heardExternal != null || onExternal()) {
+            heardExternal = null
+            pause()
+        }
+    }
+
+    /** Called when an active Direct USB DAC physically detaches (Android never sends BECOMING_NOISY). */
+    fun onDirectUsbDetached() {
+        heardExternal = null
+        pause()
+    }
+
+    companion object {
+        fun isExternal(kind: AudioRouting.Kind?): Boolean =
+            kind == AudioRouting.Kind.BLUETOOTH ||
+                kind == AudioRouting.Kind.USB ||
+                kind == AudioRouting.Kind.WIRED
     }
 }

@@ -82,7 +82,7 @@ internal class ExclusiveTransport private constructor(
     private val route = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
             if (removed.any { it.id == deviceId }) {
-                latch(FailureKind.ROUTE_CHANGED, "AAudio device disconnected")
+                latch(FailureKind.ROUTE_CHANGED, "AAudio device disconnected", disconnected = true)
             }
         }
     }
@@ -214,8 +214,8 @@ internal class ExclusiveTransport private constructor(
         if (ExclusiveNative.failed(handle)) latch(FailureKind.IO, "AAudio stream failed")
     }
 
-    private fun latch(kind: FailureKind, message: String): TransportFailure {
-        val fault = TransportFailure(kind, message)
+    private fun latch(kind: FailureKind, message: String, disconnected: Boolean = false): TransportFailure {
+        val fault = TransportFailure(kind, message, disconnected = disconnected)
         return if (failure.compareAndSet(null, fault)) fault else checkNotNull(failure.get())
     }
 

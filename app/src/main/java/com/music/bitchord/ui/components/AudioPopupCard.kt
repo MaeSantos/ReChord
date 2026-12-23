@@ -6,8 +6,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -23,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,8 +63,11 @@ internal fun AudioPopupCard(
     doneLabel: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val fontScale = LocalDensity.current.fontScale
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -74,8 +82,12 @@ internal fun AudioPopupCard(
             .padding(vertical = 12.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+        val stackFooter = hasSecondary && (fontScale >= 1.3f || maxWidth < 300.dp)
         val compactHeight = maxHeight < 460.dp
-        val bodyMaxHeight = (maxHeight - if (compactHeight) 136.dp else 172.dp).coerceIn(110.dp, POPUP_CONTENT_MAX_HEIGHT)
+        val footerDeduction = if (stackFooter) 48.dp else 0.dp
+        val bodyMaxHeight = (maxHeight - (if (compactHeight) 140.dp else 176.dp) - footerDeduction)
+            .coerceIn(110.dp, POPUP_CONTENT_MAX_HEIGHT)
         Column(
             modifier = Modifier
                 .width(minOf(POPUP_WIDTH, maxWidth))
@@ -125,7 +137,38 @@ internal fun AudioPopupCard(
             // Full width: the default rule is indented to clear the pipeline's
             // icon lane, which left this one sitting right of centre.
             PipelineRule(Modifier)
-            PipelineDoneAction(label = doneLabel, onClick = onDismiss)
+            if (hasSecondary) {
+                if (stackFooter) {
+                    PipelineDoneAction(label = secondaryActionLabel!!, onClick = onSecondaryAction!!, emphasised = false)
+                    PipelineRule(Modifier)
+                    PipelineDoneAction(label = doneLabel, onClick = onDismiss, emphasised = true)
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            PipelineDoneAction(
+                                label = secondaryActionLabel!!,
+                                onClick = onSecondaryAction!!,
+                                emphasised = false,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .width(0.5.dp)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.14f)),
+                        )
+                        Box(Modifier.weight(1f)) {
+                            PipelineDoneAction(label = doneLabel, onClick = onDismiss, emphasised = true)
+                        }
+                    }
+                }
+            } else {
+                PipelineDoneAction(label = doneLabel, onClick = onDismiss)
+            }
         }
     }
 }

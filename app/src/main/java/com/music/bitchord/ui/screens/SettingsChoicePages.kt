@@ -473,8 +473,6 @@ internal fun StorageSettingsSection(
 fun SettingsChoicePage(
     choice: SettingsChoiceKind,
     onChosen: () -> Unit,
-    /** Asks before a bit-perfect mode is turned on — see [SettingsScreen]. */
-    onConfirmBitPerfect: (BitPerfectMode) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     currentArtwork: String? = null,
@@ -605,6 +603,7 @@ fun SettingsChoicePage(
             }
 
             SettingsChoiceKind.BIT_PERFECT -> {
+                val context = LocalContext.current
                 val selected by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
                 ChoiceGroup(
                     options = listOf(BitPerfectMode.OFF, BitPerfectMode.USB_ANDROID, BitPerfectMode.USB_DIRECT),
@@ -615,9 +614,10 @@ fun SettingsChoicePage(
                     enabled = { it.isSupported },
                 ) { mode ->
                     onChosen()
-                    // Leaving the mode needs no warning; entering it hands
-                    // volume to the DAC, at full scale.
-                    if (mode == BitPerfectMode.OFF) AppSettings.setBitPerfectMode(mode) else onConfirmBitPerfect(mode)
+                    if (mode == BitPerfectMode.USB_DIRECT || mode == BitPerfectMode.USB_ANDROID) {
+                        BitPerfectOutput.chooseUsbDriver(context, mode)
+                    }
+                    AppSettings.setBitPerfectMode(mode)
                 }
             }
 

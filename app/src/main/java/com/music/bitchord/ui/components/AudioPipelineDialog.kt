@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -67,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,11 +77,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.DirectUsbBlockReason
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
@@ -90,6 +96,153 @@ import kotlin.math.max
 import kotlin.math.min
 
 private val PIPELINE_ICON_TINT = Color.White.copy(alpha = 0.6f)
+
+/**
+ * Provided by the Now Playing host so [AudioPipelineDialog] shows an "Audio Settings"
+ * shortcut that collapses the player and jumps to Settings -> Playback. Null when
+ * opened from inside Settings (already on the target screen) or CastDialog.
+ */
+internal val LocalOpenAudioSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Single source of truth for real-time audio fidelity shared by Pipeline Dialog and Settings -> Playback. */
+internal data class LiveAudioFidelity(
+    val hasActiveTrack: Boolean,
+    val assessment: AudioFidelity.Assessment,
+    val formatLine: String?,
+    val bitPerfectMode: BitPerfectMode,
+    val blockReason: DirectUsbBlockReason?,
+    val nerdStats: NerdStats.Snapshot?,
+    val outputStatus: AudioOutputStatus.Snapshot,
+    val bitPerfect: BitPerfectOutput.Status,
+    val eqEnabled: Boolean,
+    val eqPreset: com.music.bitchord.playback.EqualizerPreset,
+    val spatialAudio: Boolean,
+    val loudnessNormalization: Boolean,
+    val replayGainMode: com.music.bitchord.data.settings.ReplayGainMode,
+)
+
+@Composable
+internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
+    val context = LocalContext.current
+    val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
+    val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
+    val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
+    val blockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
+    val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
+    val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
+    LaunchedEffect(bitPerfectMode, dolbyAtmos) {
+        BitPerfectOutput.refreshDacAttached(context)
+    }
+    val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
+    val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
+    val replayGainMode by AppSettings.replayGainMode.collectAsStateWithLifecycle()
+    val anyLoudnessEnabled = loudnessNormalization ||
+        replayGainMode != com.music.bitchord.data.settings.ReplayGainMode.OFF
+
+    val dsdRateHz = nerdStats?.takeIf { it.mimeType?.startsWith("audio/dsd") == true }?.sampleRateHz
+    val pcmRateHz = if (dsdRateHz != null) DsdFormat.PCM_RATE else nerdStats?.sampleRateHz
+    val audioTrackMatchesSource = nerdStats?.mediaId?.let { it == outputStatus.audioTrackMediaId } == true
+    val comparableAudioTrackRate = outputStatus.actualSampleRateHz.takeIf { audioTrackMatchesSource }
+    val verifiedUsb = bitPerfect.dacOutputVerified || bitPerfect.androidMixerOutputVerified
+    val verifiedDedicated = verifiedUsb || bitPerfect.exclusiveOutputVerified
+    val rawDsdMode = bitPerfect.verification?.dsdMode
+        ?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
+
+    val assessment = AudioFidelity.assess(
+        AudioFidelity.Inputs(
+            routeKind = if (verifiedUsb) AudioRouting.Kind.USB else outputStatus.routeKind,
+            usbOpening = bitPerfect.openingUsb,
+            selectedVolumeMode = bitPerfect.selectedVolumeMode,
+            appliedGain = bitPerfect.appliedGain,
+            verifiedTransportActive = verifiedDedicated,
+            verifiedTransportExact = bitPerfect.active && bitPerfect.exact,
+            transportDescription = bitPerfect.driver,
+            dacLimited = bitPerfect.active && bitPerfect.dacLimited,
+            sourceBits = bitPerfect.sourceBits.takeIf { bitPerfect.active && it > 0 },
+            outputBits = bitPerfect.validOutputBits.takeIf { verifiedDedicated && it > 0 },
+            directPlaybackActual = !bitPerfect.active && outputStatus.directPlaybackActual,
+            outputExact = !bitPerfect.active && outputStatus.outputExact,
+            outputExactKnown = !bitPerfect.active && audioTrackMatchesSource &&
+                outputStatus.outputExactDetail != null,
+            dspAvailable = outputStatus.dspAvailable,
+            dspBypassed = bitPerfect.active,
+            loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
+            equalizerActive = eqEnabled,
+            spatialActive = spatialAudio,
+            dsd = dsdRateHz != null,
+            sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
+            outputRateHz = if (bitPerfect.active) bitPerfect.sampleRateHz else comparableAudioTrackRate,
+            verification = bitPerfect.verification.takeIf { bitPerfect.active },
+            streamElapsedMs = bitPerfect.streamElapsedMs,
+        ),
+    )
+
+    val hasActiveTrack = nerdStats != null || bitPerfect.active || outputStatus.actualSampleRateHz != null
+    val formatLine = if (!hasActiveTrack) {
+        null
+    } else if (rawDsdMode != null) {
+        val dsdShort = UsbdacTelemetry.dsdRateShortLabel(bitPerfect.verification?.dsdBitRate ?: dsdRateHz ?: bitPerfect.sourceRateHz)
+        val modeTag = if (rawDsdMode == DsdTransportMode.NATIVE_DSD) "Native DSD" else "DoP"
+        "$dsdShort · $modeTag"
+    } else if (bitPerfect.active) {
+        val rate = bitPerfect.sampleRateHz.takeIf { it > 0 }?.let(::rateText)
+        val bits = when {
+            bitPerfect.wireIsFloat -> "Float32"
+            bitPerfect.validOutputBits > 0 -> "${bitPerfect.validOutputBits}-bit"
+            bitPerfect.outputBits > 0 -> "${bitPerfect.outputBits}-bit"
+            else -> null
+        }
+        val driver = bitPerfect.driver ?: assessment.outputLabel
+        listOfNotNull(rate, bits, driver).joinToString(" · ").ifEmpty { null }
+    } else {
+        val rate = (comparableAudioTrackRate ?: pcmRateHz ?: nerdStats?.sampleRateHz)?.let(::rateText)
+        val bits = when {
+            outputStatus.actualEncoding == AudioFormat.ENCODING_PCM_FLOAT -> "Float32"
+            outputStatus.actualEncoding == 22 -> "32-bit"
+            outputStatus.actualEncoding == 21 -> "24-bit"
+            outputStatus.actualEncoding == AudioFormat.ENCODING_PCM_16BIT -> "16-bit"
+            nerdStats?.bitDepth != null -> "${nerdStats?.bitDepth}-bit"
+            else -> null
+        }
+        val device = outputStatus.deviceName.takeIf { it.isNotBlank() } ?: assessment.outputLabel
+        listOfNotNull(rate, bits, device).joinToString(" · ").ifEmpty { null }
+    }
+
+    return LiveAudioFidelity(
+        hasActiveTrack = hasActiveTrack,
+        assessment = assessment,
+        formatLine = formatLine,
+        bitPerfectMode = bitPerfectMode,
+        blockReason = blockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF },
+        nerdStats = nerdStats,
+        outputStatus = outputStatus,
+        bitPerfect = bitPerfect,
+        eqEnabled = eqEnabled,
+        eqPreset = eqPreset,
+        spatialAudio = spatialAudio,
+        loudnessNormalization = loudnessNormalization,
+        replayGainMode = replayGainMode,
+    )
+}
+
+@Composable
+internal fun directUsbBlockReasonText(reason: DirectUsbBlockReason): String = stringResource(
+    when (reason) {
+        DirectUsbBlockReason.DOLBY_ATMOS -> R.string.bit_perfect_block_dolby_atmos
+        DirectUsbBlockReason.PERMISSION_NEEDED -> R.string.bit_perfect_block_permission_needed
+        DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> R.string.bit_perfect_block_volume_approval
+        DirectUsbBlockReason.USB_HOST_UNAVAILABLE -> R.string.bit_perfect_block_usb_host_unavailable
+        DirectUsbBlockReason.CAR_PROJECTION -> R.string.bit_perfect_block_car_projection
+        DirectUsbBlockReason.NON_USB_OUTPUT -> R.string.bit_perfect_block_non_usb_output
+        DirectUsbBlockReason.MULTICHANNEL -> R.string.bit_perfect_block_multichannel
+        DirectUsbBlockReason.UNSUPPORTED_FORMAT -> R.string.bit_perfect_block_unsupported_format
+        DirectUsbBlockReason.TEMPORARY_HOLD -> R.string.bit_perfect_block_temporary_hold
+        DirectUsbBlockReason.WIRED_STANDARD_SELECTED -> R.string.bit_perfect_block_wired_standard
+        DirectUsbBlockReason.NATIVE_UNAVAILABLE -> R.string.bit_perfect_block_native_unavailable
+    },
+)
 
 /**
  * Whether decoded samples are reaching the output unaltered, and what is
@@ -220,18 +373,20 @@ fun AudioPipelineDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    onOpenAudioSettings: (() -> Unit)? = LocalOpenAudioSettings.current,
 ) {
-    val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
-    val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
-    val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
-
-    val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
-    val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
-    val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
-    val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
-    val replayGainMode by AppSettings.replayGainMode.collectAsStateWithLifecycle()
+    val live = rememberLiveAudioFidelity()
+    val nerdStats = live.nerdStats
+    val outputStatus = live.outputStatus
+    val bitPerfect = live.bitPerfect
+    val eqEnabled = live.eqEnabled
+    val eqPreset = live.eqPreset
+    val spatialAudio = live.spatialAudio
+    val loudnessNormalization = live.loudnessNormalization
+    val replayGainMode = live.replayGainMode
     val anyLoudnessEnabled = loudnessNormalization ||
         replayGainMode != com.music.bitchord.data.settings.ReplayGainMode.OFF
+    val blockReason = live.blockReason
 
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -302,6 +457,8 @@ fun AudioPipelineDialog(
         doneLabel = stringResource(R.string.done),
         onDismiss = onDismiss,
         modifier = modifier,
+        secondaryActionLabel = if (onOpenAudioSettings != null) stringResource(R.string.audio_settings) else null,
+        onSecondaryAction = onOpenAudioSettings?.let { open -> { onDismiss(); open() } },
     ) {
         // The signal flow redraws every frame while playing. On its own
         // layer, each frame re-records just these lines rather than every
@@ -358,41 +515,16 @@ fun AudioPipelineDialog(
             val verifiedDedicated = verifiedUsb || bitPerfect.exclusiveOutputVerified
             val rawDsdMode = bitPerfect.verification?.dsdMode
                 ?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
-            val fidelity = AudioFidelity.assess(
-                AudioFidelity.Inputs(
-                    routeKind = if (verifiedUsb) AudioRouting.Kind.USB else outputStatus.routeKind,
-                    usbOpening = bitPerfect.openingUsb,
-                    selectedVolumeMode = bitPerfect.selectedVolumeMode,
-                    appliedGain = bitPerfect.appliedGain,
-                    // This driver owns the audio stream when active. Its telemetry,
-                    // not the old AudioTrack snapshot, describes the DAC endpoint.
-                    verifiedTransportActive = verifiedDedicated,
-                    verifiedTransportExact = bitPerfect.active && bitPerfect.exact,
-                    transportDescription = bitPerfect.driver,
-                    dacLimited = bitPerfect.active && bitPerfect.dacLimited,
-                    sourceBits = bitPerfect.sourceBits.takeIf { bitPerfect.active && it > 0 },
-                    outputBits = bitPerfect.validOutputBits.takeIf { verifiedDedicated && it > 0 },
-                    directPlaybackActual = !bitPerfect.active && outputStatus.directPlaybackActual,
-                    outputExact = !bitPerfect.active && outputStatus.outputExact,
-                    // reset() clears the exactness detail while a new decoder/sink
-                    // is being configured. Unknown is not proof of PCM loss.
-                    outputExactKnown = !bitPerfect.active && audioTrackMatchesSource &&
-                        outputStatus.outputExactDetail != null,
-                    dspAvailable = outputStatus.dspAvailable,
-                    // BitPerfectAudioSink routes decoded audio around PrecisionAudioSink's
-                    // processing chain, including on a DAC-limited converted stream.
-                    dspBypassed = bitPerfect.active,
-                    loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
-                    equalizerActive = eqEnabled,
-                    spatialActive = spatialAudio,
-                    dsd = dsdRateHz != null,
-                    sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
-                    outputRateHz = if (bitPerfect.active) bitPerfect.sampleRateHz else comparableAudioTrackRate,
-                    verification = bitPerfect.verification.takeIf { bitPerfect.active },
-                    streamElapsedMs = bitPerfect.streamElapsedMs,
-                ),
+            FidelitySummary(
+                assessment = live.assessment,
+                blockReason = blockReason,
+                onFixBlockReason = when (blockReason) {
+                    DirectUsbBlockReason.DOLBY_ATMOS -> ({ AppSettings.setDolbyAtmos(false) })
+                    DirectUsbBlockReason.PERMISSION_NEEDED -> ({ UsbDirectDevices.requestPermission(context, force = true) })
+                    DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> ({ BitPerfectOutput.requestCurrentFixedVolumeApproval(context) })
+                    else -> null
+                },
             )
-            FidelitySummary(fidelity)
 
             PipelineRule()
             PipelineSection(
@@ -654,6 +786,9 @@ fun AudioPipelineDialog(
                 }
                 PipelineRow(stringResource(R.string.pipeline_device_name), bitPerfect.deviceName ?: deviceName)
                 PipelineRow("Route", routeLabel)
+                if (blockReason != null) {
+                    PipelineRow("Direct USB", directUsbBlockReasonText(blockReason))
+                }
                 if (verifiedDedicated) {
                     PipelineRow(
                         "Transport",
@@ -996,7 +1131,7 @@ private fun calculateStageActivation(
     return (raw * absorption * flowAlpha).coerceIn(0f, 1f)
 }
 
-private val BLUE_PATH_LABELS = setOf(
+internal val BLUE_PATH_LABELS = setOf(
     AudioFidelity.LABEL_DIRECT_USB,
     AudioFidelity.LABEL_NATIVE_DSD,
     AudioFidelity.LABEL_USB_DOP,
@@ -1011,7 +1146,11 @@ private val BLUE_PATH_LABELS = setOf(
 // Fidelity card adapted from Auris by OreoMuncher45 (GPL-3.0).
 /** The one number, and the arithmetic behind it. */
 @Composable
-private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
+private fun FidelitySummary(
+    assessment: AudioFidelity.Assessment,
+    blockReason: DirectUsbBlockReason? = null,
+    onFixBlockReason: (() -> Unit)? = null,
+) {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val isBluePath = assessment.outputLabel in BLUE_PATH_LABELS
     val badgeColor = when {
@@ -1197,6 +1336,54 @@ private fun FidelitySummary(assessment: AudioFidelity.Assessment) {
                 }
             }
         }
+
+        if (blockReason != null) {
+            val actionLabel = when (blockReason) {
+                DirectUsbBlockReason.DOLBY_ATMOS -> stringResource(R.string.turn_off_dolby_atmos)
+                DirectUsbBlockReason.PERMISSION_NEEDED -> stringResource(R.string.grant_usb_access)
+                DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> stringResource(R.string.usb_allow_fixed_volume_action)
+                else -> null
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFFFB86B).copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                    .border(0.5.dp, Color(0xFFFFB86B).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .then(
+                        if (onFixBlockReason != null) {
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(onClick = onFixBlockReason)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = directUsbBlockReasonText(blockReason),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color(0xFFFFB86B),
+                )
+                if (actionLabel != null && onFixBlockReason != null) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1320,15 +1507,19 @@ internal fun PipelineRule(modifier: Modifier = Modifier.padding(start = 52.dp, e
     )
 }
 
-/** Full-bleed closing action, [AlertAction]'s shape fixed to this screen's white-on-dark palette. */
+/** Full-bleed popup footer action with >=48dp touch target and single-line ellipsis. */
 @Composable
-internal fun PipelineDoneAction(label: String, onClick: () -> Unit) {
+internal fun PipelineDoneAction(
+    label: String,
+    onClick: () -> Unit,
+    emphasised: Boolean = true,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ACTION_HEIGHT)
+            .heightIn(min = 48.dp)
             .background(
                 if (pressed) Color.White.copy(alpha = 0.09f) else Color.Transparent,
             )
@@ -1336,16 +1527,19 @@ internal fun PipelineDoneAction(label: String, onClick: () -> Unit) {
                 indication = null,
                 interactionSource = interactionSource,
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 17.sp,
-                fontWeight = FontWeight.W600,
+                fontSize = 15.sp,
+                fontWeight = if (emphasised) FontWeight.W600 else FontWeight.W500,
             ),
-            color = Color.White,
+            color = if (emphasised) Color.White else Color.White.copy(alpha = 0.85f),
         )
     }
 }

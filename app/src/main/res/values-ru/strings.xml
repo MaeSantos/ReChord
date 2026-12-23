@@ -2098,4 +2098,27 @@
     <string name="usb_strict_clock_verification">Строгая проверка ЦАП</string>
     <string name="usb_strict_clock_verification_subtitle">Отклонять ЦАП без чтения частоты или обратной связи. Оставьте выключенным для простых донглов. Сохраняется для этого ЦАП.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB на паузе · Включён Dolby Atmos</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB ждёт · Нажмите для доступа к USB</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB ждёт · Подтвердите фикс. громкость</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB недоступен · USB Host не открыт</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect на паузе · Активен Android Auto</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB ждёт · Активен не-USB выход</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect на паузе · Многоканальный трек (&gt;2 кан.)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB ждёт · Формат не поддерживается ЦАП</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB на паузе · Восстановление после ошибки</string>
+    <string name="bit_perfect_block_wired_standard">Проводной Hi-Res выкл. · Выбран AudioTrack</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB недоступен · Нет библиотеки драйвера</string>
+    <string name="turn_off_dolby_atmos">Выключить Dolby Atmos</string>
+    <string name="grant_usb_access">Разрешить доступ к USB</string>
+    <string name="grant_usb_access_subtitle">Запросить у Android разрешение Direct USB для этого ЦАП</string>
+    <string name="allow_fixed_volume_dac">Разрешить ЦАП с фикс. громкостью</string>
+    <string name="allow_fixed_volume_dac_subtitle">Подтвердить полную шкалу или включить программную громкость USB</string>
+    <string name="audio_settings">Настройки звука</string>
+    <string name="live_audio_fidelity_title">Точность звука</string>
+    <string name="live_audio_fidelity_idle">Включите трек, чтобы увидеть оценку</string>
+    <string name="live_audio_fidelity_tap_details">Нажмите, чтобы открыть весь аудиотракт</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">Это разрешение сохраняется только для этого ЦАП.</string>
+    <string name="usb_allow_fixed_volume_action">Разрешить фикс. громкость</string>
+    <string name="usb_use_software_volume_action">Программная громкость USB</string>
 </resources>

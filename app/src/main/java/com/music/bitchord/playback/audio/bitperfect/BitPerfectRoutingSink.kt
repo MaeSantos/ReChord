@@ -52,6 +52,7 @@ internal class BitPerfectRoutingSink(
     private val heard: HeardSpectrum = HeardSpectrum(),
     /** Whether this is the output the listener can hear; see [PrecisionAudioSink]. */
     private val isAudible: () -> Boolean = { true },
+    private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) : AudioSink {
     private var active: AudioSink = normal
     private var requestedVolume = 1f
@@ -62,6 +63,10 @@ internal class BitPerfectRoutingSink(
     private var reportNormalConfig = false
     private var failedOver = false
     private var rawDsdFailed = false
+    private var pausedOnDisconnect = false
+    private var sawPauseAfterDisconnect = false
+    private var disconnectHoldUntilMs = 0L
+    private var normalNeedsConfigure = false
     private var awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
     private var endRequested = false
     private var normalDrainStarted = false
@@ -94,6 +99,11 @@ internal class BitPerfectRoutingSink(
         activeConfig = config
         failedOver = false
         rawDsdFailed = false
+        deferredNormalError = null
+        pausedOnDisconnect = false
+        sawPauseAfterDisconnect = false
+        disconnectHoldUntilMs = 0L
+        normalNeedsConfigure = false
         reportNormalConfig = false
         endRequested = false
         normalDrainStarted = false
@@ -135,6 +145,7 @@ internal class BitPerfectRoutingSink(
             }
             return false
         }
+        if (checkDisconnectHoldTimeout()) return false
         if (!advanceConfiguration()) return false
         if (active === bitPerfect) {
             PhoneVolume.scalable = false
@@ -143,10 +154,13 @@ internal class BitPerfectRoutingSink(
                 return bitPerfect.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             } catch (error: AudioSink.InitializationException) {
                 beginHandoff(error)
+                if (pausedOnDisconnect) return false
             } catch (error: AudioSink.WriteException) {
                 beginHandoff(error)
+                if (pausedOnDisconnect) return false
             }
         }
+        if (pausedOnDisconnect) return false
         if (!prepareNormal()) return false
         val pcm = replay ?: return normal.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (!pcm.replayTo(normal)) return false
@@ -220,14 +234,17 @@ internal class BitPerfectRoutingSink(
     }
 
     private fun drainActive(): Boolean {
+        if (checkDisconnectHoldTimeout()) return false
         if (active === bitPerfect) {
             try {
                 bitPerfect.playToEndOfStream()
                 return bitPerfect.isEnded()
             } catch (error: AudioSink.WriteException) {
                 beginHandoff(error)
+                if (pausedOnDisconnect) return false
             }
         }
+        if (pausedOnDisconnect) return false
         val pcm = replay
         if (pcm != null) {
             pcm.finish()
@@ -238,15 +255,26 @@ internal class BitPerfectRoutingSink(
         return normal.isEnded()
     }
 
-    override fun isEnded(): Boolean = nextConfig == null && deferredNormalError == null &&
+    override fun isEnded(): Boolean = !pausedOnDisconnect && nextConfig == null && deferredNormalError == null &&
         if (active === bitPerfect) bitPerfect.isEnded()
         else (!endRequested || normalDrainStarted) && replay?.hasPlayableFrames != true && normal.isEnded()
 
     override fun hasPendingData(): Boolean =
-        nextConfig != null || deferredNormalError != null || replay?.hasPlayableFrames == true ||
-            (endRequested && active === normal && !normalDrainStarted) || active.hasPendingData()
+        !pausedOnDisconnect && (
+            nextConfig != null || deferredNormalError != null || replay?.hasPlayableFrames == true ||
+                (endRequested && active === normal && !normalDrainStarted) || active.hasPendingData()
+            )
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        if (pausedOnDisconnect) {
+            if (sawPauseAfterDisconnect || nowMs() < disconnectHoldUntilMs) {
+                return awaitingNormalPosition
+            }
+            if (deferredNormalError == null) {
+                runNormalOnPositionTick { releaseDisconnectHold(startPlaying = playing) }
+            }
+            if (pausedOnDisconnect) return awaitingNormalPosition
+        }
         // Health must keep advancing through renderer starvation and EOS.
         // Media3 accepts checked sink errors from buffer and drain calls.
         var outgoingPosition = AudioSink.CURRENT_POSITION_NOT_SET
@@ -269,6 +297,7 @@ internal class BitPerfectRoutingSink(
                 }
                 return outgoingPosition
             }
+            if (pausedOnDisconnect) return awaitingNormalPosition
         }
         if (deferredNormalError == null && replay != null) {
             runNormalOnPositionTick {
@@ -295,22 +324,35 @@ internal class BitPerfectRoutingSink(
 
     override fun play() {
         playing = true
+        if (pausedOnDisconnect) {
+            if (!sawPauseAfterDisconnect) return
+            releaseDisconnectHold(startPlaying = true)
+            return
+        }
         active.play()
     }
 
     override fun pause() {
         playing = false
+        if (pausedOnDisconnect) {
+            sawPauseAfterDisconnect = true
+            return
+        }
         active.pause()
     }
 
     override fun flush() {
         heard.clear()
         observedTimeUs = C.TIME_UNSET
+        deferredNormalError = null
+        if (pausedOnDisconnect) {
+            replay = replay?.fresh()
+            releaseDisconnectHold(startPlaying = playing)
+        }
         active.flush()
         replay = if (failedOver) replay?.fresh() else null
         endRequested = false
         normalDrainStarted = false
-        deferredNormalError = null
         awaitingNormalPosition = AudioSink.CURRENT_POSITION_NOT_SET
         nextConfig?.let {
             nextConfig = null
@@ -327,6 +369,10 @@ internal class BitPerfectRoutingSink(
         replay = null
         failedOver = false
         rawDsdFailed = false
+        pausedOnDisconnect = false
+        sawPauseAfterDisconnect = false
+        disconnectHoldUntilMs = 0L
+        normalNeedsConfigure = false
         endRequested = false
         normalDrainStarted = false
         deferredNormalError = null
@@ -437,10 +483,9 @@ internal class BitPerfectRoutingSink(
         val config = requireNotNull(activeConfig)
         val format = config.format
         if (format.sampleMimeType == DsdFormat.RAW_DSD_MIME) {
-            // Raw DSD cannot be replayed into DefaultAudioSink (PCM only).
+            // Raw DSD cannot be replayed into DefaultAudioSink (PCM only), including on unplug.
             // Suppress raw DSD briefly so re-prepare switches to 176.4 kHz PCM,
-            // keep `active` off `normal`, and surface a Media3 AudioSink.WriteException
-            // (caught into deferredNormalError on position ticks and thrown cleanly on writes).
+            // keep `active` off `normal`, and surface a Media3 AudioSink.WriteException.
             rawDsdFailed = true
             bitPerfect.noteRawDsdFailed()
             throw (error as? AudioSink.WriteException)
@@ -449,6 +494,22 @@ internal class BitPerfectRoutingSink(
         awaitingNormalPosition = pcm?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
         replay = pcm
         active = normal
+        if (pendingFault?.disconnected == true && !pendingFault.policy) {
+            // Physical external-output disconnect: hold silent (bounded to DISCONNECT_HOLD_MS
+            // if no pause() arrives) so buffered PCM never bleeds onto the phone speaker in the
+            // 2-10 ms before main-thread pause() lands, while keeping `replay` intact for resume.
+            pausedOnDisconnect = true
+            sawPauseAfterDisconnect = !playing
+            disconnectHoldUntilMs = nowMs() + DISCONNECT_HOLD_MS
+            normalNeedsConfigure = true
+            return
+        }
+        configureNormalForHandoff(config, pcm)
+        if (playing) normal.play()
+    }
+
+    private fun configureNormalForHandoff(config: AudioSink.AudioSinkConfig, pcm: DecodedPcmStaging?) {
+        val format = config.format
         val normalConfig = if (pcm == null || (format.encoderDelay == 0 && format.encoderPadding == 0)) {
             config
         } else {
@@ -463,7 +524,41 @@ internal class BitPerfectRoutingSink(
         normal.configure(normalConfig)
         reportNormalConfig = true
         normalDrainStarted = false
-        if (playing) normal.play()
+    }
+
+    private fun releaseDisconnectHold(startPlaying: Boolean) {
+        if (!pausedOnDisconnect) return
+        pausedOnDisconnect = false
+        sawPauseAfterDisconnect = false
+        disconnectHoldUntilMs = 0L
+        if (normalNeedsConfigure) {
+            val config = activeConfig
+            if (config != null) {
+                try {
+                    configureNormalForHandoff(config, replay)
+                    normalNeedsConfigure = false
+                } catch (error: AudioSink.ConfigurationException) {
+                    deferredNormalError = AudioSink.WriteException(
+                        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+                        config.format,
+                        false,
+                    ).apply { initCause(error) }
+                    return
+                }
+            } else {
+                normalNeedsConfigure = false
+            }
+        }
+        if (startPlaying) normal.play()
+    }
+
+    private fun checkDisconnectHoldTimeout(): Boolean {
+        if (!pausedOnDisconnect) return false
+        if (sawPauseAfterDisconnect) return true
+        if (nowMs() < disconnectHoldUntilMs) return true
+        releaseDisconnectHold(startPlaying = playing)
+        throwDeferredNormalError()
+        return false
     }
 
     private fun runNormalOnPositionTick(tick: () -> Unit) {
@@ -491,6 +586,7 @@ internal class BitPerfectRoutingSink(
 
     private companion object {
         const val TAG = "BitPerfectRoutingSink"
+        const val DISCONNECT_HOLD_MS = 500L
     }
 }
 

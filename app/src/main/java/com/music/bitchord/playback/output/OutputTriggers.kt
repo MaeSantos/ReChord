@@ -49,6 +49,8 @@ internal class OutputTriggers(
         fun reroute()
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             listener.onDevicesChanging()
@@ -70,12 +72,12 @@ internal class OutputTriggers(
             listener.forgetOutputFailures()
             // Also drops a pick whose device has gone.
             router.syncArrivals()
-            bluetoothLoss.onRoute(router.routeKind(router.activeDevice()) == AudioRouting.Kind.BLUETOOTH)
             val modeBefore = BitPerfectOutput.currentMode
             // Only fold USB removal if the physical USB device is still attached (kernel driver handoff),
             // never when the user physically unplugged the USB DAC.
             val usbStillAttached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
             if (usbStillAttached && foldUsbHandoff(removedDevices, claimInFlight = true)) return
+            bluetoothLoss.onRouteKind(router.routeKind(router.activeDevice()))
             BitPerfectOutput.refreshReady(context)
             if (OutputTriggerPolicy.ignoresRemoval(BitPerfectOutput.hasActiveDirectUsb, onlyUsb(removedDevices))) return
             val unused = OutputTriggerPolicy.removalLeavesOutput(
@@ -94,8 +96,19 @@ internal class OutputTriggers(
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
-            bluetoothLoss.onBecomingNoisy {
-                router.routeKind(router.activeDevice()) == AudioRouting.Kind.BLUETOOTH
+            val usbStillAttached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
+            val usbClaimInFlight = usbStillAttached && (
+                BitPerfectOutput.hasActiveDirectUsb ||
+                    BitPerfectOutput.directHandbackRecent ||
+                    AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
+                )
+            bluetoothLoss.onBecomingNoisy(usbClaimInFlight = usbClaimInFlight) {
+                val activeKind = router.routeKind(router.activeDevice())
+                if (usbClaimInFlight && activeKind == AudioRouting.Kind.USB) {
+                    false
+                } else {
+                    BluetoothLossGuard.isExternal(activeKind)
+                }
             }
         }
     }
@@ -178,6 +191,13 @@ internal class OutputTriggers(
         // or permission change invalidates the active USB session.
         UsbDirectDevices.init(context)
         BitPerfectOutput.watch(context)
+        BitPerfectOutput.onDirectUsbDetached = {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                bluetoothLoss.onDirectUsbDetached()
+            } else {
+                mainHandler.post { bluetoothLoss.onDirectUsbDetached() }
+            }
+        }
         var usbAccess = BitPerfectOutput.usbAccessSignature(context)
         UsbDirectDevices.onChanged = {
             // A DAC plugged in or out while its interface is claimed shows only here.
@@ -269,6 +289,7 @@ internal class OutputTriggers(
     /** Stops following devices. The collectors end with their scope. */
     fun close() {
         UsbDirectDevices.onChanged = null
+        BitPerfectOutput.onDirectUsbDetached = null
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { context.unregisterReceiver(noisyReceiver) }
     }

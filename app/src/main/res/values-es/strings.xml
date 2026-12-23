@@ -2018,4 +2018,27 @@
     <string name="usb_strict_clock_verification">Verificación estricta de DAC</string>
     <string name="usb_strict_clock_verification_subtitle">Rechaza DAC sin lectura de reloj ni sincronización. Déjalo desactivado para que los dongles sencillos funcionen bien. Guardado para este DAC.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">USB directo en pausa · Dolby Atmos activado</string>
+    <string name="bit_perfect_block_permission_needed">USB directo en espera · Toca para dar acceso USB</string>
+    <string name="bit_perfect_block_volume_approval">USB directo en espera · Aprobar volumen fijo</string>
+    <string name="bit_perfect_block_usb_host_unavailable">USB directo no disponible · Sin acceso USB Host</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect en pausa · Android Auto activo</string>
+    <string name="bit_perfect_block_non_usb_output">USB directo en espera · Otra salida activa</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect en pausa · Pista envolvente (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">USB directo en espera · Formato no admitido por el DAC</string>
+    <string name="bit_perfect_block_temporary_hold">USB directo en pausa · Recuperando tras error de salida</string>
+    <string name="bit_perfect_block_wired_standard">Hi-Res por cable desactivado · AudioTrack seleccionado</string>
+    <string name="bit_perfect_block_native_unavailable">USB directo no disponible · Falta la librería del controlador</string>
+    <string name="turn_off_dolby_atmos">Desactivar Dolby Atmos</string>
+    <string name="grant_usb_access">Conceder acceso USB</string>
+    <string name="grant_usb_access_subtitle">Pedir a Android permiso USB directo para este DAC</string>
+    <string name="allow_fixed_volume_dac">Permitir DAC de volumen fijo</string>
+    <string name="allow_fixed_volume_dac_subtitle">Aprobar salida a escala completa o usar volumen por software USB</string>
+    <string name="audio_settings">Ajustes de audio</string>
+    <string name="live_audio_fidelity_title">Fidelidad de audio</string>
+    <string name="live_audio_fidelity_idle">Reproduce una pista para ver la puntuación</string>
+    <string name="live_audio_fidelity_tap_details">Toca para ver la cadena de audio completa</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">Esta aprobación se guarda solo para este DAC.</string>
+    <string name="usb_allow_fixed_volume_action">Permitir volumen fijo</string>
+    <string name="usb_use_software_volume_action">Usar volumen por software USB</string>
 </resources>

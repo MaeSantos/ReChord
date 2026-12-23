@@ -101,6 +101,7 @@ import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.IosMenuPopover
+import com.music.bitchord.ui.components.LocalOpenAudioSettings
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.QueueActionNoticeHost
@@ -116,6 +117,7 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.ui.player.QueueSongPreview
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.utils.guardSheetFromContentTouches
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -440,7 +442,16 @@ internal fun AppNowPlayingContent(
         }
     val activeCompanionId = companionVideoId?.takeIf { displayedSong.videoId == player.song?.videoId }
 
-    NowPlayingScreen(
+    CompositionLocalProvider(
+        LocalOpenAudioSettings provides {
+            actions.dismissPlayer()
+            val target = AppRoute.SettingsSection(SettingsCategory.PLAYBACK)
+            if (viewModel.navigator.visibleRoute() != target) {
+                viewModel.navigator.push(target)
+            }
+        },
+    ) {
+        NowPlayingScreen(
         song = displayedSong.withLocalAlbumIdIfNeeded(),
         wantsPlayback = controller?.playWhenReady ?: player.isPlaying,
         companionVideoId = activeCompanionId,
@@ -589,7 +600,8 @@ internal fun AppNowPlayingContent(
         onClearAppendQueue = {
             controller?.let { c -> scope.launch { c.clearUserQueueWithUndo(QueueTier.APPEND_QUEUE) } }
         },
-    )
+        )
+    }
 }
 
 private fun rememberDisplayedPlayerSong(song: Song, shell: AppShellState): Song {

@@ -1924,4 +1924,27 @@
     <string name="usb_strict_clock_verification">Strict DAC verification</string>
     <string name="usb_strict_clock_verification_subtitle">Reject DACs without clock readback or feedback sync. Keep off so quirky dongles still play cleanly. Saved for this DAC.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB paused · Dolby Atmos is on</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB waiting · Tap to grant USB access</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB waiting · Approve fixed volume</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB unavailable · USB Host not exposed</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect paused · Android Auto active</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB waiting · Non-USB output active</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect paused · Surround track (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB waiting · Format not offered by DAC</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB paused · Recovering after output error</string>
+    <string name="bit_perfect_block_wired_standard">Wired Hi-Res off · Standard AudioTrack selected</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB unavailable · Driver library missing</string>
+    <string name="turn_off_dolby_atmos">Turn off Dolby Atmos</string>
+    <string name="grant_usb_access">Grant USB access</string>
+    <string name="grant_usb_access_subtitle">Ask Android for Direct USB permission for this DAC</string>
+    <string name="allow_fixed_volume_dac">Allow fixed-volume DAC</string>
+    <string name="allow_fixed_volume_dac_subtitle">Approve full-scale output or switch to USB software volume</string>
+    <string name="audio_settings">Audio Settings</string>
+    <string name="live_audio_fidelity_title">Audio Fidelity</string>
+    <string name="live_audio_fidelity_idle">Play a track to see live score</string>
+    <string name="live_audio_fidelity_tap_details">Tap to inspect full audio pipeline</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">This approval is saved only for this DAC.</string>
+    <string name="usb_allow_fixed_volume_action">Allow Fixed Volume</string>
+    <string name="usb_use_software_volume_action">Use USB Software Volume</string>
 </resources>

@@ -229,7 +229,8 @@ class PlaybackService : MediaLibraryService() {
                 "artwork cache $artwork B, native ${android.os.Debug.getNativeHeapAllocatedSize()} B, " +
                 "active $active B, standby $standby B, quality $quality B, " +
                 "route ${output.routeKind.name}, " +
-                "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}",
+                "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}, " +
+                "effective ${AppSettings.effectiveBitPerfectMode().name}, atmos ${if (AppSettings.dolbyAtmos.value) "on" else "off"}",
         )
     }
 
@@ -260,7 +261,7 @@ class PlaybackService : MediaLibraryService() {
                 val measured = format.measure()
                 MeasuredStream(measured.sampleRateHz, measured.channels, measured.bitDepth)
             },
-            onRouteKind = { bluetoothLoss.onRoute(it == AudioRouting.Kind.BLUETOOTH) },
+            onRouteKind = { bluetoothLoss.onRouteKind(it) },
         )
     }
     @Volatile private var measuredOutputSource: Pair<String, Format>? = null
@@ -338,9 +339,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val bluetoothLoss = BluetoothLossGuard(
-        bluetoothListed = {
-            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                ?.any { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH } == true
+        outputListed = { kind ->
+            (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
+                audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    ?.any { AudioRouting.kindOf(it.type) == kind } == true
         },
         pause = {
             playerRebuilder.onPlayIntent(false)

@@ -228,6 +228,13 @@ class UsbdacSessionHostTest {
         assertEquals(FailureKind.IO, busy.kind)
         assertTrue(busy.retrySame)
         assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, busy.message)
+
+        val streamLost = UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.DEVICE_LOST, "unplugged"))
+        assertEquals(FailureKind.ROUTE_CHANGED, streamLost.kind)
+        assertTrue(streamLost.disconnected)
+        val streamIo = UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.IO_FAILED, "transient"))
+        assertEquals(FailureKind.IO, streamIo.kind)
+        assertFalse(streamIo.disconnected)
     }
 
     @Test

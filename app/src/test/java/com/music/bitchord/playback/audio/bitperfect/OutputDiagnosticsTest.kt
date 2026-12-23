@@ -1,6 +1,8 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.WiredHiResDriver
+import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
@@ -9,6 +11,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,11 +107,100 @@ class OutputDiagnosticsTest {
     @Test
     fun snapshotIsEmptyUntilAnOpenHappens() {
         OutputDiagnostics.resetForTest()
-        assertEquals("", OutputDiagnostics.snapshot())
+        assertEquals("", OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false))
         OutputDiagnostics.noteOpened(BitPerfectDriver.USB_DIRECT, "USB_DIRECT usb=1234:abcd")
-        assertTrue(OutputDiagnostics.snapshot().contains("opens: USB_DIRECT 1"))
-        assertTrue(OutputDiagnostics.snapshot().contains("last open: USB_DIRECT usb=1234:abcd"))
+        assertTrue(OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false).contains("opens: USB_DIRECT 1"))
+        assertTrue(OutputDiagnostics.snapshot(blockReason = null, dolbyAtmos = false).contains("last open: USB_DIRECT usb=1234:abcd"))
         OutputDiagnostics.resetForTest()
+    }
+
+    @Test
+    fun snapshotSurfacesDirectBlockAndAtmosEvenWithoutOpens() {
+        OutputDiagnostics.resetForTest()
+        val snap = OutputDiagnostics.snapshot(
+            blockReason = DirectUsbBlockReason.DOLBY_ATMOS,
+            dolbyAtmos = true,
+        )
+        assertTrue(snap.contains("directBlock: DOLBY_ATMOS"))
+        assertTrue(snap.contains("atmos: on"))
+        OutputDiagnostics.resetForTest()
+    }
+
+    @Test
+    fun resolveBlockReasonCoversAllElevenGatesAndClearsWhenActiveOrOff() {
+        fun resolve(
+            configured: BitPerfectMode = BitPerfectMode.USB_DIRECT,
+            dolbyAtmos: Boolean = false,
+            effective: BitPerfectMode = configured,
+            active: Boolean = false,
+            driver: String? = null,
+            nativeAvailable: Boolean = true,
+            car: Boolean = false,
+            selected: AudioRouting.Kind? = null,
+            newest: AudioRouting.Kind? = AudioRouting.Kind.USB,
+            hasDirect: Boolean = true,
+            hasAndroidUsb: Boolean = true,
+            hasWired: Boolean = false,
+            wiredDriver: WiredHiResDriver = WiredHiResDriver.AUTO,
+            permitted: Boolean = true,
+            volumeApprovalNeeded: Boolean = false,
+            hold: Boolean = false,
+            channels: Int? = 2,
+            skips: List<SkipReason> = emptyList(),
+        ) = BitPerfectOutput.resolveBlockReason(
+            configuredMode = configured,
+            dolbyAtmos = dolbyAtmos,
+            effectiveMode = effective,
+            statusActive = active,
+            activeDriver = driver,
+            nativeAvailable = nativeAvailable,
+            isCarProjection = car,
+            selectedOutputKind = selected,
+            newestOutputKind = newest,
+            hasUsbDirectDevice = hasDirect,
+            hasAndroidUsbDevice = hasAndroidUsb,
+            hasWiredHiResDevice = hasWired,
+            wiredHiResDriver = wiredDriver,
+            directPermitted = permitted,
+            volumeApprovalNeeded = volumeApprovalNeeded,
+            systemOutputHold = hold,
+            lastChannels = channels,
+            lastPlanSkips = skips,
+        )
+
+        // Clears when OFF, active Direct USB, or intentional Android 14+ USB Direct PCM
+        assertNull(resolve(configured = BitPerfectMode.OFF))
+        assertNull(resolve(active = true, driver = BitPerfectDriver.USB_DIRECT.label))
+        assertNull(resolve(configured = BitPerfectMode.USB_ANDROID, active = true, driver = BitPerfectDriver.DIRECT_PCM.label))
+
+        // Still surfaces block reason when USB_DIRECT fell back to Direct PCM due to fixed volume
+        assertEquals(
+            DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED,
+            resolve(active = true, driver = BitPerfectDriver.DIRECT_PCM.label, volumeApprovalNeeded = true),
+        )
+
+        // All 11 gates
+        assertEquals(DirectUsbBlockReason.DOLBY_ATMOS, resolve(dolbyAtmos = true))
+        assertEquals(DirectUsbBlockReason.CAR_PROJECTION, resolve(car = true))
+        assertEquals(DirectUsbBlockReason.NATIVE_UNAVAILABLE, resolve(nativeAvailable = false))
+        assertEquals(DirectUsbBlockReason.NON_USB_OUTPUT, resolve(selected = AudioRouting.Kind.BLUETOOTH))
+        assertEquals(DirectUsbBlockReason.USB_HOST_UNAVAILABLE, resolve(hasDirect = false, hasAndroidUsb = true))
+        assertEquals(DirectUsbBlockReason.PERMISSION_NEEDED, resolve(permitted = false))
+        assertEquals(DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED, resolve(volumeApprovalNeeded = true))
+        assertEquals(
+            DirectUsbBlockReason.WIRED_STANDARD_SELECTED,
+            resolve(
+                effective = BitPerfectMode.OFF,
+                newest = AudioRouting.Kind.WIRED,
+                hasDirect = false,
+                hasAndroidUsb = false,
+                hasWired = true,
+                wiredDriver = WiredHiResDriver.STANDARD_AUDIO_TRACK,
+            ),
+        )
+        assertEquals(DirectUsbBlockReason.MULTICHANNEL, resolve(channels = 6))
+        assertEquals(DirectUsbBlockReason.TEMPORARY_HOLD, resolve(hold = true))
+        assertEquals(DirectUsbBlockReason.UNSUPPORTED_FORMAT, resolve(skips = listOf(SkipReason.UNSUPPORTED)))
     }
 
     @Test

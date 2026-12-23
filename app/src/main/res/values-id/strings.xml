@@ -2013,4 +2013,27 @@
     <string name="usb_strict_clock_verification">Verifikasi DAC ketat</string>
     <string name="usb_strict_clock_verification_subtitle">Menolak DAC tanpa pembacaan clock atau sinkronisasi feedback. Biarkan nonaktif agar dongle biasa tetap berjalan lancar. Disimpan untuk DAC ini.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB dijeda · Dolby Atmos aktif</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB menunggu · Ketuk untuk izin USB</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB menunggu · Setujui volume tetap</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB tidak tersedia · USB Host tidak tersedia</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect dijeda · Android Auto aktif</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB menunggu · Output non-USB aktif</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect dijeda · Trek surround (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB menunggu · Format tidak didukung DAC</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB dijeda · Memulihkan setelah galat output</string>
+    <string name="bit_perfect_block_wired_standard">Hi-Res kabel mati · AudioTrack standar dipilih</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB tidak tersedia · Pustaka driver tidak ada</string>
+    <string name="turn_off_dolby_atmos">Matikan Dolby Atmos</string>
+    <string name="grant_usb_access">Berikan akses USB</string>
+    <string name="grant_usb_access_subtitle">Minta izin Direct USB Android untuk DAC ini</string>
+    <string name="allow_fixed_volume_dac">Izinkan DAC volume tetap</string>
+    <string name="allow_fixed_volume_dac_subtitle">Setujui output penuh atau beralih ke volume perangkat lunak USB</string>
+    <string name="audio_settings">Setelan Audio</string>
+    <string name="live_audio_fidelity_title">Fidelitas Audio</string>
+    <string name="live_audio_fidelity_idle">Putar lagu untuk melihat skor langsung</string>
+    <string name="live_audio_fidelity_tap_details">Ketuk untuk melihat alur audio lengkap</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">Persetujuan ini hanya disimpan untuk DAC ini.</string>
+    <string name="usb_allow_fixed_volume_action">Izinkan Volume Tetap</string>
+    <string name="usb_use_software_volume_action">Gunakan Volume Perangkat Lunak USB</string>
 </resources>

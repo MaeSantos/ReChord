@@ -2046,4 +2046,27 @@
     <string name="usb_strict_clock_verification">कठोर DAC सत्यापन</string>
     <string name="usb_strict_clock_verification_subtitle">क्लॉक रीडबैक या फ़ीडबैक सिंक बिना DAC अस्वीकार करता है। सामान्य डोंगल चलाने के लिए बंद रखें। इस DAC के लिए सहेजा गया।</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB रुका है · Dolby Atmos चालू है</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB प्रतीक्षा में · USB अनुमति के लिए टैप करें</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB प्रतीक्षा में · फिक्स्ड वॉल्यूम स्वीकृत करें</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB उपलब्ध नहीं · USB Host उपलब्ध नहीं है</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect रुका है · Android Auto सक्रिय है</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB प्रतीक्षा में · गैर-USB आउटपुट सक्रिय है</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect रुका है · सराउंड ट्रैक (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB प्रतीक्षा में · DAC इस फ़ॉर्मेट को नहीं देता</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB रुका है · आउटपुट त्रुटि से रिकवर हो रहा है</string>
+    <string name="bit_perfect_block_wired_standard">वायर्ड Hi-Res बंद · स्टैंडर्ड AudioTrack चुना गया</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB उपलब्ध नहीं · ड्राइवर लाइब्रेरी नहीं मिली</string>
+    <string name="turn_off_dolby_atmos">Dolby Atmos बंद करें</string>
+    <string name="grant_usb_access">USB अनुमति दें</string>
+    <string name="grant_usb_access_subtitle">इस DAC के लिए Android से Direct USB अनुमति माँगें</string>
+    <string name="allow_fixed_volume_dac">फिक्स्ड-वॉल्यूम DAC की अनुमति दें</string>
+    <string name="allow_fixed_volume_dac_subtitle">फुल-स्केल आउटपुट स्वीकृत करें या USB सॉफ़्टवेयर वॉल्यूम चुनें</string>
+    <string name="audio_settings">ऑडियो सेटिंग्स</string>
+    <string name="live_audio_fidelity_title">ऑडियो फ़िडेलिटी</string>
+    <string name="live_audio_fidelity_idle">लाइव स्कोर देखने के लिए ट्रैक चलाएँ</string>
+    <string name="live_audio_fidelity_tap_details">पूरी ऑडियो पाइपलाइन देखने के लिए टैप करें</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">यह स्वीकृति केवल इसी DAC के लिए सहेजी जाती है।</string>
+    <string name="usb_allow_fixed_volume_action">फिक्स्ड वॉल्यूम की अनुमति दें</string>
+    <string name="usb_use_software_volume_action">USB सॉफ़्टवेयर वॉल्यूम उपयोग करें</string>
 </resources>

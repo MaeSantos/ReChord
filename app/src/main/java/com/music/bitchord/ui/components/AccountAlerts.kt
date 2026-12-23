@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -815,6 +816,103 @@ private fun ChoiceRow(
     }
 }
 
+/**
+ * Three-action confirmation shown ONLY when a Direct USB DAC has no usable hardware
+ * volume control: offers Allow Fixed Volume (full scale), Use USB Software Volume
+ * (safe attenuation), and Cancel stacked vertically with >=48dp touch targets.
+ */
+@Composable
+fun FixedVolumeAlert(
+    hazeState: HazeState,
+    deviceLabel: String?,
+    onAllowFixedVolume: () -> Unit,
+    onUseSoftwareVolume: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val description = buildString {
+        deviceLabel?.takeIf(String::isNotBlank)?.let { append("$it: ") }
+        append(stringResource(R.string.usb_allow_fixed_volume_confirm_message))
+        append(' ')
+        append(stringResource(R.string.usb_allow_fixed_volume_per_dac_note))
+    }
+    AlertScaffold(hazeState = hazeState, onDismiss = onDismiss, wide = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 19.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = description,
+                modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        AlertRule()
+        StackedAlertAction(
+            label = stringResource(R.string.usb_allow_fixed_volume_action),
+            emphasised = true,
+            onClick = onAllowFixedVolume,
+        )
+        AlertRule()
+        StackedAlertAction(
+            label = stringResource(R.string.usb_use_software_volume_action),
+            emphasised = false,
+            onClick = onUseSoftwareVolume,
+        )
+        AlertRule()
+        StackedAlertAction(
+            label = stringResource(R.string.cancel),
+            emphasised = false,
+            onClick = onDismiss,
+        )
+    }
+}
+
+@Composable
+private fun StackedAlertAction(
+    label: String,
+    emphasised: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(
+                if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+            )
+            .clickable(
+                indication = null,
+                interactionSource = interactionSource,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (emphasised) FontWeight.W600 else FontWeight.W400,
+            ),
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /** The scrim + frosted card frame shared by every UIAlertController-style dialog. */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
@@ -827,6 +925,7 @@ internal fun AlertScaffold(
      * surface the reduced-blur setting uses; see [InfoAlert]'s `inOwnWindow`.
      */
     frosted: Boolean = true,
+    wide: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -837,6 +936,7 @@ internal fun AlertScaffold(
             .fillMaxSize()
             .background(SCRIM_COLOR)
             .windowInsetsPadding(WindowInsets.safeDrawing)
+            .then(if (wide) Modifier.padding(12.dp) else Modifier)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -846,7 +946,10 @@ internal fun AlertScaffold(
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
+                .then(
+                    if (wide) Modifier.widthIn(min = ALERT_WIDTH, max = 320.dp)
+                    else Modifier.width(ALERT_WIDTH),
+                )
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {

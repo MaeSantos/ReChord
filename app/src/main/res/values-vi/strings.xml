@@ -1953,4 +1953,27 @@
     <string name="usb_strict_clock_verification">Xác minh DAC nghiêm ngặt</string>
     <string name="usb_strict_clock_verification_subtitle">Từ chối DAC không có đọc lại xung nhịp hoặc đồng bộ phản hồi. Nên tắt để dongle phổ thông phát ổn định. Đã lưu cho DAC này.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB tạm dừng · Dolby Atmos đang bật</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB đang chờ · Chạm để cấp quyền USB</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB đang chờ · Phê duyệt âm lượng cố định</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB không khả dụng · Không thấy USB Host</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect tạm dừng · Android Auto đang bật</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB đang chờ · Đầu ra không phải USB</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect tạm dừng · Nhạc vòm (&gt;2 kênh)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB đang chờ · DAC không hỗ trợ định dạng</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB tạm dừng · Đang khôi phục sau lỗi đầu ra</string>
+    <string name="bit_perfect_block_wired_standard">Hi-Res có dây tắt · Đã chọn AudioTrack chuẩn</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB không khả dụng · Thiếu thư viện trình điều khiển</string>
+    <string name="turn_off_dolby_atmos">Tắt Dolby Atmos</string>
+    <string name="grant_usb_access">Cấp quyền truy cập USB</string>
+    <string name="grant_usb_access_subtitle">Yêu cầu Android cấp quyền Direct USB cho DAC này</string>
+    <string name="allow_fixed_volume_dac">Cho phép DAC âm lượng cố định</string>
+    <string name="allow_fixed_volume_dac_subtitle">Chấp nhận mức tối đa hoặc chuyển sang âm lượng phần mềm USB</string>
+    <string name="audio_settings">Cài đặt âm thanh</string>
+    <string name="live_audio_fidelity_title">Độ trung thực âm thanh</string>
+    <string name="live_audio_fidelity_idle">Phát một bài hát để xem điểm trực tiếp</string>
+    <string name="live_audio_fidelity_tap_details">Chạm để xem toàn bộ chuỗi xử lý âm thanh</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">Sự chấp thuận này chỉ được lưu cho DAC này.</string>
+    <string name="usb_allow_fixed_volume_action">Cho phép âm lượng cố định</string>
+    <string name="usb_use_software_volume_action">Dùng âm lượng phần mềm USB</string>
 </resources>

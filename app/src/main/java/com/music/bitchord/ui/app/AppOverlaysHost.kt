@@ -76,10 +76,12 @@ import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.AppLanguageDialog
+import com.music.bitchord.ui.components.AudioPipelineDialog
 import com.music.bitchord.ui.components.ChoiceAlert
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.FieldConfig
+import com.music.bitchord.ui.components.FixedVolumeAlert
 import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.components.ListenBrainzTokenAlert
 import com.music.bitchord.ui.components.LyricsSourcesDialog
@@ -327,6 +329,7 @@ internal fun AppChromeDialogsHost(
         shell = shell,
         viewModel = viewModel,
         playerRaised = playerRaised,
+        isPlaying = controller?.isPlaying == true,
     )
 }
 
@@ -784,6 +787,7 @@ private fun AppSourceAndSystemDialogs(
     shell: AppShellState,
     viewModel: MainViewModel,
     playerRaised: Boolean,
+    isPlaying: Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -864,46 +868,35 @@ private fun AppSourceAndSystemDialogs(
         )
     }
 
-    modals.confirmBitPerfect?.let { mode ->
-        ConfirmationAlert(
-            hazeState = shell.hazeState,
-            title = stringResource(R.string.bit_perfect_confirm_title),
-            description = stringResource(R.string.bit_perfect_confirm_message),
-            confirmLabel = stringResource(R.string.enable),
-            onConfirm = {
-                if (mode == BitPerfectMode.USB_DIRECT || mode == BitPerfectMode.USB_ANDROID) {
-                    BitPerfectOutput.chooseUsbDriver(context, mode)
-                }
-                AppSettings.setBitPerfectMode(mode)
-                modals.confirmBitPerfect = null
-            },
-            onDismiss = { modals.confirmBitPerfect = null },
-        )
-    }
-
     DriveBackupAlertsHost(
         alerts = modals.driveAlerts,
         hazeState = shell.hazeState,
         onRestoreStarted = { if (viewModel.navigator.visibleRoute() == AppRoute.DriveDevices) viewModel.navigator.pop() },
     )
 
-    if (modals.confirmFixedVolume || pendingFixedVolumeApproval != null) {
-        ConfirmationAlert(
+    if (modals.showAudioPipeline) {
+        BackHandler { modals.showAudioPipeline = false }
+        AudioPipelineDialog(
             hazeState = shell.hazeState,
-            title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
-            description = buildString {
-                pendingFixedVolumeApproval?.label?.let { append("$it: ") }
-                append(stringResource(R.string.usb_allow_fixed_volume_confirm_message))
-                append(" This approval is saved only for the connected DAC.")
-            },
-            confirmLabel = stringResource(R.string.enable),
-            onConfirm = {
+            onDismiss = { modals.showAudioPipeline = false },
+            isPlaying = isPlaying,
+            onOpenAudioSettings = null,
+        )
+    }
+
+    if (pendingFixedVolumeApproval != null) {
+        FixedVolumeAlert(
+            hazeState = shell.hazeState,
+            deviceLabel = pendingFixedVolumeApproval?.label,
+            onAllowFixedVolume = {
                 BitPerfectOutput.approveFixedVolume(context)
-                modals.confirmFixedVolume = false
+            },
+            onUseSoftwareVolume = {
+                AppSettings.setUsbSoftwareVolume(true)
+                BitPerfectOutput.dismissFixedVolumeApproval()
             },
             onDismiss = {
                 BitPerfectOutput.dismissFixedVolumeApproval()
-                modals.confirmFixedVolume = false
             },
         )
     }

@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectPcm
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransport
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException
@@ -207,7 +208,7 @@ internal class UsbdacDirectTransport private constructor(
 
     fun markDetached() {
         detached = true
-        latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected")
+        latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
     }
 
     override fun write(buffer: ByteBuffer, generation: Long, startFrame: Long): WriteResult {
@@ -216,7 +217,7 @@ internal class UsbdacDirectTransport private constructor(
         }
         failure?.let { return WriteResult.Failed(it) }
         if (closed || parked) return WriteResult.Failed(TransportFailure(FailureKind.IO, "USB stream closed"))
-        if (detached) return WriteResult.Failed(latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected"))
+        if (detached) return WriteResult.Failed(latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true))
 
         val frameBytes = channelCount * (outputBits / 8)
         if (frameBytes <= 0 || buffer.remaining() % frameBytes != 0) {
@@ -237,7 +238,12 @@ internal class UsbdacDirectTransport private constructor(
             }
         } catch (error: DacException) {
             val mapped = mapStreamFailure(error)
-            return WriteResult.Failed(latch(mapped.kind, mapped.message))
+            val latched = latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
+            if (mapped.disconnected) {
+                detached = true
+                BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
+            }
+            return WriteResult.Failed(latched)
         } catch (error: Throwable) {
             return WriteResult.Failed(latch(FailureKind.IO, error.message ?: "USB write failed"))
         }
@@ -357,7 +363,7 @@ internal class UsbdacDirectTransport private constructor(
             return HealthSnapshot(generation, TransportState.CLOSED, confirmedFrames(), null, lastVerification)
         }
         if (detached || session.state.value == DacState.LOST) {
-            val lost = latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected")
+            val lost = latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
             return HealthSnapshot(generation, TransportState.FAILED, confirmedFrames(), lost, lastVerification)
         }
 
@@ -526,15 +532,20 @@ internal class UsbdacDirectTransport private constructor(
         when (event) {
             is DacEvent.DeviceLost -> {
                 detached = true
-                latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected")
+                latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
                 AppDiagnostics.recordUsb("USB device lost: usb=$usbIds")
+                BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
             }
             is DacEvent.StreamFailed -> {
                 val mapped = mapStreamFailure(event.error)
-                latch(mapped.kind, mapped.message)
+                latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
                 AppDiagnostics.recordUsb(
                     "USB stream failed: usb=$usbIds code=${event.error.code.name} detail=${OutputDiagnostics.sanitize(event.error.detail, 80)}",
                 )
+                if (mapped.disconnected) {
+                    detached = true
+                    BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
+                }
             }
             is DacEvent.LostFrames -> {
                 AppDiagnostics.recordUsb("USB lost frames: usb=$usbIds frames=${event.frames}")
@@ -602,32 +613,23 @@ internal class UsbdacDirectTransport private constructor(
         }
     }
 
-    private fun mapStreamFailure(error: DacException): TransportFailure {
-        val kind = when (error.code) {
-            DacErrorCode.DEVICE_LOST -> FailureKind.ROUTE_CHANGED
-            DacErrorCode.UNSUPPORTED,
-            DacErrorCode.IMPLICIT_FEEDBACK_UNSUPPORTED,
-            DacErrorCode.CLOCK_UNVERIFIED,
-            -> FailureKind.FORMAT_REJECTED
-            DacErrorCode.RECONFIGURE_DRAIN_TIMEOUT -> FailureKind.TIMEOUT
-            else -> FailureKind.IO
-        }
-        return TransportFailure(kind, OutputDiagnostics.sanitize(error.detail.ifBlank { error.code.name }, 96))
-    }
-
     private fun latchStreamThrowable(error: Throwable) {
         if (error is DacException) {
             val mapped = mapStreamFailure(error)
-            latch(mapped.kind, mapped.message)
+            latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
+            if (mapped.disconnected) {
+                detached = true
+                BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
+            }
         } else {
             latch(FailureKind.IO, error.message ?: "USB error")
         }
     }
 
-    private fun latch(kind: FailureKind, message: String): TransportFailure {
+    private fun latch(kind: FailureKind, message: String, disconnected: Boolean = false): TransportFailure {
         val existing = failure
         if (existing != null) return existing
-        return TransportFailure(kind, message).also { failure = it }
+        return TransportFailure(kind, message, disconnected = disconnected).also { failure = it }
     }
 
     companion object {
@@ -860,6 +862,23 @@ internal class UsbdacDirectTransport private constructor(
             }
             throw lastError?.let { UsbdacSessionHost.mapException(it, claimed = true) }
                 ?: BitPerfectTransportException(RATE_NOT_OFFERED, kind = FailureKind.FORMAT_REJECTED, awaitsHandback = true)
+        }
+
+        internal fun mapStreamFailure(error: DacException): TransportFailure {
+            val kind = when (error.code) {
+                DacErrorCode.DEVICE_LOST -> FailureKind.ROUTE_CHANGED
+                DacErrorCode.UNSUPPORTED,
+                DacErrorCode.IMPLICIT_FEEDBACK_UNSUPPORTED,
+                DacErrorCode.CLOCK_UNVERIFIED,
+                -> FailureKind.FORMAT_REJECTED
+                DacErrorCode.RECONFIGURE_DRAIN_TIMEOUT -> FailureKind.TIMEOUT
+                else -> FailureKind.IO
+            }
+            return TransportFailure(
+                kind = kind,
+                message = OutputDiagnostics.sanitize(error.detail.ifBlank { error.code.name }, 96),
+                disconnected = error.code == DacErrorCode.DEVICE_LOST,
+            )
         }
     }
 }

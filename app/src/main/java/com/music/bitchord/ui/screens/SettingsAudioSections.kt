@@ -21,7 +21,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -136,6 +138,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
@@ -189,11 +195,17 @@ import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.data.settings.UsbDsdMode
 import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.audio.AudioFidelity
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacMemory
+import com.music.bitchord.playback.audio.bitperfect.DirectUsbBlockReason
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
+import com.music.bitchord.ui.components.BLUE_PATH_LABELS
+import com.music.bitchord.ui.components.directUsbBlockReasonText
+import com.music.bitchord.ui.components.rememberLiveAudioFidelity
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.R
 import com.music.bitchord.data.sources.DeviceCodecs
@@ -316,16 +328,29 @@ internal fun SettingsPlaybackSection(
     onRequestResetDacSettings: () -> Unit,
     onOpenChoice: (SettingsChoiceKind) -> Unit,
     onEqualizer: () -> Unit,
+    onOpenAudioPipeline: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val rawBlockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
     with(prefs) {
+            LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, softwareVolumeEnabled) {
+                BitPerfectOutput.refreshDacAttached(context)
+            }
+            val blockReason = rawBlockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF }
             var advancedAudioExpanded by rememberSaveable { mutableStateOf(false) }
             val showAdvancedAudio = advancedAudioExpanded || searching
             SearchableSettingsGroup(
                 search,
                 header = stringResource(R.string.playback),
-                footer = stringResource(R.string.bit_perfect_bypassed_footer).takeIf { bitPerfectReady },
+                footer = stringResource(R.string.bit_perfect_bypassed_footer).takeIf { bitPerfectReady && !dolbyAtmos },
             ) {
+                val fidelityTitle = stringResource(R.string.live_audio_fidelity_title)
+                row(fidelityTitle, "fidelity", "score", "pipeline", "bitperfect", "usb", "dac") {
+                    LiveAudioFidelitySettingsCard(
+                        reduceAnimation = reduceAnimation,
+                        onOpenPipeline = onOpenAudioPipeline,
+                    )
+                }
                 // The system panel is not listed here as well. A device with a
                 // Dolby or Dirac panel has something BitChord cannot reproduce and
                 // keeps its row — but one level in, at the foot of the equaliser
@@ -349,6 +374,7 @@ internal fun SettingsPlaybackSection(
                         title = bitPerfectTitle,
                         subtitle = when {
                             !bitPerfectEnabled -> stringResource(R.string.bit_perfect_off_summary)
+                            blockReason != null -> directUsbBlockReasonText(blockReason)
                             softwareVolume != null && bitPerfectStatus.driver == BitPerfectDriver.USB_DIRECT.label ->
                                 stringResource(R.string.usb_volume_software_inexact)
                             bitPerfectStatus.dacOutputVerified || bitPerfectStatus.exclusiveOutputVerified ||
@@ -368,6 +394,28 @@ internal fun SettingsPlaybackSection(
                         },
                         onClick = { AppSettings.setBitPerfectEnabled(!bitPerfectEnabled) },
                     )
+                }
+                if (bitPerfectMode == BitPerfectMode.USB_DIRECT && blockReason == DirectUsbBlockReason.PERMISSION_NEEDED) {
+                    val grantTitle = stringResource(R.string.grant_usb_access)
+                    row(grantTitle, "usb", "permission", "dac", divided = false) {
+                        SettingsRow(
+                            icon = SfIcons.Usb,
+                            title = grantTitle,
+                            subtitle = stringResource(R.string.grant_usb_access_subtitle),
+                            onClick = { UsbDirectDevices.requestPermission(context, force = true) },
+                        )
+                    }
+                }
+                if (bitPerfectMode == BitPerfectMode.USB_DIRECT && blockReason == DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED) {
+                    val fixedTitle = stringResource(R.string.allow_fixed_volume_dac)
+                    row(fixedTitle, "usb", "volume", "fixed", "dac", divided = false) {
+                        SettingsRow(
+                            icon = SfIcons.VolumeUp,
+                            title = fixedTitle,
+                            subtitle = stringResource(R.string.allow_fixed_volume_dac_subtitle),
+                            onClick = { BitPerfectOutput.requestCurrentFixedVolumeApproval(context) },
+                        )
+                    }
                 }
                 val hasVerifiedUsbHardwareVolume = dacVolume != null || usbHasHardwareVolume
                 if ((fixedVolumeDevice != null || outputStatus.isUsb) && !hasVerifiedUsbHardwareVolume) {
@@ -1127,6 +1175,242 @@ internal fun openEqualizer(context: Context, sessionId: Int) {
  * slider). A vertical drag is left alone, and the list's scrolling still
  * starts from a press that was taken, so it scrolls as from any other row.
  */
+@Composable
+private fun LiveAudioFidelitySettingsCard(
+    reduceAnimation: Boolean,
+    onOpenPipeline: () -> Unit,
+) {
+    val live = rememberLiveAudioFidelity()
+    val context = LocalContext.current
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val assessment = live.assessment
+    val isBluePath = assessment.outputLabel in BLUE_PATH_LABELS
+    val accent = when {
+        assessment.verification == AudioFidelity.Verification.VERIFIED ->
+            if (darkTheme) Color(0xFF84D9AE) else Color(0xFF0B7A4B)
+        assessment.outputLabel == AudioFidelity.LABEL_BLUETOOTH ->
+            if (darkTheme) Color(0xFF9DB4FF) else Color(0xFF3B5CCC)
+        assessment.verification == AudioFidelity.Verification.MODIFIED ->
+            if (darkTheme) Color(0xFFFFB86B) else Color(0xFFB55B00)
+        isBluePath ->
+            if (darkTheme) Color(0xFF74C7FF) else Color(0xFF0E63B8)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val warnAccent = if (darkTheme) Color(0xFFFFB86B) else Color(0xFFB55B00)
+    val trackRing = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val animatedTarget by animateFloatAsState(
+        targetValue = assessment.score.toFloat(),
+        animationSpec = tween(durationMillis = 500),
+        label = "settingsFidelityScore",
+    )
+    val animatedScore = if (reduceAnimation) assessment.score.toFloat() else animatedTarget
+    val blockReason = live.blockReason
+    val fixLabel = when (blockReason) {
+        DirectUsbBlockReason.DOLBY_ATMOS -> stringResource(R.string.turn_off_dolby_atmos)
+        DirectUsbBlockReason.PERMISSION_NEEDED -> stringResource(R.string.grant_usb_access)
+        DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> stringResource(R.string.usb_allow_fixed_volume_action)
+        else -> null
+    }
+    val onFix: (() -> Unit)? = when (blockReason) {
+        DirectUsbBlockReason.DOLBY_ATMOS -> ({ AppSettings.setDolbyAtmos(false) })
+        DirectUsbBlockReason.PERMISSION_NEEDED -> ({ UsbDirectDevices.requestPermission(context, force = true) })
+        DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> ({ BitPerfectOutput.requestCurrentFixedVolumeApproval(context) })
+        else -> null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenPipeline)
+            .padding(horizontal = 16.dp, vertical = if (live.hasActiveTrack) 12.dp else 10.dp),
+    ) {
+        if (live.hasActiveTrack) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(54.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val stroke = 4.dp.toPx()
+                        val inset = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        val topLeft = Offset(inset, inset)
+                        drawArc(
+                            color = trackRing,
+                            startAngle = 135f,
+                            sweepAngle = 270f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        )
+                        val sweep = 270f * (animatedScore / 100f).coerceIn(0f, 1f)
+                        if (sweep > 0f) {
+                            drawArc(
+                                color = accent,
+                                startAngle = 135f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                        }
+                    }
+                    Text(
+                        text = animatedScore.roundToInt().toString(),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.W700,
+                        ),
+                        color = accent,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(accent.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = assessment.outputLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = accent,
+                            )
+                        }
+                        Text(
+                            text = assessment.grade,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    live.formatLine?.let { line ->
+                        Text(
+                            text = line,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = stringResource(R.string.live_audio_fidelity_tap_details),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = SfIcons.GraphicEq,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.live_audio_fidelity_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.live_audio_fidelity_idle),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = stringResource(R.string.live_audio_fidelity_tap_details),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        if (blockReason != null) {
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(warnAccent.copy(alpha = if (darkTheme) 0.12f else 0.10f), RoundedCornerShape(10.dp))
+                    .border(0.5.dp, warnAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .then(
+                        if (onFix != null) {
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(onClick = onFix)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = directUsbBlockReasonText(blockReason),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = warnAccent,
+                )
+                if (fixLabel != null && onFix != null) {
+                    Text(
+                        text = fixLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun BypassedByBitPerfect(bypassed: Boolean, content: @Composable () -> Unit) {
     val alpha by animateFloatAsState(if (bypassed) 0.38f else 1f, label = "bypassed")

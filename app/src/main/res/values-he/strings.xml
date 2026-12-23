@@ -2051,4 +2051,27 @@
     <string name="usb_strict_clock_verification">אימות DAC מחמיר</string>
     <string name="usb_strict_clock_verification_subtitle">דוחה DACs ללא קריאת שעון או סנכרון משוב. השאר כבוי כדי שמתאמים פשוטים ינגנו חלק. נשמר עבור DAC זה.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">USB ישיר מושהה · Dolby Atmos פועל</string>
+    <string name="bit_perfect_block_permission_needed">USB ישיר ממתין · הקש לאישור גישת USB</string>
+    <string name="bit_perfect_block_volume_approval">USB ישיר ממתין · אשר עוצמה קבועה</string>
+    <string name="bit_perfect_block_usb_host_unavailable">USB ישיר לא זמין · מארח USB אינו חשוף</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect מושהה · Android Auto פעיל</string>
+    <string name="bit_perfect_block_non_usb_output">USB ישיר ממתין · פלט שאינו USB פעיל</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect מושהה · רצועת סראונד (&gt;2 ערוצים)</string>
+    <string name="bit_perfect_block_unsupported_format">USB ישיר ממתין · הפורמט אינו מוצע ב-DAC</string>
+    <string name="bit_perfect_block_temporary_hold">USB ישיר מושהה · מתאושש משגיאת פלט</string>
+    <string name="bit_perfect_block_wired_standard">Hi-Res חוטי כבוי · נבחר AudioTrack רגיל</string>
+    <string name="bit_perfect_block_native_unavailable">USB ישיר לא זמין · ספריית הדרייבר חסרה</string>
+    <string name="turn_off_dolby_atmos">כבה Dolby Atmos</string>
+    <string name="grant_usb_access">אשר גישת USB</string>
+    <string name="grant_usb_access_subtitle">בקש מאנדרואיד הרשאת USB ישיר ל-DAC זה</string>
+    <string name="allow_fixed_volume_dac">אפשר DAC בעוצמה קבועה</string>
+    <string name="allow_fixed_volume_dac_subtitle">אשר עוצמה מלאה או עבור לעוצמת תוכנה ב-USB</string>
+    <string name="audio_settings">הגדרות שמע</string>
+    <string name="live_audio_fidelity_title">נאמנות שמע</string>
+    <string name="live_audio_fidelity_idle">נגן שיר כדי לראות ציון חי</string>
+    <string name="live_audio_fidelity_tap_details">הקש לבדיקת מסלול השמע המלא</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">אישור זה נשמר עבור DAC זה בלבד.</string>
+    <string name="usb_allow_fixed_volume_action">אפשר עוצמה קבועה</string>
+    <string name="usb_use_software_volume_action">השתמש בעוצמת תוכנה ב-USB</string>
 </resources>

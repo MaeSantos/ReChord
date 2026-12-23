@@ -116,7 +116,12 @@ internal enum class FailureKind { FORMAT_REJECTED, ROUTE_CHANGED, IO, TIMEOUT, P
  * settings or output change), not an output that misbehaved: it is never
  * blocked, counted against the retry budget or waited on like a fault.
  */
-internal data class TransportFailure(val kind: FailureKind, val message: String, val policy: Boolean = false)
+internal data class TransportFailure(
+    val kind: FailureKind,
+    val message: String,
+    val policy: Boolean = false,
+    val disconnected: Boolean = false,
+)
 
 internal sealed interface WriteResult {
     data class Accepted(val frames: Int) : WriteResult

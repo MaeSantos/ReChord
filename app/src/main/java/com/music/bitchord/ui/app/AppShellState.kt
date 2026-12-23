@@ -187,8 +187,7 @@ internal class AppChromeModals {
     var importingSources by mutableStateOf(false)
     var choosingSourceQuality by mutableStateOf<SourceConfig?>(null)
     var confirmJioSaavn by mutableStateOf(false)
-    var confirmBitPerfect by mutableStateOf<BitPerfectMode?>(null)
-    var confirmFixedVolume by mutableStateOf(false)
+    var showAudioPipeline by mutableStateOf(false)
     val driveAlerts = DriveBackupAlerts()
     val radioListState = LazyListState()
 }

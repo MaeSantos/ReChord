@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.output
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.AudioRouting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,5 +108,48 @@ class OutputTriggerPolicyTest {
         guard.onRoute(isBluetooth = true)
         guard.onBecomingNoisy { false }
         assertEquals(2, pauses)
+    }
+
+    @Test
+    fun unpluggingUsbDacOrWiredHeadphonesPausesOnceWithoutFalsePauseOnClaimOrManualSwitch() {
+        val listedKinds = mutableSetOf(AudioRouting.Kind.USB, AudioRouting.Kind.WIRED)
+        var externalPauses = 0
+        val externalGuard = BluetoothLossGuard(
+            outputListed = { it in listedKinds },
+            pause = { externalPauses++ },
+        )
+
+        // Direct USB claim handoff: USB stays attached in UsbManager -> must NOT pause
+        externalGuard.onRouteKind(AudioRouting.Kind.USB)
+        externalGuard.onRouteKind(AudioRouting.Kind.PHONE)
+        assertEquals(0, externalPauses)
+
+        // Manual switch back to USB, then physical USB unplug -> pauses once
+        externalGuard.onRouteKind(AudioRouting.Kind.USB)
+        listedKinds.remove(AudioRouting.Kind.USB)
+        externalGuard.onRouteKind(AudioRouting.Kind.PHONE)
+        externalGuard.onRouteKind(AudioRouting.Kind.PHONE)
+        assertEquals(1, externalPauses)
+
+        // Wired 3.5mm headphone unplug -> pauses once
+        externalGuard.onRouteKind(AudioRouting.Kind.WIRED)
+        listedKinds.remove(AudioRouting.Kind.WIRED)
+        externalGuard.onRouteKind(AudioRouting.Kind.PHONE)
+        assertEquals(2, externalPauses)
+
+        // Direct USB physical detach callback -> pauses immediately
+        externalGuard.onDirectUsbDetached()
+        assertEquals(3, externalPauses)
+
+        // ACTION_AUDIO_BECOMING_NOISY during Direct USB kernel-driver claim (USB still attached) -> ignored!
+        listedKinds.add(AudioRouting.Kind.USB)
+        externalGuard.onRouteKind(AudioRouting.Kind.USB)
+        externalGuard.onBecomingNoisy(usbClaimInFlight = true) { false }
+        assertEquals(3, externalPauses)
+
+        // ACTION_AUDIO_BECOMING_NOISY on Bluetooth unplug even while USB DAC is attached -> pauses!
+        externalGuard.onRouteKind(AudioRouting.Kind.BLUETOOTH)
+        externalGuard.onBecomingNoisy(usbClaimInFlight = true) { true }
+        assertEquals(4, externalPauses)
     }
 }

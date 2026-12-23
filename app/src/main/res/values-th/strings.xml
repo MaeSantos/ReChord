@@ -2019,4 +2019,27 @@
     <string name="usb_strict_clock_verification">ตรวจสอบ DAC อย่างเข้มงวด</string>
     <string name="usb_strict_clock_verification_subtitle">ปฏิเสธ DAC ที่ไม่มีการอ่านนาฬิกากลับหรือซิงก์ฟีดแบ็ก ปิดไว้เพื่อให้ดองเกิลทั่วไปเล่นได้ราบรื่น บันทึกไว้สำหรับ DAC นี้</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">พัก Direct USB · เปิด Dolby Atmos อยู่</string>
+    <string name="bit_perfect_block_permission_needed">รอ Direct USB · แตะเพื่ออนุญาต USB</string>
+    <string name="bit_perfect_block_volume_approval">รอ Direct USB · อนุมัติระดับเสียงคงที่</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB ใช้ไม่ได้ · ไม่พบ USB Host</string>
+    <string name="bit_perfect_block_car_projection">พัก Bit-Perfect · กำลังใช้ Android Auto</string>
+    <string name="bit_perfect_block_non_usb_output">รอ Direct USB · กำลังใช้เอาต์พุตอื่น</string>
+    <string name="bit_perfect_block_multichannel">พัก Bit-Perfect · เพลงรอบทิศทาง (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">รอ Direct USB · DAC ไม่รองรับรูปแบบนี้</string>
+    <string name="bit_perfect_block_temporary_hold">พัก Direct USB · กำลังกู้คืนหลังข้อผิดพลาด</string>
+    <string name="bit_perfect_block_wired_standard">ปิด Hi-Res แบบมีสาย · เลือก AudioTrack มาตรฐาน</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB ใช้ไม่ได้ · ไม่พบไลบรารีไดรเวอร์</string>
+    <string name="turn_off_dolby_atmos">ปิด Dolby Atmos</string>
+    <string name="grant_usb_access">อนุญาตการเข้าถึง USB</string>
+    <string name="grant_usb_access_subtitle">ขอสิทธิ์ Direct USB จาก Android สำหรับ DAC นี้</string>
+    <string name="allow_fixed_volume_dac">อนุญาต DAC ระดับเสียงคงที่</string>
+    <string name="allow_fixed_volume_dac_subtitle">อนุมัติเอาต์พุตเต็มสเกลหรือสลับไปใช้ระดับเสียงซอฟต์แวร์ USB</string>
+    <string name="audio_settings">ตั้งค่าเสียง</string>
+    <string name="live_audio_fidelity_title">ความเที่ยงตรงของเสียง</string>
+    <string name="live_audio_fidelity_idle">เล่นเพลงเพื่อดูคะแนนแบบเรียลไทม์</string>
+    <string name="live_audio_fidelity_tap_details">แตะเพื่อดูเส้นทางเสียงทั้งหมด</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">การอนุมัตินี้บันทึกไว้สำหรับ DAC นี้เท่านั้น</string>
+    <string name="usb_allow_fixed_volume_action">อนุญาตระดับเสียงคงที่</string>
+    <string name="usb_use_software_volume_action">ใช้ระดับเสียงซอฟต์แวร์ USB</string>
 </resources>

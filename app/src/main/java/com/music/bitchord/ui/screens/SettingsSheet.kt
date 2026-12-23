@@ -244,13 +244,8 @@ fun SettingsScreen(
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
     onEditSignatureApi: () -> Unit,
-    /**
-     * Asks before [mode] is turned on: it hands volume to the DAC at full
-     * scale. Shown in the app's frosted alert, which needs the app's blur.
-     */
-    onConfirmBitPerfect: (BitPerfectMode) -> Unit,
-    /** Asks before a DAC with no settable volume may play at full scale. */
-    onConfirmFixedVolume: () -> Unit,
+    /** Opens the full Audio Pipeline dialog from Settings -> Playback. */
+    onOpenAudioPipeline: () -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     /**
@@ -632,6 +627,7 @@ fun SettingsScreen(
                 onRequestResetDacSettings = { confirmResetDacSettings = true },
                 onOpenChoice = onOpenChoice,
                 onEqualizer = onEqualizer,
+                onOpenAudioPipeline = onOpenAudioPipeline,
             )
         }
 

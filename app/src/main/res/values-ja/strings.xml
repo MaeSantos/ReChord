@@ -2014,4 +2014,27 @@
     <string name="usb_strict_clock_verification">厳密なDAC検証</string>
     <string name="usb_strict_clock_verification_subtitle">クロック読み戻しやフィードバック同期のないDACを拒否します。通常はオフにしてください。このDACに保存されます。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB 一時停止 · Dolby Atmos がオンです</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB 待機中 · タップして USB を許可</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB 待機中 · 固定音量を承認してください</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB 利用不可 · USB ホストが利用できません</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect 一時停止 · Android Auto 接続中</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB 待機中 · USB 以外の出力が有効</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect 一時停止 · サラウンド音源 (&gt;2 ch)</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB 待機中 · DAC が非対応の形式です</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB 一時停止 · 出力エラーから回復中</string>
+    <string name="bit_perfect_block_wired_standard">有線ハイレゾ無効 · 標準 AudioTrack を選択中</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB 利用不可 · ドライバライブラリがありません</string>
+    <string name="turn_off_dolby_atmos">Dolby Atmos をオフにする</string>
+    <string name="grant_usb_access">USB アクセスを許可</string>
+    <string name="grant_usb_access_subtitle">この DAC の Direct USB 権限を Android に要求します</string>
+    <string name="allow_fixed_volume_dac">固定音量 DAC を許可</string>
+    <string name="allow_fixed_volume_dac_subtitle">フルスケール出力を承認するか USB ソフトウェア音量に切り替えます</string>
+    <string name="audio_settings">オーディオ設定</string>
+    <string name="live_audio_fidelity_title">オーディオ忠実度</string>
+    <string name="live_audio_fidelity_idle">再生してライブスコアを表示</string>
+    <string name="live_audio_fidelity_tap_details">タップしてオーディオパイプラインを表示</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">この承認はこの DAC にのみ保存されます。</string>
+    <string name="usb_allow_fixed_volume_action">固定音量を許可</string>
+    <string name="usb_use_software_volume_action">USB ソフトウェア音量を使用</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.AppDiagnostics
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
@@ -23,7 +24,7 @@ internal object OutputDiagnostics {
     private var lastPassedOver: String? = null
 
     init {
-        AppDiagnostics.setSnapshot(::snapshot)
+        AppDiagnostics.setSnapshot { snapshot() }
     }
 
     /** Keeps only characters a fixed code can hold, and bounds the length. */
@@ -142,18 +143,43 @@ internal object OutputDiagnostics {
         "converted=${if (converted) "yes" else "no"}" + (volume?.let { ", volume=${it.name}" } ?: "")
 
     @Synchronized
-    internal fun snapshot(): String {
-        if (opens.isEmpty() && failures.isEmpty()) return ""
+    internal fun snapshot(
+        blockReason: DirectUsbBlockReason? = BitPerfectOutput.directUsbBlockReason.value,
+        dolbyAtmos: Boolean = AppSettings.dolbyAtmos.value,
+    ): String {
+        if (opens.isEmpty() && failures.isEmpty() && blockReason == null && !dolbyAtmos) return ""
         return buildString {
-            append("opens: ").append(opens.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} ${it.value}" })
+            if (opens.isNotEmpty()) {
+                append("opens: ").append(opens.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} ${it.value}" })
+            }
             if (failures.isNotEmpty()) {
-                append("\nopen failures: ").append(
+                if (isNotEmpty()) append('\n')
+                append("open failures: ").append(
                     failures.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} x${it.value}" },
                 )
             }
-            lastOpen?.let { append("\nlast open: ").append(it) }
-            lastPassedOver?.let { append("\nlast passed over: ").append(it) }
-            UsbdacSessionHost.nativeVersion()?.let { append("\nusbdac: ").append(sanitize(it, 32)) }
+            lastOpen?.let {
+                if (isNotEmpty()) append('\n')
+                append("last open: ").append(it)
+            }
+            lastPassedOver?.let {
+                if (isNotEmpty()) append('\n')
+                append("last passed over: ").append(it)
+            }
+            blockReason?.let {
+                if (isNotEmpty()) append('\n')
+                append("directBlock: ").append(it.name)
+            }
+            if (dolbyAtmos) {
+                if (isNotEmpty()) append('\n')
+                append("atmos: on")
+            }
+            if (opens.isNotEmpty() || failures.isNotEmpty() || blockReason != null) {
+                UsbdacSessionHost.nativeVersion()?.let {
+                    if (isNotEmpty()) append('\n')
+                    append("usbdac: ").append(sanitize(it, 32))
+                }
+            }
         }
     }
 

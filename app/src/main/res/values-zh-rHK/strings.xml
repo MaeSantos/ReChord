@@ -2008,4 +2008,27 @@
     <string name="usb_strict_clock_verification">嚴格 DAC 驗證</string>
     <string name="usb_strict_clock_verification_subtitle">拒絕無時鐘回讀或回饋同步的 DAC。保持關閉可讓一般轉接器流暢播放。已為此 DAC 儲存。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
+    <string name="bit_perfect_block_dolby_atmos">Direct USB 已暫停 · 杜比全景聲已開啟</string>
+    <string name="bit_perfect_block_permission_needed">Direct USB 等待中 · 點按授予 USB 權限</string>
+    <string name="bit_perfect_block_volume_approval">Direct USB 等待中 · 請核准固定音量</string>
+    <string name="bit_perfect_block_usb_host_unavailable">Direct USB 無法使用 · 未公開 USB 主機</string>
+    <string name="bit_perfect_block_car_projection">Bit-Perfect 已暫停 · Android Auto 運作中</string>
+    <string name="bit_perfect_block_non_usb_output">Direct USB 等待中 · 目前為非 USB 輸出</string>
+    <string name="bit_perfect_block_multichannel">Bit-Perfect 已暫停 · 環繞聲軌（&gt;2 聲道）</string>
+    <string name="bit_perfect_block_unsupported_format">Direct USB 等待中 · DAC 不支援此格式</string>
+    <string name="bit_perfect_block_temporary_hold">Direct USB 已暫停 · 輸出錯誤恢復中</string>
+    <string name="bit_perfect_block_wired_standard">有線高解析已關 · 已選標準 AudioTrack</string>
+    <string name="bit_perfect_block_native_unavailable">Direct USB 無法使用 · 缺少驅動程式庫</string>
+    <string name="turn_off_dolby_atmos">關閉杜比全景聲</string>
+    <string name="grant_usb_access">授予 USB 存取權限</string>
+    <string name="grant_usb_access_subtitle">向 Android 要求此 DAC 的 Direct USB 權限</string>
+    <string name="allow_fixed_volume_dac">允許固定音量 DAC</string>
+    <string name="allow_fixed_volume_dac_subtitle">核准滿量程輸出或改用 USB 軟件音量</string>
+    <string name="audio_settings">音訊設定</string>
+    <string name="live_audio_fidelity_title">音訊保真度</string>
+    <string name="live_audio_fidelity_idle">播放曲目以查看即時評分</string>
+    <string name="live_audio_fidelity_tap_details">點按檢視完整音訊鏈路</string>
+    <string name="usb_allow_fixed_volume_per_dac_note">此核准僅會針對此 DAC 儲存。</string>
+    <string name="usb_allow_fixed_volume_action">允許固定音量</string>
+    <string name="usb_use_software_volume_action">使用 USB 軟件音量</string>
 </resources>
