@@ -2,6 +2,7 @@ package com.music.bitchord
 
 import com.music.bitchord.auth.isQobuzGeoBlockedUrl
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.MusicSource
 import com.music.bitchord.data.sources.QobuzSource
 import com.music.bitchord.data.sources.QobuzSource.Companion.toStreamFormat
@@ -29,6 +30,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 
 class QobuzIntegrationTest {
 
@@ -263,42 +265,46 @@ class QobuzIntegrationTest {
 
     @Test
     fun `waitForAll fast-exits when Qobuz returns lossless without waiting for slow addon`() = runBlocking {
-        val target = TrackMatcher.Target(title = "Dreams", artist = "Fleetwood Mac", durationSec = 257)
-        val qobuz = FakeSource(
-            configId = "qobuz-1",
-            kind = SourceKind.QOBUZ,
-            delayMs = 40L,
-            stream = SourceStream(
-                url = "https://streaming-qobuz-std.akamaized.net/dreams.flac",
-                format = StreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000),
-                durationSec = 257,
-            ),
-        )
-        val slowAddon = FakeSource(
-            configId = "addon-slow",
-            kind = SourceKind.ADDON,
-            delayMs = 5_000L,
-            stream = SourceStream(
-                url = "https://addon.example/dreams.flac",
-                format = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100),
-                durationSec = 257,
-            ),
-        )
+        val previousAtmos = AppSettings.dolbyAtmos.value
+        AppSettings.dolbyAtmos.value = false
+        try {
+            val target = TrackMatcher.Target(title = "Dreams", artist = "Fleetwood Mac", durationSec = 257)
+            val qobuz = FakeSource(
+                configId = "qobuz-1",
+                kind = SourceKind.QOBUZ,
+                delayMs = 40L,
+                stream = SourceStream(
+                    url = "https://streaming-qobuz-std.akamaized.net/dreams.flac",
+                    format = StreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000),
+                    durationSec = 257,
+                ),
+            )
+            val slowAddon = FakeSource(
+                configId = "addon-slow",
+                kind = SourceKind.ADDON,
+                delayMs = 60_000L,
+                stream = SourceStream(
+                    url = "https://addon.example/dreams.flac",
+                    format = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100),
+                    durationSec = 257,
+                ),
+            )
 
-        val startMs = System.currentTimeMillis()
-        val winner = SourceResolver.bestAcross(
-            sources = listOf(qobuz, slowAddon),
-            target = target,
-            request = StreamRequest.Lossless,
-            waitForAll = true,
-            strictLength = true,
-            requireSharedArtist = true,
-        )
-        val elapsedMs = System.currentTimeMillis() - startMs
+            val winner = SourceResolver.bestAcross(
+                sources = listOf(qobuz, slowAddon),
+                target = target,
+                request = StreamRequest.Lossless,
+                waitForAll = true,
+                strictLength = true,
+                requireSharedArtist = true,
+            )
 
-        assertNotNull(winner)
-        assertEquals(SourceKind.QOBUZ, winner!!.first.kind)
-        assertTrue("Expected fast-exit under 2000ms, got ${elapsedMs}ms", elapsedMs < 2_000L)
+            assertNotNull(winner)
+            assertEquals(SourceKind.QOBUZ, winner!!.first.kind)
+            assertFalse("Slow addon should be cancelled instead of waited on", slowAddon.completed.get())
+        } finally {
+            AppSettings.dolbyAtmos.value = previousAtmos
+        }
     }
 
     @Test
@@ -359,6 +365,7 @@ class QobuzIntegrationTest {
         private val delayMs: Long,
         private val stream: SourceStream?,
     ) : MusicSource {
+        val completed = AtomicBoolean(false)
         override val displayName: String = kind.label
         override suspend fun health(): SourceHealth = SourceHealth.Ok()
 
@@ -369,6 +376,7 @@ class QobuzIntegrationTest {
             request: StreamRequest?,
         ): List<Song> {
             delay(delayMs)
+            completed.set(true)
             if (stream == null) return emptyList()
             val dur = stream.durationSec ?: 200
             return listOf(
