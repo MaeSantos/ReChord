@@ -1159,6 +1159,15 @@ object SourceResolver {
                         (!isBetter(held.second.format, stream.format) && rank.getValue(source) < rank.getValue(held.first))
                     if (wins) best = source to stream
                 }
+                // Fast-exit when Qobuz (rank #1) already returned a verified
+                // lossless/Hi-Res stream and Atmos is not requested — no need
+                // to keep waiting on slower addons during upgrades.
+                if (best != null && !atmosWanted() &&
+                    best.first.kind == SourceKind.QOBUZ &&
+                    best.second.format.isLossless == true
+                ) {
+                    break
+                }
                 // Playback needs the first usable answer so sound can start,
                 // EXCEPT when a signed-in Qobuz lookup is still running: hold
                 // any faster addon answer briefly (up to QOBUZ_PRIORITY_WAIT_MS)
@@ -1452,7 +1461,9 @@ object SourceResolver {
         val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
         var settleFor: SourceStream? = null
         var best: SourceStream? = null
-        for (match in ordered.take(STREAM_ATTEMPTS)) {
+        val candidates = ordered.take(STREAM_ATTEMPTS)
+        for (index in candidates.indices) {
+            val match = candidates[index]
             if (best != null) {
                 // Past the first answer, only rows that could beat it: another
                 // lossless one. An immersive answer is beaten by nothing.
@@ -1481,6 +1492,14 @@ object SourceResolver {
                 )
                 if (!compareRows) return stream
                 if (best == null || isBetter(stream.format, best.format)) best = stream
+                // Avoid sequential getFileUrl probes on duplicate Qobuz album/reissue rows
+                // once we already have 24-bit Hi-Res or no remaining candidate is Hi-Res.
+                if (source.kind == SourceKind.QOBUZ && served.isLossless == true) {
+                    val hasRemainingHiRes = candidates.drop(index + 1).any {
+                        it.sourceQuality == ModuleSource.LOSSLESS && it.sourceHiRes
+                    }
+                    if ((served.bitDepth ?: 0) >= 24 || !hasRemainingHiRes) return best
+                }
                 continue
             }
             TrackLog.d(

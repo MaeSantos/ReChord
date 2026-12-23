@@ -43,7 +43,7 @@ object QobuzAuth {
         get() = _state.value.isSignedIn
 
     val userAuthToken: String?
-        get() = store?.qobuzUserAuthToken
+        get() = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(store?.qobuzUserAuthToken)
 
     val appId: String?
         get() = store?.qobuzAppId
@@ -67,8 +67,9 @@ object QobuzAuth {
         appSecret: String? = null,
     ) {
         val authStore = store ?: return
+        val cleanToken = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(userAuthToken) ?: return
         authStore.saveQobuzSession(
-            userAuthToken = userAuthToken,
+            userAuthToken = cleanToken,
             userId = userId,
             displayName = displayName,
             subscriptionLabel = subscriptionLabel,
@@ -93,7 +94,8 @@ object QobuzAuth {
         canStream: Boolean,
     ) {
         val authStore = store ?: return
-        val token = authStore.qobuzUserAuthToken ?: return
+        val token = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(authStore.qobuzUserAuthToken)
+            ?: return
         authStore.saveQobuzSession(
             userAuthToken = token,
             userId = userId ?: authStore.qobuzUserId,
@@ -122,15 +124,20 @@ object QobuzAuth {
     }
 
     private fun refreshFromStore(authStore: AuthStore, bumpRevision: Boolean) {
-        val token = authStore.qobuzUserAuthToken
+        val rawToken = authStore.qobuzUserAuthToken
+        val token = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(rawToken)
+        if (rawToken != null && token == null) {
+            // Auto-heal corrupt placeholder token ("null", "undefined", quotes) saved by an earlier build.
+            authStore.clearQobuzSession(clearAppCredentials = false)
+        }
         val hasApp = !authStore.qobuzAppId.isNullOrBlank() && !authStore.qobuzAppSecret.isNullOrBlank()
         _state.update { current ->
             QobuzAccountState(
                 isSignedIn = !token.isNullOrBlank(),
-                userId = authStore.qobuzUserId,
-                displayName = authStore.qobuzDisplayName,
-                subscriptionLabel = authStore.qobuzSubscriptionLabel,
-                canStream = authStore.qobuzCanStream,
+                userId = if (token != null) authStore.qobuzUserId else null,
+                displayName = if (token != null) authStore.qobuzDisplayName else null,
+                subscriptionLabel = if (token != null) authStore.qobuzSubscriptionLabel else null,
+                canStream = if (token != null) authStore.qobuzCanStream else true,
                 hasAppCredentials = hasApp,
                 authRevision = if (bumpRevision) current.authRevision + 1 else current.authRevision,
             )

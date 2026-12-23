@@ -262,6 +262,78 @@ class QobuzIntegrationTest {
     }
 
     @Test
+    fun `waitForAll fast-exits when Qobuz returns lossless without waiting for slow addon`() = runBlocking {
+        val target = TrackMatcher.Target(title = "Dreams", artist = "Fleetwood Mac", durationSec = 257)
+        val qobuz = FakeSource(
+            configId = "qobuz-1",
+            kind = SourceKind.QOBUZ,
+            delayMs = 40L,
+            stream = SourceStream(
+                url = "https://streaming-qobuz-std.akamaized.net/dreams.flac",
+                format = StreamFormat(codec = "flac", bitDepth = 24, sampleRateHz = 96_000),
+                durationSec = 257,
+            ),
+        )
+        val slowAddon = FakeSource(
+            configId = "addon-slow",
+            kind = SourceKind.ADDON,
+            delayMs = 5_000L,
+            stream = SourceStream(
+                url = "https://addon.example/dreams.flac",
+                format = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100),
+                durationSec = 257,
+            ),
+        )
+
+        val startMs = System.currentTimeMillis()
+        val winner = SourceResolver.bestAcross(
+            sources = listOf(qobuz, slowAddon),
+            target = target,
+            request = StreamRequest.Lossless,
+            waitForAll = true,
+            strictLength = true,
+            requireSharedArtist = true,
+        )
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertNotNull(winner)
+        assertEquals(SourceKind.QOBUZ, winner!!.first.kind)
+        assertTrue("Expected fast-exit under 2000ms, got ${elapsedMs}ms", elapsedMs < 2_000L)
+    }
+
+    @Test
+    fun `QobuzTrack toSong uses LOSSLESS tag so Hi-Res ranks ahead of CD and preserves explicit and isrc`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val cd = json.decodeFromString(
+            QobuzTrack.serializer(),
+            """{"id":1,"title":"Dreams","duration":257,"parental_warning":false,"isrc":"USRH10400001","maximum_bit_depth":16,"maximum_sampling_rate":44.1,"performer":{"name":"Fleetwood Mac"}}""",
+        )
+        val hiRes = json.decodeFromString(
+            QobuzTrack.serializer(),
+            """{"id":2,"title":"Dreams","duration":257,"parental_warning":true,"isrc":"USRH10400002","hires":true,"maximum_bit_depth":24,"maximum_sampling_rate":96.0,"performer":{"name":"Fleetwood Mac"}}""",
+        )
+
+        assertEquals(false, cd.parentalWarning)
+        assertEquals("USRH10400001", cd.isrc)
+        assertEquals(true, hiRes.parentalWarning)
+        assertEquals("USRH10400002", hiRes.isrc)
+
+        val cdSong = with(QobuzSource) { cd.toSong("qobuz-1") }
+        val hiResSong = with(QobuzSource) { hiRes.toSong("qobuz-1") }
+
+        assertEquals(com.music.bitchord.data.sources.ModuleSource.LOSSLESS, cdSong.sourceQuality)
+        assertEquals(com.music.bitchord.data.sources.ModuleSource.LOSSLESS, hiResSong.sourceQuality)
+        assertFalse(cdSong.sourceHiRes)
+        assertTrue(hiResSong.sourceHiRes)
+        assertEquals(false, cdSong.isExplicit)
+        assertEquals(true, hiResSong.isExplicit)
+
+        val target = TrackMatcher.Target(title = "Dreams", artist = "Fleetwood Mac", durationSec = 257)
+        val ordered = SourceResolver.preferred(listOf(cdSong, hiResSong), target, wantsLossless = true)
+        assertEquals(hiResSong.videoId, ordered.first().videoId)
+    }
+
+    @Test
     fun `AudioCache gates Origin QOBUZ on qobuzEnabled flag`() {
         assertTrue(
             AudioCache.isAllowedCachedOrigin(

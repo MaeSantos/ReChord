@@ -132,7 +132,8 @@ data class QobuzTrack(
     @SerialName("hires_streamable") val hiresStreamable: Boolean = false,
     @SerialName("maximum_bit_depth") val maximumBitDepth: Int? = null,
     @SerialName("maximum_sampling_rate") val maximumSamplingRate: Double? = null,
-    val parentalWarning: Boolean = false,
+    @SerialName("parental_warning") val parentalWarning: Boolean? = null,
+    val isrc: String? = null,
     val performer: QobuzArtist? = null,
     val album: QobuzAlbum? = null,
 ) {
