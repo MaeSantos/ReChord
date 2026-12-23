@@ -5,9 +5,6 @@ on:
     branches:
       - main
       - develop
-      - 'feat/**'
-      - 'feature/**'
-      - 'fix/**'
   pull_request:
     branches:
       - main
@@ -48,6 +45,24 @@ jobs:
           if [ -n "$LISTEN_TOGETHER_SERVER" ]; then
             echo "LISTEN_TOGETHER_SERVER=$LISTEN_TOGETHER_SERVER" >> local.properties
           fi
+
+      - name: Use Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-central-mirror.init.gradle.kts" <<'EOF'
+          gradle.settingsEvaluated {
+              pluginManagement.repositories.all {
+                  if (this is MavenArtifactRepository && url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                      setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+              dependencyResolutionManagement.repositories.all {
+                  if (this is MavenArtifactRepository && url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                      setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          EOF
 
       - run: chmod +x gradlew
 
@@ -91,6 +106,24 @@ jobs:
           if [ -n "$LISTEN_TOGETHER_SERVER" ]; then
             echo "LISTEN_TOGETHER_SERVER=$LISTEN_TOGETHER_SERVER" >> local.properties
           fi
+
+      - name: Use Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-central-mirror.init.gradle.kts" <<'EOF'
+          gradle.settingsEvaluated {
+              pluginManagement.repositories.all {
+                  if (this is MavenArtifactRepository && url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                      setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+              dependencyResolutionManagement.repositories.all {
+                  if (this is MavenArtifactRepository && url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                      setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          EOF
 
       - run: chmod +x gradlew
 
