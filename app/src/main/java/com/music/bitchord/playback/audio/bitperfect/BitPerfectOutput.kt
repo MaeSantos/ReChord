@@ -177,6 +177,7 @@ internal object BitPerfectOutput {
     const val NO_ANDROID_MIXER_PROFILE = "no_android_mixer_profile"
     const val ANDROID_MIXER_FORMAT_MISMATCH = "android_mixer_format_mismatch"
     const val ANDROID_MIXER_REJECTED = "android_mixer_rejected"
+    const val DIRECT_ROUTED_TO_MIXER = "direct_routed_to_mixer"
     private const val MAX_RATE_ATTEMPTS = 3
     /** How long a stopped Direct USB stream may wait for the next one. */
     private const val PARK_MS = 1_500L
@@ -291,6 +292,8 @@ internal object BitPerfectOutput {
 
     private const val ROUTE_CHECK_INTERVAL_MS = 1_000L
     private const val CAPABILITY_PREFS = "rechord_dac_capabilities"
+    private const val WIRED_CAP_PREFIX = "wired_v2_"
+    private const val LEGACY_WIRED_CAP_PREFIX = "wired_"
     private const val MEMORY_PREFS = "rechord_dac_memory"
     private const val LEGACY_VOLUME_PREFIX = "usb_sw_vol_"
     private const val USB_DSD_CAP_PREFIX = "usb_dsd_"
@@ -315,7 +318,7 @@ internal object BitPerfectOutput {
 
     private fun loadWiredCapabilities(context: Context, key: String): WiredCapabilities? {
         val encoded = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-            .getString("wired_$key", null) ?: return null
+            .getString("$WIRED_CAP_PREFIX$key", null) ?: return null
         var aaudio = false
         val rates = LinkedHashMap<Int, Set<Int>>()
         for (part in encoded.split(';')) {
@@ -338,7 +341,8 @@ internal object BitPerfectOutput {
             }
         }
         context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE).edit()
-            .putString("wired_${caps.key}", encoded)
+            .putString("$WIRED_CAP_PREFIX${caps.key}", encoded)
+            .remove("$LEGACY_WIRED_CAP_PREFIX${caps.key}")
             .apply()
     }
 
@@ -367,8 +371,9 @@ internal object BitPerfectOutput {
         probingWiredKey = key
         val app = context.applicationContext
         probeExecutor.execute {
+            val profile = DeviceProfiles.forWiredJack(wired.productName?.toString().orEmpty())
             val directMap = if (Build.VERSION.SDK_INT >= 29) {
-                DirectAudioTrackTransport.probeCapabilities()
+                DirectAudioTrackTransport.probeCapabilities(allowFloat = profile.allowFloatDirectPcm)
             } else {
                 emptyMap()
             }
@@ -492,9 +497,14 @@ internal object BitPerfectOutput {
             BitPerfectMode.OFF -> false
             BitPerfectMode.USB_ANDROID -> Build.VERSION.SDK_INT >= 34 && audio != null && androidUsb != null && (
                 !MixerTransport.bitPerfectProfiles(audio, androidUsb).isNullOrEmpty() ||
-                    (mediaTargetsUsb(audio) && DirectAudioTrackTransport.candidateDepths().any {
-                        DirectAudioTrackTransport.supports(48_000, 2, it) ||
-                            DirectAudioTrackTransport.supports(44_100, 2, it)
+                    (mediaTargetsUsb(audio) && run {
+                        val allowFloat = DeviceProfiles.forUsbOutput(
+                            androidUsb.productName?.toString().orEmpty(),
+                        ).allowFloatDirectPcm
+                        DirectAudioTrackTransport.candidateDepths(allowFloat = allowFloat).any {
+                            DirectAudioTrackTransport.supports(48_000, 2, it, allowFloat = allowFloat) ||
+                                DirectAudioTrackTransport.supports(44_100, 2, it, allowFloat = allowFloat)
+                        }
                     }) ||
                     (androidWarmupSince()?.let { it in 0 until AndroidWarmup.WINDOW_MS } == true)
                 )
@@ -1266,7 +1276,12 @@ internal object BitPerfectOutput {
         return base.copy(
             mixerExact = mixer[0],
             mixerConverted = mixer[1],
-            directDepths = directDepths(listOf(format.sampleRate), format.channels, cached = null),
+            directDepths = directDepths(
+                listOf(format.sampleRate),
+                format.channels,
+                cached = null,
+                allowFloat = base.profile.allowFloatDirectPcm,
+            ),
             nativeDepths = nativeDepths(device),
         )
     }
@@ -1296,7 +1311,7 @@ internal object BitPerfectOutput {
         }
         return base.copy(
             aaudioExclusive = caps?.aaudioExclusiveSupported,
-            directDepths = directDepths(rates, format.channels, cached),
+            directDepths = directDepths(rates, format.channels, cached, allowFloat = profile.allowFloatDirectPcm),
         )
     }
 
@@ -1342,8 +1357,14 @@ internal object BitPerfectOutput {
             mixer = mixer,
             encodings = device?.encodings?.map(OutputDiagnostics::encodingName).orEmpty(),
             profiles = profiles,
-            directDepths = directDepths(listOf(format.sampleRate), format.channels, cached = null)[format.sampleRate]
-                .orEmpty(),
+            directDepths = directDepths(
+                listOf(format.sampleRate),
+                format.channels,
+                cached = null,
+                allowFloat = DeviceProfiles.forUsbOutput(
+                    device?.productName?.toString().orEmpty(),
+                ).allowFloatDirectPcm,
+            )[format.sampleRate].orEmpty(),
             opened = transport.outputBits.takeIf { transport.driver == BitPerfectDriver.DIRECT_PCM },
             rateListed = rateListed,
             volume = "${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}",
@@ -1352,12 +1373,17 @@ internal object BitPerfectOutput {
     }
 
     /** What Direct PCM offers at each of [rates]; a probed capability is trusted over a new query. */
-    private fun directDepths(rates: List<Int>, channels: Int, cached: Map<Int, Set<Int>>?): Map<Int, Set<Int>> {
+    private fun directDepths(
+        rates: List<Int>,
+        channels: Int,
+        cached: Map<Int, Set<Int>>?,
+        allowFloat: Boolean = true,
+    ): Map<Int, Set<Int>> {
         if (Build.VERSION.SDK_INT < 29) return emptyMap()
         return rates.associateWith { rate ->
-            DirectAudioTrackTransport.candidateDepths().filterTo(LinkedHashSet()) { bits ->
+            DirectAudioTrackTransport.candidateDepths(allowFloat = allowFloat).filterTo(LinkedHashSet()) { bits ->
                 cached?.get(rate)?.contains(bits) == true ||
-                    DirectAudioTrackTransport.supports(rate, channels, bits)
+                    DirectAudioTrackTransport.supports(rate, channels, bits, allowFloat = allowFloat)
             }
         }
     }
@@ -1570,8 +1596,11 @@ internal object BitPerfectOutput {
             null
         }
         val probe = if (Build.VERSION.SDK_INT >= 29) {
-            DirectAudioTrackTransport.candidateDepths().associateWith {
-                DirectAudioTrackTransport.supports(format.sampleRate, format.channels, it)
+            val allowFloat = DeviceProfiles.forUsbOutput(
+                device?.productName?.toString().orEmpty(),
+            ).allowFloatDirectPcm
+            DirectAudioTrackTransport.candidateDepths(allowFloat = allowFloat).associateWith {
+                DirectAudioTrackTransport.supports(format.sampleRate, format.channels, it, allowFloat = allowFloat)
             }
         } else {
             emptyMap()
@@ -1905,9 +1934,12 @@ internal object BitPerfectOutput {
         val hasMixer = Build.VERSION.SDK_INT >= 34 &&
             !MixerTransport.bitPerfectProfiles(audio, usbAudio).isNullOrEmpty()
         if (hasMixer) return false
-        val hasDirect = DirectAudioTrackTransport.candidateDepths().any { depth ->
-            DirectAudioTrackTransport.supports(48_000, 2, depth) ||
-                DirectAudioTrackTransport.supports(44_100, 2, depth)
+        val allowFloat = DeviceProfiles.forUsbOutput(
+            usbAudio.productName?.toString().orEmpty(),
+        ).allowFloatDirectPcm
+        val hasDirect = DirectAudioTrackTransport.candidateDepths(allowFloat = allowFloat).any { depth ->
+            DirectAudioTrackTransport.supports(48_000, 2, depth, allowFloat = allowFloat) ||
+                DirectAudioTrackTransport.supports(44_100, 2, depth, allowFloat = allowFloat)
         }
         return !hasDirect
     }
@@ -2017,19 +2049,29 @@ internal object BitPerfectOutput {
                 } else {
                     MixerTransport.usbDevice(audio)
                 } ?: throw BitPerfectTransportException("exclusive_unavailable", kind = FailureKind.ROUTE_CHANGED)
-                val profile = if (wired) inputs.device.wired?.profile else inputs.device.androidUsb?.profile
+                val resolvedProfile = requireNotNull(
+                    if (wired) inputs.device.wired?.profile else inputs.device.androidUsb?.profile,
+                )
+                val routing = DirectRouting.of(
+                    wired,
+                    usbAttached = MixerTransport.usbDevice(audio) != null ||
+                        UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null,
+                    competing = inputs.device.hasBluetooth || inputs.device.selectedOutputKind != null,
+                )
+                val cachedWiredDepth = wired &&
+                    candidate.channels == 2 &&
+                    wiredCapabilities?.takeIf { it.key == wiredKey(device) }
+                        ?.directRatesByDepth?.get(candidate.sampleRate)?.contains(candidate.bits) == true
                 DirectAudioTrackTransport.open(
                     device = device,
                     rate = candidate.sampleRate,
                     channels = candidate.channels,
                     bits = candidate.bits,
-                    routing = DirectRouting.of(
-                        wired,
-                        usbAttached = MixerTransport.usbDevice(audio) != null ||
-                            UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null,
-                        competing = inputs.device.hasBluetooth || inputs.device.selectedOutputKind != null,
-                    ),
-                    progressTimeoutMs = requireNotNull(profile).progressTimeoutMs,
+                    routing = routing,
+                    progressTimeoutMs = resolvedProfile.progressTimeoutMs,
+                    allowFloat = resolvedProfile.allowFloatDirectPcm,
+                    allowCachedFallback = cachedWiredDepth && routing == DirectRouting.REQUESTED,
+                    unresolvedKind = DirectAudioTrackTransport.unresolvedFailureKind(cachedWiredDepth),
                 )
             }
         }

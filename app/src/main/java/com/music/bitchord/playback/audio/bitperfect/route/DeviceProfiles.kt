@@ -10,6 +10,11 @@ internal data class DeviceProfile(
     val preferDirectPcm: Boolean = false,
     /** How long an AudioTrack may go without presenting frames before the route is abandoned. */
     val progressTimeoutMs: Long = 1_500L,
+    /**
+     * Whether Direct PCM may probe and open `ENCODING_PCM_FLOAT` as a 24-bit container.
+     * False on devices whose `direct_pcm` HAL only accepts integer PCM (e.g. LG Quad DAC).
+     */
+    val allowFloatDirectPcm: Boolean = true,
 )
 
 internal object DeviceProfiles {
@@ -17,14 +22,17 @@ internal object DeviceProfiles {
     private val usbOverrides = emptyMap<String, DeviceProfile>()
 
     /**
-     * LG Quad DAC phones expose ESS `direct_pcm` on 24/32-bit (or Float32 on Android 10-11),
-     * while 16-bit/44.1 kHz often routes to the 48 kHz primary mixer and AAudio MMAP Exclusive
-     * is commonly unsupported. Widening 16-bit losslessly to 24/32-bit unlocks direct HAL routing.
+     * LG Quad DAC phones expose ESS `direct_pcm` on integer PCM only (`PCM_16_BIT`,
+     * `PCM_8_24_BIT`, `PCM_24_BIT_PACKED`, `PCM_32_BIT` — verified on LM-V500N audio policy),
+     * never `PCM_FLOAT`. On Android 12+ (API 31+), widening 16-bit losslessly to integer 24/32-bit
+     * avoids the 48 kHz primary mixer; on Android 10-11 (API 29-30), public `AudioFormat` lacks
+     * integer 24/32-bit encodings so `PCM_FLOAT` must stay disabled to prevent silent mixer fallback.
      */
     private val LG_QUAD_DAC_PROFILE = DeviceProfile(
         depthOrder = listOf(24, 32, 16),
         preferDirectPcm = true,
         progressTimeoutMs = 2_000L,
+        allowFloatDirectPcm = false,
     )
 
     /** Dedicated Android Hi-Res DAPs expose `direct_pcm` HALs and often omit AAudio Exclusive. */

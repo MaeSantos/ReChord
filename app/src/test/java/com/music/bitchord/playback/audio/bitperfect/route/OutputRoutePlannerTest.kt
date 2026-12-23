@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio.bitperfect.route
 
 import android.media.AudioFormat
+import android.media.AudioTrack
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioRouting
@@ -11,6 +12,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.DIRECT_PCM
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.USB_DIRECT
 import com.music.bitchord.playback.audio.bitperfect.DirectAudioTrackTransport
 import com.music.bitchord.playback.audio.bitperfect.DirectRouting
+import com.music.bitchord.playback.audio.bitperfect.FailureKind
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -299,20 +301,29 @@ class OutputRoutePlannerTest {
     @Test fun lgQuadDacAndDapAutoProfilesPreferDirectPcmWithAaudioFallback() {
         val lg = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-V600")
         assertTrue(lg.preferDirectPcm)
+        assertFalse(lg.allowFloatDirectPcm)
         assertEquals(listOf(24, 32, 16), lg.depthOrder)
+
+        val v50 = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-V500N")
+        assertTrue(v50.preferDirectPcm)
+        assertFalse(v50.allowFloatDirectPcm)
 
         val v30 = DeviceProfiles.forWiredJack("Headset", manufacturer = "lge", model = "LG-H930")
         assertTrue(v30.preferDirectPcm)
+        assertFalse(v30.allowFloatDirectPcm)
 
         val fiio = DeviceProfiles.forWiredJack("Headset", manufacturer = "FiiO", model = "M11 Plus")
         assertTrue(fiio.preferDirectPcm)
+        assertTrue(fiio.allowFloatDirectPcm)
         assertNull(fiio.depthOrder)
 
         val walkman = DeviceProfiles.forWiredJack("Headset", manufacturer = "Sony", model = "NW-A306")
         assertTrue(walkman.preferDirectPcm)
+        assertTrue(walkman.allowFloatDirectPcm)
 
         val standardPhone = DeviceProfiles.forWiredJack("Headset", manufacturer = "Google", model = "Pixel 9")
         assertFalse(standardPhone.preferDirectPcm)
+        assertTrue(standardPhone.allowFloatDirectPcm)
 
         val nonQuadLg = DeviceProfiles.forWiredJack("Headset", manufacturer = "LGE", model = "LM-K410")
         assertFalse(nonQuadLg.preferDirectPcm)
@@ -325,46 +336,177 @@ class OutputRoutePlannerTest {
 
         val externalUsb = DeviceProfiles.forUsbOutput("iBasso DC04U")
         assertFalse(externalUsb.preferDirectPcm)
+        assertTrue(externalUsb.allowFloatDirectPcm)
 
-        // LG Quad DAC in AUTO mode tries 24/32/16-bit Direct PCM before AAudio Exclusive for 16-bit tracks.
+        // LG Quad DAC in AUTO mode tries 24/32/16-bit Direct PCM before AAudio Exclusive on API 31+.
         val lgJack = wired.copy(
             aaudioExclusive = true,
             directDepths = linkedMapOf(44_100 to setOf(16, 24, 32)),
             profile = lg,
         )
-        val lgInputs = inputs(sdk = 30, jack = lgJack, driver = WiredHiResDriver.AUTO, bits = 16).let {
+        val lgInputs = inputs(sdk = 31, jack = lgJack, driver = WiredHiResDriver.AUTO, bits = 16).let {
             it.copy(format = it.format.copy(sampleRate = 44_100))
         }
         assertEquals(
             listOf(DIRECT_PCM to 24, DIRECT_PCM to 32, DIRECT_PCM to 16, AAUDIO_EXCLUSIVE to 16),
             route(lgInputs),
         )
+
+        // LG Quad DAC on Android 10 (API 29) only exposes 16-bit Direct PCM (no PCM_FLOAT):
+        // a 24-bit 96 kHz track skips Direct PCM and falls back cleanly without fake Direct PCM.
+        val lgApi29Jack = wired.copy(
+            aaudioExclusive = false,
+            directDepths = linkedMapOf(96_000 to setOf(16)),
+            profile = v50,
+        )
+        assertEquals(
+            emptyList<Pair<BitPerfectDriver, Int>>(),
+            route(inputs(sdk = 29, jack = lgApi29Jack, driver = WiredHiResDriver.AUTO, bits = 24)),
+        )
+        assertEquals(
+            listOf(DIRECT_PCM to 16),
+            route(inputs(sdk = 29, jack = lgApi29Jack, driver = WiredHiResDriver.AUTO, bits = 16)),
+        )
     }
 
-    @Test fun directPcmEncodingsAllowFloatFallbackOnApi31AndUp() {
+    @Test fun directPcmEncodingsAndDepthsRespectAllowFloatAndSdk() {
+        assertEquals(listOf(16, 24), DirectAudioTrackTransport.candidateDepths(sdkInt = 29, allowFloat = true))
+        assertEquals(listOf(16), DirectAudioTrackTransport.candidateDepths(sdkInt = 29, allowFloat = false))
+        assertEquals(listOf(16, 24, 32), DirectAudioTrackTransport.candidateDepths(sdkInt = 31, allowFloat = false))
+
         assertEquals(
             listOf(AudioFormat.ENCODING_PCM_FLOAT),
-            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 29),
-        )
-        assertEquals(
-            listOf(AudioFormat.ENCODING_PCM_FLOAT),
-            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 30),
-        )
-        assertEquals(
-            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
-            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 31),
-        )
-        assertEquals(
-            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
-            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 34),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 29, allowFloat = true),
         )
         assertEquals(
             emptyList<Int>(),
-            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 30),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 29, allowFloat = false),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 30, allowFloat = true),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 30, allowFloat = false),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 31, allowFloat = true),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 31, allowFloat = false),
+        )
+        assertEquals(
+            listOf(AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT),
+            DirectAudioTrackTransport.candidateEncodingsForBits(24, sdkInt = 34, allowFloat = true),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 30, allowFloat = true),
         )
         assertEquals(
             listOf(AudioFormat.ENCODING_PCM_32BIT),
-            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 31),
+            DirectAudioTrackTransport.candidateEncodingsForBits(32, sdkInt = 31, allowFloat = false),
         )
+    }
+
+    @Test fun directPcmDetectsSilentMixerPerformanceModeDowngrade() {
+        assertFalse(DirectAudioTrackTransport.isMixerDowngraded(AudioTrack.PERFORMANCE_MODE_NONE))
+        assertTrue(DirectAudioTrackTransport.isMixerDowngraded(AudioTrack.PERFORMANCE_MODE_POWER_SAVING))
+        assertTrue(DirectAudioTrackTransport.isMixerDowngraded(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY))
+    }
+
+    @Test fun directPcmBufferStaysBelowDeepBufferThresholdWhenMinimumAllows() {
+        val rate = 96_000
+        val frameBytes = 6 // 24-bit packed stereo
+        val deepBufferThreshold = (rate * 100 / 1_000) * frameBytes // 100 ms = 57,600 B
+
+        // Typical HAL min (~20 ms): targets 90 ms, strictly below 100 ms and frame-aligned.
+        val typical = DirectAudioTrackTransport.directBufferBytes(rate, frameBytes, minimumBytes = 11_520)
+        assertEquals(0, typical % frameBytes)
+        assertEquals((rate * 90 / 1_000) * frameBytes, typical)
+        assertTrue(typical < deepBufferThreshold)
+
+        // Larger HAL min (~60 ms) where 2x would exceed 100 ms: caps below 100 ms while >= min.
+        val largerMin = 34_560
+        val capped = DirectAudioTrackTransport.directBufferBytes(rate, frameBytes, minimumBytes = largerMin)
+        assertEquals(0, capped % frameBytes)
+        assertTrue(capped >= largerMin)
+        assertTrue(capped < deepBufferThreshold)
+
+        // HAL min already >= 100 ms (120 ms): preserves >= min so AudioTrack never rejects the buffer.
+        val hugeMin = 69_120
+        val preserved = DirectAudioTrackTransport.directBufferBytes(rate, frameBytes, minimumBytes = hugeMin)
+        assertEquals(0, preserved % frameBytes)
+        assertTrue(preserved >= hugeMin)
+
+        // Unaligned HAL min just below 100 ms rounds up cleanly while respecting >= min.
+        val unalignedMin = 57_595
+        val unaligned = DirectAudioTrackTransport.directBufferBytes(rate, frameBytes, minimumBytes = unalignedMin)
+        assertEquals(0, unaligned % frameBytes)
+        assertTrue(unaligned >= unalignedMin)
+    }
+
+    @Test fun directPcmResolveOpenEncodingOnlyFallsBackWhenCachedWiredRequested() {
+        // Without allowCachedFallback, a negative live query rejects instead of blindly opening.
+        assertNull(
+            DirectAudioTrackTransport.resolveOpenEncoding(
+                bits = 24,
+                sdkInt = 31,
+                allowFloat = false,
+                allowCachedFallback = false,
+                resolveLive = { null },
+                buildFormat = { "fmt:$it" },
+            ),
+        )
+
+        // With allowCachedFallback (wired REQUESTED while USB is active), uses first allowed encoding.
+        assertEquals(
+            AudioFormat.ENCODING_PCM_24BIT_PACKED to "fmt:${AudioFormat.ENCODING_PCM_24BIT_PACKED}",
+            DirectAudioTrackTransport.resolveOpenEncoding(
+                bits = 24,
+                sdkInt = 31,
+                allowFloat = false,
+                allowCachedFallback = true,
+                resolveLive = { null },
+                buildFormat = { "fmt:$it" },
+            ),
+        )
+
+        // Even with allowCachedFallback, allowFloat = false on SDK 29 still refuses 24-bit Float.
+        assertNull(
+            DirectAudioTrackTransport.resolveOpenEncoding(
+                bits = 24,
+                sdkInt = 29,
+                allowFloat = false,
+                allowCachedFallback = true,
+                resolveLive = { null },
+                buildFormat = { "fmt:$it" },
+            ),
+        )
+
+        // Live approval always wins over cached fallback.
+        assertEquals(
+            AudioFormat.ENCODING_PCM_FLOAT to "live",
+            DirectAudioTrackTransport.resolveOpenEncoding(
+                bits = 24,
+                sdkInt = 31,
+                allowFloat = true,
+                allowCachedFallback = true,
+                resolveLive = { AudioFormat.ENCODING_PCM_FLOAT to "live" },
+                buildFormat = { "fmt:$it" },
+            ),
+        )
+
+        // Cached wired depth that fails a live query (e.g. Bluetooth active) must fail transiently (IO),
+        // never permanently (FORMAT_REJECTED) in rechord_dac_memory.
+        assertEquals(FailureKind.IO, DirectAudioTrackTransport.unresolvedFailureKind(cachedWiredDepth = true))
+        assertEquals(FailureKind.FORMAT_REJECTED, DirectAudioTrackTransport.unresolvedFailureKind(cachedWiredDepth = false))
+
+        // Mixer downgrade when setPreferredDevice was refused under REQUESTED must also stay transient (IO).
+        assertEquals(FailureKind.FORMAT_REJECTED, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = true))
+        assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = false))
     }
 }
