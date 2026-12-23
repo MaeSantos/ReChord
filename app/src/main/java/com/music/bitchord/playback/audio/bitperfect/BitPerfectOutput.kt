@@ -44,6 +44,7 @@ import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacNativeGuard
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionHost
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionOptions
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSilentKeepAlive
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -226,8 +227,11 @@ internal object BitPerfectOutput {
             audio?.let(ExclusiveTransport::wiredHiResDevice) != null
     }
 
-    /** Fed by the session player; read by the sinks. */
-    val focus = FocusHandoff()
+    /** Fed by the session player; read by the sinks. Releases parked USB claims immediately on focus loss. */
+    val focus = FocusHandoff(onTaken = {
+        val held = synchronized(this) { detachParkedLocked() }
+        closeParkedAsync(held)
+    })
 
     private var watching = false
 
@@ -650,10 +654,23 @@ internal object BitPerfectOutput {
 
             override fun discardParked(requester: Any) = this@BitPerfectOutput.discardParked(requester)
 
-            override fun audioTakenByAnotherApp() = focus.taken
+            override fun audioTakenByAnotherApp() = focus.taken || isAnotherAppPlayingMedia(app)
 
             override fun listenerActions() = focus.listenerActions
         }
+    }
+
+    /**
+     * Detects another app playing media while ReChord is genuinely paused (`playWhenReady == false`,
+     * not a mid-track network rebuffer) so the USB DAC is handed back quickly instead of waiting
+     * for the 60 s idle timer. Ignores [AudioManager.isMusicActive] while our own silent keep-alive
+     * track is active or within its 500 ms post-pause settle window.
+     */
+    private fun isAnotherAppPlayingMedia(context: Context): Boolean {
+        if (!focus.playerPaused) return false
+        if (UsbdacSilentKeepAlive.isActiveOrRecentlyStopped()) return false
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        return runCatching { audio.isMusicActive }.getOrDefault(false)
     }
 
     /** Fixed-volume approval belongs to a DAC, never to a global setting. */
@@ -1819,6 +1836,9 @@ internal object BitPerfectOutput {
                 },
                 softwareVolume = AppSettings.usbSoftwareVolume.value,
                 options = options,
+                keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
+                    ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER },
                 dsdBitRate = format.dsdBitRate,
                 requestedDsdMode = requestedDsdMode,
             ).also { direct ->

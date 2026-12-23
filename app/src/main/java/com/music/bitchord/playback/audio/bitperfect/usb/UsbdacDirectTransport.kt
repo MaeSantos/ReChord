@@ -7,6 +7,8 @@ package com.music.bitchord.playback.audio.bitperfect.usb
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import android.media.AudioDeviceInfo
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.music.bitchord.data.AppDiagnostics
@@ -75,6 +77,7 @@ internal class UsbdacDirectTransport private constructor(
     initialSoftwareLevel: Float,
     private val dsdBitRate: Int?,
     private val options: UsbdacSessionOptions,
+    private val keepAliveSpeaker: AudioDeviceInfo?,
 ) : BitPerfectTransport {
 
     val softwareVolume: Boolean =
@@ -99,7 +102,8 @@ internal class UsbdacDirectTransport private constructor(
     }
     override val wireIsFloat: Boolean =
         dsdMode == DsdTransportMode.NONE && format.encoding == StreamEncoding.PCM_FLOAT32
-    override val bufferSizeFrames: Long = maxOf(1L, (sampleRate * 250L) / 1_000L)
+    override val bufferSizeFrames: Long =
+        maxOf(1L, (sampleRate.toLong() * UsbdacSessionHost.ringTargetMs(options.bufferProfile)) / 1_000L)
     override val generation: Long = nextTransportGeneration()
 
     val volume: HardwareVolumeSnapshot?
@@ -160,6 +164,7 @@ internal class UsbdacDirectTransport private constructor(
     private var lastStatsAtMs = 0L
     private var lastReportedUnderruns = 0L
     private var lastReportedLost = 0L
+    private var lastReportedStalls = 0L
 
     // Native DSD wire-word accumulator: DacStream.write expects multiples of channels * subslotBytes.
     private val nativeDsdWordBytes = if (dsdMode == DsdTransportMode.NATIVE_DSD) {
@@ -279,14 +284,22 @@ internal class UsbdacDirectTransport private constructor(
     override fun play() {
         if (closed || parked || failure != null || playing) return
         playing = true
-        runCatching { output.play() }.onFailure { error ->
-            latchStreamThrowable(error)
-        }
+        runCatching { output.play() }
+            .onSuccess {
+                UsbdacSilentKeepAlive.start(generation, keepAliveSpeaker)
+                UsbdacHintSession.start(generation, Process.myTid())
+            }
+            .onFailure { error ->
+                playing = false
+                latchStreamThrowable(error)
+            }
     }
 
     override fun pause() {
         if (closed || parked) return
         playing = false
+        UsbdacSilentKeepAlive.pause(generation)
+        UsbdacHintSession.stop(generation)
         runCatching { output.pause() }.onFailure { error ->
             latchStreamThrowable(error)
         }
@@ -295,6 +308,8 @@ internal class UsbdacDirectTransport private constructor(
     override fun flush() {
         if (closed || parked) return
         playing = false
+        UsbdacSilentKeepAlive.pause(generation)
+        UsbdacHintSession.stop(generation)
         acceptedFrames = 0L
         finalFrame = null
         pendingNativeDrain = false
@@ -428,6 +443,8 @@ internal class UsbdacDirectTransport private constructor(
         if (closed || detached || failure != null || session.state.value == DacState.LOST) return false
         parked = true
         playing = false
+        UsbdacSilentKeepAlive.pause(generation)
+        UsbdacHintSession.stop(generation)
         eventJob.cancel()
         closeStreamOnly()
         return true
@@ -457,6 +474,7 @@ internal class UsbdacDirectTransport private constructor(
             deviceName = deviceName,
             usbIds = usbIds,
             options = options,
+            keepAliveSpeaker = keepAliveSpeaker,
         )
         opened.releaseLevel = releaseLevel
         // Ownership of `session` transferred to the new transport instance.
@@ -471,6 +489,8 @@ internal class UsbdacDirectTransport private constructor(
         closed = true
         parked = false
         playing = false
+        UsbdacSilentKeepAlive.release(generation)
+        UsbdacHintSession.stop(generation)
         eventJob.cancel()
         eventScope.cancel()
         closeStreamOnly()
@@ -549,6 +569,25 @@ internal class UsbdacDirectTransport private constructor(
     }
 
     private fun recordDiagnosticsFromStats(stats: DacStreamStats) {
+        if (playing) {
+            UsbdacHintSession.pulse(
+                generation = generation,
+                nowNs = System.nanoTime(),
+                lastTurnaroundUs = stats.lastTurnaroundUs,
+                underruns = stats.underruns,
+                lostFrames = stats.lostFrames,
+                workerGapOver50ms = stats.workerGapOver50ms,
+            )
+        }
+        if (stats.workerGapOver50ms > lastReportedStalls) {
+            lastReportedStalls = stats.workerGapOver50ms
+            if (playing) {
+                UsbdacSilentKeepAlive.enableOnSchedulerStall(generation, keepAliveSpeaker)
+            }
+            AppDiagnostics.recordUsb(
+                "USB scheduler stall: usb=$usbIds gapsOver50ms=${stats.workerGapOver50ms} maxGapMs=${stats.maxWorkerGapUs / 1_000L}",
+            )
+        }
         if (shouldReportUsbUnderruns(stats.underruns, lastReportedUnderruns)) {
             lastReportedUnderruns = stats.underruns
             AppDiagnostics.recordUsb(
@@ -632,6 +671,7 @@ internal class UsbdacDirectTransport private constructor(
             savedLevel: (VolumeKind) -> Float?,
             softwareVolume: Boolean,
             options: UsbdacSessionOptions,
+            keepAliveSpeaker: AudioDeviceInfo? = null,
             dsdBitRate: Int? = null,
             requestedDsdMode: DsdTransportMode = DsdTransportMode.NONE,
         ): UsbdacDirectTransport {
@@ -676,6 +716,7 @@ internal class UsbdacDirectTransport private constructor(
                     deviceName = name,
                     usbIds = usbIds,
                     options = sessionOptions,
+                    keepAliveSpeaker = keepAliveSpeaker,
                 )
             } catch (error: Throwable) {
                 runCatching { session.close(HandBack.RESTORE_ORIGINAL) }
@@ -704,6 +745,7 @@ internal class UsbdacDirectTransport private constructor(
             deviceName: String,
             usbIds: String,
             options: UsbdacSessionOptions,
+            keepAliveSpeaker: AudioDeviceInfo?,
         ): UsbdacDirectTransport {
             val resolvedFormat = negotiateBestFormat(
                 session = session,
@@ -745,6 +787,7 @@ internal class UsbdacDirectTransport private constructor(
                 initialSoftwareLevel = initialSoftwareLevel,
                 dsdBitRate = dsdBitRate,
                 options = options,
+                keepAliveSpeaker = keepAliveSpeaker,
             )
         }
 

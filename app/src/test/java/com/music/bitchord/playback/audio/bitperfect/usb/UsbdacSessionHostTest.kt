@@ -68,7 +68,13 @@ class UsbdacSessionHostTest {
         assertTrue(config.allowUnsynchronizedAsync)
         assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), config.startupVolume)
         assertEquals(HandBack.RESTORE_ORIGINAL, config.handBack)
-        assertTrue(config.adaptiveQueue)
+        assertEquals(1_000, config.bufferTargetMs)
+        assertEquals(1_500, config.bufferCapacityMs)
+        assertEquals(100, config.startThresholdMs)
+        assertEquals(30, config.busQueueMs)
+        assertEquals(15, config.transfersInFlight)
+        assertEquals(2_000, config.transferPeriodUs)
+        assertFalse(config.adaptiveQueue)
     }
 
     @Test
@@ -87,7 +93,53 @@ class UsbdacSessionHostTest {
         assertTrue(strict.requireVerifiedRate)
         assertFalse(strict.allowUnsynchronizedAsync)
         assertFalse(strict.requireHardwareVolume)
+        assertEquals(1_500, strict.bufferTargetMs)
+        assertEquals(2_000, strict.bufferCapacityMs)
+        assertEquals(120, strict.startThresholdMs)
+        assertEquals(32, strict.busQueueMs)
+        assertEquals(8, strict.transfersInFlight)
+        assertEquals(4_000, strict.transferPeriodUs)
         assertFalse(strict.adaptiveQueue)
+
+        val lowLatency = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(bufferProfile = UsbBufferProfile.LOW_LATENCY),
+        )
+        assertEquals(400, lowLatency.bufferTargetMs)
+        assertEquals(600, lowLatency.bufferCapacityMs)
+        assertEquals(80, lowLatency.startThresholdMs)
+        assertEquals(12, lowLatency.busQueueMs)
+        assertEquals(8, lowLatency.transfersInFlight)
+        assertEquals(1_500, lowLatency.transferPeriodUs)
+    }
+
+    @Test
+    fun silentKeepAliveTriggersProactivelyOnAndroid14PlusAndRespectsStopGrace() {
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 34, manufacturer = "Google"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 37, manufacturer = "Samsung"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "vivo"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "iQOO"))
+        assertFalse(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "Google"))
+
+        assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = true, lastStoppedAtMs = 0L, nowMs = 1_000L))
+        assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 0L, nowMs = 1_000L))
+        assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_499L))
+        assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_500L))
+    }
+
+    @Test
+    fun hintSessionOnlyReportsOverTargetWhenFaultsGrow() {
+        assertEquals(
+            UsbdacHintSession.BOOST_REPORT_NS,
+            UsbdacHintSession.computeReportWorkNs(faultGrew = true, lastTurnaroundUs = 500L),
+        )
+        assertEquals(
+            UsbdacHintSession.TARGET_WORK_NS,
+            UsbdacHintSession.computeReportWorkNs(faultGrew = false, lastTurnaroundUs = 60_000L),
+        )
+        assertEquals(
+            2_500_000L,
+            UsbdacHintSession.computeReportWorkNs(faultGrew = false, lastTurnaroundUs = 2_500L),
+        )
     }
 
     @Test

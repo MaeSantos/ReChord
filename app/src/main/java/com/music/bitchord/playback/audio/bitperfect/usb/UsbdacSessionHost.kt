@@ -26,7 +26,6 @@ import dev.usbdac.HandBack
 import dev.usbdac.QuirkPolicy
 import dev.usbdac.StartupVolume
 import dev.usbdac.UsbDac
-import dev.usbdac.UsbQueueProfile
 import dev.usbdac.DacVolume as UsbdacVolume
 import java.util.concurrent.ConcurrentHashMap
 
@@ -149,9 +148,21 @@ internal object UsbdacSessionHost {
         return runCatching { UsbDac.nativeVersion }.getOrNull()?.takeIf(String::isNotBlank)
     }
 
+    /** Target in-memory ring depth in ms for [profile]; shared with [UsbdacDirectTransport]. */
+    fun ringTargetMs(profile: UsbBufferProfile): Int = when (profile) {
+        UsbBufferProfile.BALANCED -> 1_000
+        UsbBufferProfile.LOW_LATENCY -> 400
+        UsbBufferProfile.LOW_CPU -> 1_500
+    }
+
     /**
      * Translates ReChord's safe-by-default customizable USB settings into a
      * `dev.usbdac.DacConfig`.
+     *
+     * Deep ring buffers (1,000-1,500 ms) and a 30 ms USB bus queue (below
+     * usbdac's 256-packet high-speed ceiling) protect against Android 14-17
+     * multitasking scheduling stalls from the first packet with zero bit-perfect
+     * impact while keeping start threshold snappy (80-120 ms).
      *
      * When [UsbdacSessionOptions.strictClockVerification] is false (the safe default),
      * usbdac still attempts full clock readback and explicit/implicit feedback first
@@ -164,17 +175,44 @@ internal object UsbdacSessionHost {
             UsbCompatibilityMode.STANDARD -> QuirkPolicy.VERIFIED_ONLY
             UsbCompatibilityMode.EXTENDED -> QuirkPolicy.SOURCE_BACKED
         }
-        val queueProfile = when (options.bufferProfile) {
-            UsbBufferProfile.BALANCED -> UsbQueueProfile.BALANCED
-            UsbBufferProfile.LOW_LATENCY -> UsbQueueProfile.LOW_LATENCY
-            UsbBufferProfile.LOW_CPU -> UsbQueueProfile.LOW_CPU
-        }
         val readbackPolicy = if (options.strictClockVerification) {
             ClockReadbackPolicy.REQUIRE_VERIFIED
         } else {
             ClockReadbackPolicy.ALLOW_UNUSABLE_AFTER_SUCCESSFUL_SET
         }
+        val bufferTargetMs = ringTargetMs(options.bufferProfile)
+        val bufferCapacityMs: Int
+        val startThresholdMs: Int
+        val busQueueMs: Int
+        val transfersInFlight: Int
+        val transferPeriodUs: Int
+        when (options.bufferProfile) {
+            UsbBufferProfile.BALANCED -> {
+                bufferCapacityMs = 1_500
+                startThresholdMs = 100
+                busQueueMs = 30
+                transfersInFlight = 15
+                transferPeriodUs = 2_000
+            }
+            UsbBufferProfile.LOW_LATENCY -> {
+                bufferCapacityMs = 600
+                startThresholdMs = 80
+                busQueueMs = 12
+                transfersInFlight = 8
+                transferPeriodUs = 1_500
+            }
+            UsbBufferProfile.LOW_CPU -> {
+                bufferCapacityMs = 2_000
+                startThresholdMs = 120
+                busQueueMs = 32
+                transfersInFlight = 8
+                transferPeriodUs = 4_000
+            }
+        }
         return DacConfig(
+            bufferTargetMs = bufferTargetMs,
+            bufferCapacityMs = bufferCapacityMs,
+            startThresholdMs = startThresholdMs,
             requireVerifiedRate = options.strictClockVerification,
             allowUnsynchronizedAsync = !options.strictClockVerification,
             asyncFallbackPolicy = if (options.strictClockVerification) {
@@ -184,12 +222,15 @@ internal object UsbdacSessionHost {
             },
             clockReadbackPolicy = readbackPolicy,
             quirkPolicy = quirkPolicy,
+            busQueueMs = busQueueMs,
+            transfersInFlight = transfersInFlight,
+            transferPeriodUs = transferPeriodUs,
             startupVolume = StartupVolume.Attenuate(STARTUP_CAP_DB),
             requireHardwareVolume = options.requireHardwareVolume,
             handBack = HandBack.RESTORE_ORIGINAL,
             cancelInFlightOnFlush = true,
-            adaptiveQueue = options.bufferProfile == UsbBufferProfile.BALANCED,
-        ).withUsbQueueProfile(queueProfile)
+            adaptiveQueue = false,
+        )
     }
 
     /** Opens a `dev.usbdac.DacSession` off the main thread and caches its capabilities. */

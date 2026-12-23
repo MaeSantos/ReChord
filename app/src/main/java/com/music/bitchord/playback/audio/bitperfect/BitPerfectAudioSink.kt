@@ -124,6 +124,8 @@ internal class BitPerfectAudioSink(
     private var lastPublishedVerification: TransportVerification? = null
     private var lastPublishedElapsedMs = 0L
     private var audioPriorityRaised = false
+    private var focusPollScheduled = false
+    private var focusPollEpoch = 0L
 
     /** Whether this exact stream could be opened now; asks nothing of the device beyond a query. */
     fun canAccept(format: Format): Boolean {
@@ -320,25 +322,36 @@ internal class BitPerfectAudioSink(
             )
             return
         }
-        if (!playing && active.driver.releasesWhenIdle && acceptedWireFrames > 0) {
-            val pausedAt = pausedAtMs ?: clock().also { pausedAtMs = it }
+        if (!playing && active.driver.releasesWhenIdle) {
             val taken = outputs.audioTakenByAnotherApp()
-            val elapsed = clock() - pausedAt
-            if (elapsed >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
-                yieldedAt = if (taken) outputs.listenerActions() else null
-                fenceTransport()
-                suspended = true
-                idleResumeRetried = false
-                resumeRetryAtMs = 0L
-                releasedInput = current
-                outputs.forgetLeadIn()
-                outputs.publishIdle(this)
-                return
-            }
-            if (!taken) {
-                val remaining = IDLE_RELEASE_MS - elapsed
-                if (remaining > FOCUS_POLL_MS) {
-                    wakeAfter(FOCUS_POLL_MS) { tick() }
+            if (acceptedWireFrames > 0 || taken) {
+                val pausedAt = pausedAtMs ?: clock().also { pausedAtMs = it }
+                val elapsed = clock() - pausedAt
+                if (elapsed >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
+                    focusPollScheduled = false
+                    focusPollEpoch++
+                    yieldedAt = if (taken) outputs.listenerActions() else null
+                    fenceTransport()
+                    suspended = true
+                    idleResumeRetried = false
+                    resumeRetryAtMs = 0L
+                    releasedInput = current
+                    outputs.forgetLeadIn()
+                    outputs.publishIdle(this)
+                    return
+                }
+                if (!taken && !focusPollScheduled) {
+                    val remaining = IDLE_RELEASE_MS - elapsed
+                    if (remaining > FOCUS_POLL_MS) {
+                        focusPollScheduled = true
+                        val epoch = focusPollEpoch
+                        wakeAfter(FOCUS_POLL_MS) {
+                            if (focusPollEpoch == epoch) {
+                                focusPollScheduled = false
+                                tick()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -632,6 +645,8 @@ internal class BitPerfectAudioSink(
         }
         playing = true
         pausedAtMs = null
+        focusPollScheduled = false
+        focusPollEpoch++
         if (yieldedAt != null) reclaimAtMs = clock() + RECLAIM_DELAY_MS
         try {
             startIfReady()
@@ -736,6 +751,8 @@ internal class BitPerfectAudioSink(
         failingSinceMs = null
         endOfStream = false
         pausedAtMs = null
+        focusPollScheduled = false
+        focusPollEpoch++
     }
 
     override fun reset() {
