@@ -70,6 +70,7 @@ object WebDavUploads {
      */
     fun isUploadable(song: Song): Boolean {
         if (WebDavConfig.isWebDavId(song.videoId)) return false
+        if (com.music.bitchord.data.jellyfin.JellyfinConfig.isJellyfinId(song.videoId)) return false
         val uri = song.localUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return false
         return uri.scheme == "content" || uri.scheme == "file"
     }

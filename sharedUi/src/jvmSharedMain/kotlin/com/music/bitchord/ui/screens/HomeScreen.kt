@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cached
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -1277,6 +1278,11 @@ internal fun ShelfCard(
                 colors = listOf(Color(0xFF0F2027), Color(0xFF2C5364)),
                 trackKey = "local:smb",
                 icon = Icons.Rounded.Storage,
+            )
+            "local:jellyfin" -> ServiceCard(
+                colors = listOf(Color(0xFF1F1C2C), Color(0xFF5D4691)),
+                trackKey = "local:jellyfin",
+                icon = Icons.Rounded.Cloud,
             )
             else -> {
                 Box(

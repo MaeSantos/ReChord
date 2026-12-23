@@ -1143,6 +1143,7 @@ fun Song.hasYouTubeOriginal(): Boolean =
         !videoId.startsWith("/") &&
         !videoId.startsWith("smb:") &&
         !videoId.startsWith("webdav:") &&
+        !videoId.startsWith("jellyfin:") &&
         !isVideo &&
         SourceRegistry.parseTrackKey(videoId) == null
 

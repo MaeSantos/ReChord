@@ -140,9 +140,14 @@ class DiscordRPC(
         val details = sanitizePresenceField(songTitleWithRate)
         val state = sanitizePresenceField(song.artist)
 
-        val primaryArtworkUrl = song.artworkAt(ART_PX)
-            ?.let(::normalizeArtworkUrlForDiscord)
-            ?.takeIf(::isPublicHttpUrl)
+        // Never leak a personal Jellyfin server hostname/artwork URL to Discord.
+        val primaryArtworkUrl = if (song.videoId.startsWith("jellyfin:")) {
+            null
+        } else {
+            song.artworkAt(ART_PX)
+                ?.let(::normalizeArtworkUrlForDiscord)
+                ?.takeIf(::isPublicHttpUrl)
+        }
         val ytFallbackUrl = if (primaryArtworkUrl != null && isYouTubeVideoId(song.videoId)) {
             "https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg"
         } else {

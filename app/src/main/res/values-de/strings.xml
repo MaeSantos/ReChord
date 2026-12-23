@@ -2028,4 +2028,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music konnte dieses Cover nicht aktualisieren. Dein Konto muss eventuell bestätigt werden.</string>
     <string name="artwork_crop_hint">Ziehen zum Verschieben · Zum Zoomen aufziehen</string>
     <string name="artwork_reset_crop">Zuschnitt zurücksetzen</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Musik auf deinem Jellyfin-Server</string>
+    <string name="jellyfin_not_configured">Verbinde einen Server unter Quellen</string>
+    <string name="jellyfin_empty">Keine Audiodateien auf dem Jellyfin-Server gefunden. Prüfe den Server unter Quellen.</string>
+    <string name="jellyfin_description">Verbinde ReChord mit deinem Jellyfin-Server, um deine Originaldateien direkt zu durchsuchen und zu streamen.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Trennen</string>
+    <string name="jellyfin_test_failed">Verbindung fehlgeschlagen: %1$s</string>
 </resources>

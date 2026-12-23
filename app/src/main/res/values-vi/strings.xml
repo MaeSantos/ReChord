@@ -1935,4 +1935,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music không thể cập nhật ảnh bìa này. Tài khoản của bạn có thể cần xác minh.</string>
     <string name="artwork_crop_hint">Kéo để di chuyển · Chụm để thu phóng</string>
     <string name="artwork_reset_crop">Đặt lại vùng cắt</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Nhạc trên máy chủ Jellyfin của bạn</string>
+    <string name="jellyfin_not_configured">Kết nối máy chủ trong Nguồn</string>
+    <string name="jellyfin_empty">Không tìm thấy tệp âm thanh trên máy chủ Jellyfin. Hãy kiểm tra máy chủ trong Nguồn.</string>
+    <string name="jellyfin_description">Kết nối ReChord với máy chủ Jellyfin để duyệt và phát trực tiếp các tệp âm thanh gốc.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Ngắt kết nối</string>
+    <string name="jellyfin_test_failed">Không thể kết nối: %1$s</string>
 </resources>

@@ -169,6 +169,16 @@ internal class LocalLibraryViewModelDelegate(
                 .debounce(300)
                 .collect { reloadRemoteDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) }
         }
+        scope.launch {
+            combine(
+                AppSettings.jellyfinUrl,
+                AppSettings.jellyfinUserId,
+                AppSettings.jellyfinToken,
+            ) { fields -> fields.toList() }
+                .drop(1)
+                .debounce(300)
+                .collect { reloadRemoteDetail(com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID) }
+        }
     }
 
     private data class RemoteLibrary(
@@ -186,6 +196,11 @@ internal class LocalLibraryViewModelDelegate(
             RemoteLibrary(
                 R.string.smb_empty,
                 com.music.bitchord.data.smb.SmbRepository::getSongs,
+            )
+        com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID ->
+            RemoteLibrary(
+                R.string.jellyfin_empty,
+                com.music.bitchord.data.jellyfin.JellyfinRepository::getSongs,
             )
         else -> null
     }

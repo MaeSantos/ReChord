@@ -2029,4 +2029,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music n\'a pas pu mettre à jour cette pochette. Votre compte doit peut-être être vérifié.</string>
     <string name="artwork_crop_hint">Glisser pour déplacer · Pincer pour zoomer</string>
     <string name="artwork_reset_crop">Réinitialiser le recadrage</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Musique sur votre serveur Jellyfin</string>
+    <string name="jellyfin_not_configured">Connectez un serveur dans Sources</string>
+    <string name="jellyfin_empty">Aucun fichier audio trouvé sur le serveur Jellyfin. Vérifiez le serveur dans Sources.</string>
+    <string name="jellyfin_description">Connectez ReChord à votre serveur Jellyfin pour parcourir et écouter vos fichiers audio originaux directement.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Déconnecter</string>
+    <string name="jellyfin_test_failed">Connexion impossible : %1$s</string>
 </resources>

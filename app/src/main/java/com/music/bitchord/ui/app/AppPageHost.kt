@@ -1359,6 +1359,7 @@ internal fun SettingsAndIntegrationRoute(
                 onChooseSourceQuality = { choosingSourceQuality = it },
                 onEditWebDav = { showWebDavEditor = true },
                 onEditSmb = { showSmbEditor = true },
+                onEditJellyfin = { showJellyfinEditor = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },
             )
             AppRoute.Downloads -> DownloadManagerPage(

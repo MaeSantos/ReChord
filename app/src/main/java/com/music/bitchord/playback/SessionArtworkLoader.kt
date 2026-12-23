@@ -11,6 +11,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import coil3.SingletonImageLoader
 import com.music.bitchord.data.Http
+import com.music.bitchord.data.jellyfin.JellyfinAuth
+import com.music.bitchord.data.jellyfin.JellyfinConfig
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.webdav.WebDavAuth
 import coil3.request.ImageRequest
@@ -91,7 +93,8 @@ internal class SessionArtworkLoader(
             if (scheme == "localcover" || scheme == "smb" || scheme == "file" || scheme == "content") return true
             if (scheme == "http" || scheme == "https") {
                 val host = uri.host ?: return false
-                return WebDavAuth.shouldAuthorize(host)
+                val port = if (uri.port in 1..65535) uri.port else JellyfinConfig.defaultPort(scheme)
+                return WebDavAuth.shouldAuthorize(host) || JellyfinAuth.shouldAuthorize(host, port)
             }
             return false
         }

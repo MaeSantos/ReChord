@@ -1,5 +1,6 @@
 package com.music.bitchord.data.settings
 
+import com.music.bitchord.data.jellyfin.updateFromUrl
 import com.music.bitchord.data.webdav.update
 import com.music.bitchord.ui.components.VideoThumbnails
 import android.content.Context
@@ -1054,6 +1055,21 @@ object AppSettings {
     val smbUsername = MutableStateFlow("")
     val smbPassword = MutableStateFlow("")
 
+    // ── Jellyfin ──────────────────────────────────────────────────────────
+
+    /**
+     * Remote music library on a Jellyfin server.
+     *
+     * Server URL, username, user ID and a stable per-install device ID live in
+     * plain prefs; the session access token is mirrored out of [AuthStore] so
+     * it stays encrypted at rest and out of backup exports.
+     */
+    val jellyfinUrl = MutableStateFlow("")
+    val jellyfinUsername = MutableStateFlow("")
+    val jellyfinUserId = MutableStateFlow("")
+    val jellyfinToken = MutableStateFlow("")
+    val jellyfinDeviceId = MutableStateFlow("")
+
     /**
      * Browse ids of the playlists pinned to the top of the Library tab, in the
      * order they were pinned.
@@ -1687,6 +1703,21 @@ object AppSettings {
         smbBasePath.value = prefs.getString(KEY_SMB_BASE_PATH, "").orEmpty()
         smbUsername.value = prefs.getString(KEY_SMB_USERNAME, "").orEmpty()
         smbPassword.value = authStore.smbPassword.orEmpty()
+        jellyfinUrl.value = prefs.getString(KEY_JELLYFIN_URL, "").orEmpty()
+        jellyfinUsername.value = prefs.getString(KEY_JELLYFIN_USERNAME, "").orEmpty()
+        jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
+        val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.hostPortOf(jellyfinUrl.value)
+            ?.let { "${it.first}:${it.second}" }
+        val savedTokenOrigin = authStore.jellyfinTokenOrigin
+        val tokenMatchesOrigin = currentOrigin != null &&
+            savedTokenOrigin != null &&
+            savedTokenOrigin.equals(currentOrigin, ignoreCase = true)
+        jellyfinToken.value = if (tokenMatchesOrigin) authStore.jellyfinToken.orEmpty() else ""
+        jellyfinDeviceId.value = prefs.getString(KEY_JELLYFIN_DEVICE_ID, "").orEmpty().ifBlank {
+            java.util.UUID.randomUUID().toString().also { generated ->
+                prefs.edit().putString(KEY_JELLYFIN_DEVICE_ID, generated).apply()
+            }
+        }
         com.music.bitchord.data.smb.SmbAuth.update(
             smbHost.value,
             smbShare.value,
@@ -1698,6 +1729,11 @@ object AppSettings {
             webdavUrl.value,
             webdavUsername.value,
             webdavPassword.value,
+        )
+        com.music.bitchord.data.jellyfin.JellyfinAuth.updateFromUrl(
+            jellyfinUrl.value,
+            jellyfinToken.value,
+            jellyfinUserId.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
         val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
@@ -3502,6 +3538,50 @@ object AppSettings {
         )
     }
 
+    fun saveJellyfinSession(url: String, username: String, userId: String, token: String) {
+        val normalizedUrl = url.trim().trimEnd('/')
+        val cleanUser = username.trim()
+        val cleanUserId = userId.trim()
+        jellyfinUrl.value = normalizedUrl
+        jellyfinUsername.value = cleanUser
+        jellyfinUserId.value = cleanUserId
+        jellyfinToken.value = token
+        prefs.edit()
+            .putString(KEY_JELLYFIN_URL, normalizedUrl)
+            .putString(KEY_JELLYFIN_USERNAME, cleanUser)
+            .putString(KEY_JELLYFIN_USER_ID, cleanUserId)
+            .apply()
+        authStore.jellyfinToken = token.ifEmpty { null }
+        authStore.jellyfinTokenOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
+            .hostPortOf(normalizedUrl)
+            ?.let { "${it.first}:${it.second}" }
+        publishJellyfinAuth()
+    }
+
+    fun clearJellyfin() {
+        jellyfinUrl.value = ""
+        jellyfinUsername.value = ""
+        jellyfinUserId.value = ""
+        jellyfinToken.value = ""
+        prefs.edit()
+            .remove(KEY_JELLYFIN_URL)
+            .remove(KEY_JELLYFIN_USERNAME)
+            .remove(KEY_JELLYFIN_USER_ID)
+            .apply()
+        authStore.jellyfinToken = null
+        authStore.jellyfinTokenOrigin = null
+        publishJellyfinAuth()
+    }
+
+    private fun publishJellyfinAuth() {
+        if (!this::prefs.isInitialized || !this::authStore.isInitialized) return
+        com.music.bitchord.data.jellyfin.JellyfinAuth.updateFromUrl(
+            jellyfinUrl.value,
+            jellyfinToken.value,
+            jellyfinUserId.value,
+        )
+    }
+
     private fun readLocalMusicSort(key: String): LocalMusicSort {
         val saved = prefs.getString(key, null)
         return LocalMusicSort.entries.firstOrNull { it.name == saved } ?: LocalMusicSort.TITLE_ASC
@@ -3767,6 +3847,7 @@ object AppSettings {
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
+        KEY_JELLYFIN_DEVICE_ID,
     )
 
     const val DEFAULT_LOCAL_MIN_DURATION_SEC = 30
@@ -3948,6 +4029,10 @@ object AppSettings {
     private const val KEY_SMB_SHARE = "smb_share"
     private const val KEY_SMB_BASE_PATH = "smb_base_path"
     private const val KEY_SMB_USERNAME = "smb_username"
+    private const val KEY_JELLYFIN_URL = "jellyfin_url"
+    private const val KEY_JELLYFIN_USERNAME = "jellyfin_username"
+    private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
+    private const val KEY_JELLYFIN_DEVICE_ID = "jellyfin_device_id"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"

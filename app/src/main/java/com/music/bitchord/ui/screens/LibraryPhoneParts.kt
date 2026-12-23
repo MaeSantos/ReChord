@@ -41,6 +41,9 @@ fun libraryLinks(localOnly: Boolean = false): List<LibraryLink> {
     val webdavConfigured by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
+    val jellyfinUrl by AppSettings.jellyfinUrl.collectAsStateWithLifecycle()
+    val jellyfinUserId by AppSettings.jellyfinUserId.collectAsStateWithLifecycle()
+    val jellyfinToken by AppSettings.jellyfinToken.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     fun link(title: String, subtitle: String, browseId: String, icon: ImageVector = deviceFolderIcon(browseId) ?: Icons.Rounded.Cloud) = LibraryLink(
@@ -77,6 +80,11 @@ fun libraryLinks(localOnly: Boolean = false): List<LibraryLink> {
             stringResource(R.string.smb_subtitle),
             com.music.bitchord.data.smb.SmbConfig.BROWSE_ID,
         ).takeIf { smbHost.isNotBlank() && smbShare.isNotBlank() },
+        link(
+            stringResource(R.string.jellyfin),
+            stringResource(R.string.jellyfin_subtitle),
+            com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID,
+        ).takeIf { jellyfinUrl.isNotBlank() && jellyfinUserId.isNotBlank() && jellyfinToken.isNotBlank() },
         // Only while signed in to Spotify in Settings → Accounts; it opens that
         // account's playlists rather than a browse page.
         link(
@@ -124,6 +132,7 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
     CACHE_FOLDER_BROWSE_ID -> Icons.Rounded.Storage
     com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID -> Icons.Rounded.Cloud
     com.music.bitchord.data.smb.SmbConfig.BROWSE_ID -> Icons.Rounded.Lan
+    com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID -> Icons.Rounded.Cloud
     else -> null
 }
 

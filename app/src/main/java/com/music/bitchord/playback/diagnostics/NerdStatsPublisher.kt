@@ -118,7 +118,7 @@ internal class NerdStatsPublisher(
     }
 
     fun isRemoteDirectFile(mediaId: String, mediaItem: MediaItem?): Boolean {
-        if (mediaId.startsWith("smb:") || mediaId.startsWith("webdav:")) {
+        if (mediaId.startsWith("smb:") || mediaId.startsWith("webdav:") || mediaId.startsWith("jellyfin:")) {
             return true
         }
         val uri = mediaItem?.localConfiguration?.uri
@@ -149,6 +149,9 @@ internal class NerdStatsPublisher(
         }
         if (id.startsWith("webdav:")) {
             return "WebDAV"
+        }
+        if (id.startsWith("jellyfin:")) {
+            return "Jellyfin"
         }
 
         // 1. Forced upgrade stream on active playback URI
