@@ -14,68 +14,87 @@ import androidx.annotation.RequiresApi
  * Android 14 background quotas) from starving the audio playback thread when the
  * screen locks, which otherwise causes `AudioTrack` ring-buffer underrun loops.
  *
- * Owned by [PrecisionAudioSink]: called on the playback thread during active buffer
- * writes and closed on pause/reset/release. Allocates nothing in steady state.
+ * All API 31+ `PerformanceHintManager` references are isolated inside [Api31Delegate]
+ * so ART never verifies or loads them on Android 8-11 (API 26-30).
  */
 internal class AudioThreadHintSession(
-    private val appContext: Context,
+    appContext: Context,
 ) {
-    private val lock = Any()
-    private var session: PerformanceHintManager.Session? = null
-    private var activeTid: Int = 0
-    private var lastBufferNs: Long = 0L
-    private var lastPulseNs: Long = 0L
-    private var unsupported: Boolean = false
+    private val delegate: Api31Delegate? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Api31Delegate(appContext) else null
 
     fun onAudioBuffer(nowNs: Long = System.nanoTime()) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || unsupported) return
-        val tid = Process.myTid()
-        if (tid <= 0) return
-
-        synchronized(lock) {
-            if (unsupported) return
-            val prevBufferNs = lastBufferNs
-            lastBufferNs = nowNs
-            val gapNs = if (prevBufferNs > 0L && nowNs >= prevBufferNs) nowNs - prevBufferNs else 0L
-
-            if (session == null || activeTid != tid) {
-                closeLocked()
-                val created = runCatching {
-                    val mgr = appContext.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching null
-                    mgr.createHintSession(intArrayOf(tid), TARGET_WORK_NS)
-                }.getOrNull()
-                if (created == null) {
-                    unsupported = true
-                    return
-                }
-                session = created
-                activeTid = tid
-                lastPulseNs = 0L
-            }
-
-            val active = session ?: return
-            val stalled = gapNs > STALL_GAP_NS
-            if (!stalled && lastPulseNs > 0L && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
-            lastPulseNs = nowNs
-            runCatching { active.reportActualWorkDuration(computeWorkNs(gapNs)) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            delegate?.onAudioBuffer(nowNs)
         }
     }
 
     fun close() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        synchronized(lock) {
-            closeLocked()
-            lastBufferNs = 0L
-            lastPulseNs = 0L
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            delegate?.close()
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun closeLocked() {
-        val current = session ?: return
-        session = null
-        activeTid = 0
-        runCatching { current.close() }
+    private class Api31Delegate(
+        private val appContext: Context,
+    ) {
+        private val lock = Any()
+        private var session: PerformanceHintManager.Session? = null
+        private var activeTid: Int = 0
+        private var lastBufferNs: Long = 0L
+        private var lastPulseNs: Long = 0L
+        @Volatile
+        private var unsupported: Boolean = false
+
+        fun onAudioBuffer(nowNs: Long) {
+            if (unsupported) return
+            val tid = Process.myTid()
+            if (tid <= 0) return
+
+            synchronized(lock) {
+                if (unsupported) return
+                val prevBufferNs = lastBufferNs
+                lastBufferNs = nowNs
+                val gapNs = if (prevBufferNs > 0L && nowNs >= prevBufferNs) nowNs - prevBufferNs else 0L
+
+                if (session == null || activeTid != tid) {
+                    closeLocked()
+                    val created = runCatching {
+                        val mgr = appContext.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching null
+                        mgr.createHintSession(intArrayOf(tid), TARGET_WORK_NS)
+                    }.getOrNull()
+                    if (created == null) {
+                        unsupported = true
+                        return
+                    }
+                    session = created
+                    activeTid = tid
+                    lastPulseNs = 0L
+                }
+
+                val active = session ?: return
+                val stalled = gapNs > STALL_GAP_NS
+                if (!stalled && lastPulseNs > 0L && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
+                lastPulseNs = nowNs
+                runCatching { active.reportActualWorkDuration(computeWorkNs(gapNs)) }
+            }
+        }
+
+        fun close() {
+            synchronized(lock) {
+                closeLocked()
+                lastBufferNs = 0L
+                lastPulseNs = 0L
+            }
+        }
+
+        private fun closeLocked() {
+            val current = session ?: return
+            session = null
+            activeTid = 0
+            runCatching { current.close() }
+        }
     }
 
     companion object {

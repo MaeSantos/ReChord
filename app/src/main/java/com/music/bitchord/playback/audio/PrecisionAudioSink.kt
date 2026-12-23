@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -82,9 +83,12 @@ class PrecisionAudioSink(
     context: Context? = null,
 ) : ForwardingAudioSink(delegate) {
 
-    private val threadHint: AudioThreadHintSession? = context?.let {
-        AudioThreadHintSession(it.applicationContext)
-    }
+    private val threadHint: AudioThreadHintSession? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context?.let { AudioThreadHintSession(it.applicationContext) }
+        } else {
+            null
+        }
 
     /** Whether the precision Float32 DSP path is currently active for the configured format. */
     var isPrecisionActive: Boolean = false
