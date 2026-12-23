@@ -1150,8 +1150,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Otherwise such a DAC plays through normal output</string>
     <string name="usb_allow_fixed_volume_confirm_title">Play at full scale?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord can\'t set this kind of DAC\'s volume, so it plays at full scale and only the DAC\'s own knob, if it has one, controls loudness. This can be dangerously loud with sensitive headphones.</string>
-    <string name="convert_for_limited_dac">Adapt for limited DACs</string>
-    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples only when a track is above your DAC\'s top sample rate.</string>
+    <string name="convert_for_limited_dac">Resample above DAC limit</string>
+    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples only when a track exceeds your DAC\'s top sample rate.</string>
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, wired output, and precision settings</string>
     <string name="usb_dac_driver">USB DAC driver</string>
@@ -1183,8 +1183,8 @@
     <string name="loudness_normalization_subtitle">Levels every track to the same loudness</string>
     <string name="loudness_off_on_speaker">Disable on Phone Speaker</string>
     <string name="loudness_off_on_speaker_subtitle">Turns loudness normalization off while playing on the phone\'s speaker</string>
-    <string name="play_resets_shuffle">Play resets shuffle</string>
-    <string name="play_resets_shuffle_subtitle">Off: Play keeps shuffle as you left it. On: Play on an album or playlist turns shuffle off so it plays in order.</string>
+    <string name="play_resets_shuffle">Turn off shuffle on Play</string>
+    <string name="play_resets_shuffle_subtitle">Tapping Play on an album or playlist plays tracks in order</string>
     <string name="continue_next_album">Continue to next album</string>
     <string name="continue_next_album_subtitle">When an album finishes, automatically play the next album before Autoplay</string>
 
@@ -1419,8 +1419,8 @@
     <string name="usb_volume_fixed">Fixed volume</string>
     <string name="usb_volume_waiting">Waiting for Direct USB · Android media volume during fallback</string>
     <string name="usb_volume_android">Android media volume</string>
-    <string name="usb_software_volume">Direct USB app volume</string>
-    <string name="usb_software_volume_subtitle">On: Direct USB stays active and ReChord sets the volume for DACs that have no volume control of their own.\nOff: those DACs play through Android\'s USB audio instead.</string>
+    <string name="usb_software_volume">USB software volume</string>
+    <string name="usb_software_volume_subtitle">Use ReChord\'s volume slider on DACs with no hardware volume control</string>
     <string name="usb_volume_fixed_permission">Allow fixed-volume fallback</string>
     <string name="playlist_link_title" translatable="false">Import playlist from link</string>
     <string name="playlist_link_fetching" translatable="false">Reading playlist…</string>
@@ -1475,8 +1475,8 @@
         <item quantity="one">Removed %1$d song</item>
         <item quantity="other">Removed %1$d songs</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Fade out before pausing</string>
-    <string name="sleep_timer_fade_out_subtitle">Gradually lowers volume over the last 30 seconds</string>
+    <string name="sleep_timer_fade_out">Sleep timer fade-out</string>
+    <string name="sleep_timer_fade_out_subtitle">Gradually lowers volume over the last 30 seconds of a sleep timer</string>
     <string name="disable_spotify_canvas">Disable Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Never use Spotify Canvas. Animated artwork comes from the other sources instead</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -1912,8 +1912,8 @@
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">USB compatibility</string>
-    <string name="usb_compatibility_mode_subtitle">Extended enables 222 ALSA DAC quirks and legacy Native DSD tables for uncommon USB DACs. Saved for this DAC.</string>
+    <string name="usb_compatibility_mode">USB DAC compatibility</string>
+    <string name="usb_compatibility_mode_subtitle">Direct USB only. Extended adds extra fixes for uncommon USB DACs and older DSD chips. Saved for this DAC.</string>
     <string name="usb_compatibility_standard">Standard</string>
     <string name="usb_compatibility_extended">Extended</string>
     <string name="usb_buffer_profile">USB buffer profile</string>
@@ -1921,8 +1921,8 @@
     <string name="usb_buffer_balanced">Balanced</string>
     <string name="usb_buffer_low_latency">Low Latency</string>
     <string name="usb_buffer_low_cpu">Low CPU</string>
-    <string name="usb_strict_clock_verification">Strict DAC verification</string>
-    <string name="usb_strict_clock_verification_subtitle">Reject DACs without clock readback or feedback sync. Keep off so quirky dongles still play cleanly. Saved for this DAC.</string>
+    <string name="usb_strict_clock_verification">Strict USB clock check</string>
+    <string name="usb_strict_clock_verification_subtitle">Direct USB only. Require hardware clock feedback from the DAC. Keep off for broad dongle support. Saved for this DAC.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB paused · Dolby Atmos is on</string>
     <string name="bit_perfect_block_permission_needed">Direct USB waiting · Tap to grant USB access</string>
@@ -1947,4 +1947,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">This approval is saved only for this DAC.</string>
     <string name="usb_allow_fixed_volume_action">Allow Fixed Volume</string>
     <string name="usb_use_software_volume_action">Use USB Software Volume</string>
+    <string name="usb_dac_audio">USB &amp; DAC Audio</string>
+    <string name="usb_dac_audio_subtitle">USB driver, DSD, wired Hi-Res, and DAC volume</string>
+    <string name="playback_group_audio_output">Audio Output</string>
+    <string name="playback_group_sound_effects">Sound &amp; Effects</string>
+    <string name="playback_group_transitions">Transitions &amp; Mixing</string>
+    <string name="playback_group_queue_behavior">Queue &amp; Behavior</string>
+    <string name="usb_group_output_volume">Output &amp; Volume</string>
+    <string name="usb_group_driver_precision">Driver &amp; Precision</string>
+    <string name="usb_group_direct_tuning">Direct USB Tuning</string>
 </resources>

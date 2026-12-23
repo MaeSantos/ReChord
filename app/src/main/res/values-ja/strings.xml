@@ -829,8 +829,8 @@
     <string name="loudness_normalization_subtitle">すべての曲を同じラウドネスにそろえます</string>
     <string name="loudness_off_on_speaker">バイトフォンで無効化</string>
     <string name="loudness_off_on_speaker_subtitle">スマートフォンのスピーカーで再生中は音量の正規化をオフにします</string>
-    <string name="play_resets_shuffle">再生するとシャッフルがリセットされます</string>
-    <string name="play_resets_shuffle_subtitle">オフ：再生時はシャッフルの設定をそのまま保持します。オン：アルバムやプレイリストを再生するとシャッフルをオフにして、順番に再生します。</string>
+    <string name="play_resets_shuffle">再生時にシャッフルをオフ</string>
+    <string name="play_resets_shuffle_subtitle">アルバムやプレイリストで再生をタップすると順番通りに再生します</string>
     <string name="continue_next_album">次のアルバムを続けて再生</string>
     <string name="continue_next_album_subtitle">アルバム終了時、自動再生より先に次のアルバムを自動で再生します</string>
     <string name="loudness_target">目標ラウドネス</string>
@@ -1465,8 +1465,8 @@
     <string name="usb_allow_fixed_volume_subtitle">許可しない場合、そのような DAC は通常の出力で再生します</string>
     <string name="usb_allow_fixed_volume_confirm_title">フルスケールで再生しますか？</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord はこの種の DAC の音量を設定できないため、フルスケールで再生され、DAC 自体のつまみ（ある場合）でのみ音量を調節できます。感度の高いヘッドホンでは危険なほど大きな音になることがあります。</string>
-    <string name="convert_for_limited_dac">低スペック DAC 向けに変換</string>
-    <string name="convert_for_limited_dac_subtitle">USB と有線。曲のサンプルレートが DAC の最高サンプルレートを超える場合のみ変換します。</string>
+    <string name="convert_for_limited_dac">DAC 上限超えをリサンプル</string>
+    <string name="convert_for_limited_dac_subtitle">USB と有線。曲が DAC の最大サンプルレートを超える場合のみリサンプルします。</string>
     <string name="bit_perfect_confirm_title">ビットパーフェクト出力をオンにしますか？</string>
     <string name="bit_perfect_confirm_message">DAC にはフルスケールで音楽が送られ、スマートフォンの音量ボタンが機能しなくなることがあります。再生前に DAC またはアンプの音量を下げてください。</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d ビット</string>
@@ -1483,8 +1483,8 @@
     <string name="usb_volume_fixed">固定音量</string>
     <string name="usb_volume_waiting">ダイレクトUSBを待機中 · 代替出力ではAndroidのメディア音量を使用</string>
     <string name="usb_volume_android">Androidのメディア音量</string>
-    <string name="usb_software_volume">直接 USB のアプリ音量</string>
-    <string name="usb_software_volume_subtitle">オン: 直接 USB を維持し、独自の音量調整がない DAC では ReChord が音量を設定します。\nオフ: その DAC は代わりに Android の USB オーディオで再生します。</string>
+    <string name="usb_software_volume">USB ソフトウェア音量</string>
+    <string name="usb_software_volume_subtitle">ハードウェア音量のない DAC で ReChord の音量スライダーを使用します</string>
     <string name="usb_volume_fixed_permission">代替出力として固定音量を許可</string>
     <string name="bit_perfect_standard_output">標準の音声出力</string>
     <string name="local_album_artists">アルバムアーティスト</string>
@@ -1530,8 +1530,8 @@
     <plurals name="queue_removed_count">
         <item quantity="other">%1$d曲を削除しました</item>
     </plurals>
-    <string name="sleep_timer_fade_out">一時停止前にフェードアウト</string>
-    <string name="sleep_timer_fade_out_subtitle">最後の30秒で音量を徐々に下げます</string>
+    <string name="sleep_timer_fade_out">スリープタイマーのフェードアウト</string>
+    <string name="sleep_timer_fade_out_subtitle">スリープタイマー終了前の30秒間で音量を徐々に下げます</string>
     <string name="disable_spotify_canvas">Spotify Canvasを無効にする</string>
     <string name="disable_spotify_canvas_subtitle">Spotify Canvasを使用しません。アニメーションアートワークは他のソースから取得します</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -2002,8 +2002,8 @@
     <string name="usb_dsd_native">ネイティブ</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">USB互換モード</string>
-    <string name="usb_compatibility_mode_subtitle">拡張は特殊なUSB DAC向けに222種類のALSA補正と旧ネイティブDSDテーブルを有効にします。このDACに保存されます。</string>
+    <string name="usb_compatibility_mode">USB DAC 互換性</string>
+    <string name="usb_compatibility_mode_subtitle">Direct USB 専用。拡張は特殊な USB DAC や旧式 DSD チップ向けの補正を有効にします。この DAC 用に保存。</string>
     <string name="usb_compatibility_standard">標準</string>
     <string name="usb_compatibility_extended">拡張</string>
     <string name="usb_buffer_profile">USBバッファ設定</string>
@@ -2011,8 +2011,8 @@
     <string name="usb_buffer_balanced">標準</string>
     <string name="usb_buffer_low_latency">低遅延</string>
     <string name="usb_buffer_low_cpu">省CPU</string>
-    <string name="usb_strict_clock_verification">厳密なDAC検証</string>
-    <string name="usb_strict_clock_verification_subtitle">クロック読み戻しやフィードバック同期のないDACを拒否します。通常はオフにしてください。このDACに保存されます。</string>
+    <string name="usb_strict_clock_verification">厳格な USB クロック確認</string>
+    <string name="usb_strict_clock_verification_subtitle">Direct USB 専用。DAC からのハードウェアクロック応答を必須にします。幅広いドングル対応にはオフを推奨。この DAC 用に保存。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB 一時停止 · Dolby Atmos がオンです</string>
     <string name="bit_perfect_block_permission_needed">Direct USB 待機中 · タップして USB を許可</string>
@@ -2037,4 +2037,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">この承認はこの DAC にのみ保存されます。</string>
     <string name="usb_allow_fixed_volume_action">固定音量を許可</string>
     <string name="usb_use_software_volume_action">USB ソフトウェア音量を使用</string>
+    <string name="usb_dac_audio">USB・DAC オーディオ</string>
+    <string name="usb_dac_audio_subtitle">USB ドライバ、DSD、有線ハイレゾ、DAC 音量</string>
+    <string name="playback_group_audio_output">オーディオ出力</string>
+    <string name="playback_group_sound_effects">サウンドとエフェクト</string>
+    <string name="playback_group_transitions">トランジションとミックス</string>
+    <string name="playback_group_queue_behavior">キューと動作</string>
+    <string name="usb_group_output_volume">出力と音量</string>
+    <string name="usb_group_driver_precision">ドライバと精度</string>
+    <string name="usb_group_direct_tuning">Direct USB 調整</string>
 </resources>

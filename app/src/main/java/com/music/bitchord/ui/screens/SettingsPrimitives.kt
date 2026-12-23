@@ -787,6 +787,7 @@ internal class SettingsSearch(
 internal class SettingsGroupScope(
     private val search: SettingsSearch,
     private val header: String?,
+    private val searchAlias: String? = null,
 ) {
     class Entry(
         val key: Any,
@@ -828,9 +829,9 @@ internal class SettingsGroupScope(
         val matched = if (searchOnly) {
             search.matchesKeywordsOnly(*keywords)
         } else {
-            // The header counts for every row beneath it: searching "playback"
-            // should turn up the playback group entire, not nothing at all.
-            search.matches(header, *keywords)
+            // The header (and optional parent category alias) counts for every row
+            // beneath it: searching "playback" should turn up every Playback subgroup.
+            search.matches(header, searchAlias, *keywords)
         }
         if (matched) entries += Entry(uniqueKey, divided, content)
     }
@@ -854,19 +855,24 @@ internal inline fun SearchableSettingsGroup(
     header: String? = null,
     footer: String? = null,
     topSpacing: Dp = 26.dp,
+    alwaysShowHeader: Boolean = false,
+    headerTopPadding: Dp = 26.dp,
+    searchAlias: String? = null,
     content: @Composable SettingsGroupScope.() -> Unit,
 ) {
-    val scope = SettingsGroupScope(search, header)
+    val scope = SettingsGroupScope(search, header, searchAlias)
     scope.content()
     if (scope.entries.isEmpty()) return
     // A category's page is titled by its large heading; the header over its
     // first card would only say the same word again. The card takes the
     // header's place, straight under the heading, as on Account's page.
-    val inPageHeader = header != null && search.inPage
+    // Multi-group pages opt in via [alwaysShowHeader] so each subgroup shows its header.
+    val inPageHeader = header != null && search.inPage && !alwaysShowHeader
     SettingsGroup(
         header = header.takeUnless { inPageHeader },
         footer = footer,
         topSpacing = if (inPageHeader) 0.dp else topSpacing,
+        headerTopPadding = headerTopPadding,
     ) {
         scope.entries.forEachIndexed { index, entry ->
             key(entry.key) {
@@ -909,6 +915,7 @@ internal fun SettingsGroup(
     footer: String? = null,
     /** Room above the card, where there is no [header] to provide it. */
     topSpacing: Dp = 26.dp,
+    headerTopPadding: Dp = 26.dp,
     content: @Composable () -> Unit,
 ) {
     if (header != null) {
@@ -919,7 +926,7 @@ internal fun SettingsGroup(
             modifier = Modifier.padding(
                 start = GROUP_INSET + 4.dp,
                 end = GROUP_INSET,
-                top = 26.dp,
+                top = headerTopPadding,
                 bottom = 8.dp,
             ),
         )
@@ -1303,6 +1310,7 @@ internal fun SegmentedControl(
 enum class SettingsCategory(@param:StringRes val title: Int) {
     DOWNLOADS(R.string.downloads),
     PLAYBACK(R.string.playback),
+    USB_DAC_AUDIO(R.string.usb_dac_audio),
     CONTENT_PREFERENCES(R.string.content_preferences),
     APPEARANCE(R.string.appearance),
     PERFORMANCE(R.string.performance),
@@ -1319,6 +1327,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
         get() = when (this) {
             DOWNLOADS -> SfIcons.Download
             PLAYBACK -> SfIcons.PlayCircle
+            USB_DAC_AUDIO -> SfIcons.Usb
             CONTENT_PREFERENCES -> SfIcons.Video
             APPEARANCE -> SfIcons.Appearance
             PERFORMANCE -> SfIcons.Performance

@@ -957,8 +957,8 @@
     <string name="loudness_normalization_subtitle">Выравнивает громкость всех треков</string>
     <string name="loudness_off_on_speaker">Отключить на динамике телефона</string>
     <string name="loudness_off_on_speaker_subtitle">Отключает нормализацию громкости при воспроизведении через динамик телефона</string>
-    <string name="play_resets_shuffle">Играть сбрасывает перемешивание</string>
-    <string name="play_resets_shuffle_subtitle">Выключено: «Играть» сохраняет перемешивание как есть. Включено: запуск альбома или плейлиста выключает перемешивание, и треки идут по порядку.</string>
+    <string name="play_resets_shuffle">Отключать перемешивание при запуске</string>
+    <string name="play_resets_shuffle_subtitle">Нажатие «Воспроизвести» в альбоме или плейлисте запускает треки по порядку</string>
     <string name="continue_next_album">Переходить к следующему альбому</string>
     <string name="continue_next_album_subtitle">По окончании альбома автоматически включать следующий перед автовоспроизведением</string>
     <string name="loudness_target">Целевая громкость</string>
@@ -1531,8 +1531,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Иначе такой ЦАП играет через обычный вывод</string>
     <string name="usb_allow_fixed_volume_confirm_title">Воспроизводить на полной шкале?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord не может задать громкость такого ЦАП, поэтому он играет на полной шкале, а уровень регулирует только его собственная ручка, если она есть. С чувствительными наушниками это может быть опасно громко.</string>
-    <string name="convert_for_limited_dac">Преобразование для слабых ЦАП</string>
-    <string name="convert_for_limited_dac_subtitle">USB и проводные. Пересэмплирует только тогда, когда трек превышает максимальную частоту дискретизации вашего ЦАП.</string>
+    <string name="convert_for_limited_dac">Ресемплинг выше предела ЦАП</string>
+    <string name="convert_for_limited_dac_subtitle">USB и провод. Ресемплирует только если трек выше максимальной частоты ЦАП.</string>
     <string name="bit_perfect_confirm_title">Включить вывод Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">ЦАП получает музыку на полной шкале, а кнопки громкости телефона могут перестать работать. Перед воспроизведением убавьте громкость ЦАП или усилителя.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s кГц · %3$d бит</string>
@@ -1549,8 +1549,8 @@
     <string name="usb_volume_fixed">Фиксированная громкость</string>
     <string name="usb_volume_waiting">Ожидание прямого USB · Пока используется громкость мультимедиа Android</string>
     <string name="usb_volume_android">Громкость мультимедиа Android</string>
-    <string name="usb_software_volume">Прямой USB: громкость приложения</string>
-    <string name="usb_software_volume_subtitle">Вкл: прямой USB остаётся активным, а ReChord задаёт громкость для ЦАП без собственной регулировки.\nВыкл: такие ЦАП воспроизводят звук через USB-аудио Android.</string>
+    <string name="usb_software_volume">Программная громкость USB</string>
+    <string name="usb_software_volume_subtitle">Использовать ползунок ReChord для ЦАП без аппаратной регулировки громкости</string>
     <string name="usb_volume_fixed_permission">Разрешить переход на фиксированную громкость</string>
     <string name="bit_perfect_standard_output">Стандартный аудиовыход</string>
     <string name="local_album_artists">Исполнители альбомов</string>
@@ -1599,8 +1599,8 @@
         <item quantity="many">Удалено %1$d треков</item>
         <item quantity="other">Удалено %1$d трека</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Затухание перед паузой</string>
-    <string name="sleep_timer_fade_out_subtitle">Плавно уменьшает громкость в последние 30 секунд</string>
+    <string name="sleep_timer_fade_out">Затухание таймера сна</string>
+    <string name="sleep_timer_fade_out_subtitle">Плавно снижает громкость в последние 30 секунд таймера сна</string>
     <string name="disable_spotify_canvas">Отключить Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Никогда не использовать Spotify Canvas. Анимированные обложки берутся из других источников</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -2086,8 +2086,8 @@
     <string name="usb_dsd_native">Нативный</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">Совместимость USB</string>
-    <string name="usb_compatibility_mode_subtitle">Расширенный включает 222 профиля ALSA и таблицы нативного DSD для редких ЦАП. Сохраняется для этого ЦАП.</string>
+    <string name="usb_compatibility_mode">Совместимость USB-ЦАП</string>
+    <string name="usb_compatibility_mode_subtitle">Только Direct USB. Расширенный добавляет исправления для редких USB-ЦАП и старых DSD-чипов. Сохраняется для этого ЦАП.</string>
     <string name="usb_compatibility_standard">Стандарт</string>
     <string name="usb_compatibility_extended">Расширенный</string>
     <string name="usb_buffer_profile">Профиль буфера USB</string>
@@ -2095,8 +2095,8 @@
     <string name="usb_buffer_balanced">Баланс</string>
     <string name="usb_buffer_low_latency">Мин. задержка</string>
     <string name="usb_buffer_low_cpu">Низкий CPU</string>
-    <string name="usb_strict_clock_verification">Строгая проверка ЦАП</string>
-    <string name="usb_strict_clock_verification_subtitle">Отклонять ЦАП без чтения частоты или обратной связи. Оставьте выключенным для простых донглов. Сохраняется для этого ЦАП.</string>
+    <string name="usb_strict_clock_verification">Строгая проверка тактирования USB</string>
+    <string name="usb_strict_clock_verification_subtitle">Только Direct USB. Требует аппаратную обратную связь тактовой частоты от ЦАП. Оставьте выключенным для широкой совместимости. Сохраняется для этого ЦАП.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB на паузе · Включён Dolby Atmos</string>
     <string name="bit_perfect_block_permission_needed">Direct USB ждёт · Нажмите для доступа к USB</string>
@@ -2121,4 +2121,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">Это разрешение сохраняется только для этого ЦАП.</string>
     <string name="usb_allow_fixed_volume_action">Разрешить фикс. громкость</string>
     <string name="usb_use_software_volume_action">Программная громкость USB</string>
+    <string name="usb_dac_audio">USB и ЦАП-аудио</string>
+    <string name="usb_dac_audio_subtitle">Драйвер USB, DSD, проводной Hi-Res и громкость ЦАП</string>
+    <string name="playback_group_audio_output">Вывод звука</string>
+    <string name="playback_group_sound_effects">Звук и эффекты</string>
+    <string name="playback_group_transitions">Переходы и сведение</string>
+    <string name="playback_group_queue_behavior">Очередь и поведение</string>
+    <string name="usb_group_output_volume">Вывод и громкость</string>
+    <string name="usb_group_driver_precision">Драйвер и точность</string>
+    <string name="usb_group_direct_tuning">Тонкая настройка Direct USB</string>
 </resources>

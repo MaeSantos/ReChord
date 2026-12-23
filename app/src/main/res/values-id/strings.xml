@@ -896,8 +896,8 @@
     <string name="loudness_normalization_subtitle">Menyamakan kenyaringan setiap lagu</string>
     <string name="loudness_off_on_speaker">Nonaktifkan di speaker ponsel</string>
     <string name="loudness_off_on_speaker_subtitle">Menonaktifkan normalisasi kenyaringan saat diputar lewat speaker ponsel</string>
-    <string name="play_resets_shuffle">Putar mengatur ulang acak</string>
-    <string name="play_resets_shuffle_subtitle">Nonaktif: Putar mempertahankan acak seperti yang Anda atur. Aktif: Putar album atau playlist menonaktifkan acak agar diputar berurutan.</string>
+    <string name="play_resets_shuffle">Matikan acak saat Putar</string>
+    <string name="play_resets_shuffle_subtitle">Mengetuk Putar di album atau playlist memutar lagu secara berurutan</string>
     <string name="continue_next_album">Lanjutkan ke album berikutnya</string>
     <string name="continue_next_album_subtitle">Saat album selesai, putar otomatis album berikutnya sebelum Putar Otomatis</string>
     <string name="loudness_target">Target kenyaringan</string>
@@ -1464,8 +1464,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Jika tidak, DAC seperti itu memutar lewat output normal</string>
     <string name="usb_allow_fixed_volume_confirm_title">Putar pada skala penuh?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord tidak bisa mengatur volume DAC jenis ini, jadi DAC memutar pada skala penuh dan hanya kenopnya sendiri, jika ada, yang mengatur kenyaringan. Ini bisa sangat keras dan berbahaya dengan headphone sensitif.</string>
-    <string name="convert_for_limited_dac">Konversi untuk DAC spesifikasi rendah</string>
-    <string name="convert_for_limited_dac_subtitle">USB dan kabel. Melakukan resample hanya saat trek melebihi sample rate tertinggi DAC Anda.</string>
+    <string name="convert_for_limited_dac">Resample di atas batas DAC</string>
+    <string name="convert_for_limited_dac_subtitle">USB dan kabel. Hanya meresample jika lagu melebihi laju sampel maksimum DAC Anda.</string>
     <string name="bit_perfect_confirm_title">Aktifkan output Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">DAC menerima musik pada skala penuh, dan tombol volume ponsel mungkin berhenti berfungsi. Kecilkan DAC atau amplifier sebelum memutar.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
@@ -1482,8 +1482,8 @@
     <string name="usb_volume_fixed">Volume tetap</string>
     <string name="usb_volume_waiting">Menunggu USB langsung · Sementara memakai volume media Android</string>
     <string name="usb_volume_android">Volume media Android</string>
-    <string name="usb_software_volume">Volume aplikasi USB langsung</string>
-    <string name="usb_software_volume_subtitle">Aktif: USB langsung tetap aktif dan ReChord mengatur volume untuk DAC yang tidak punya kontrol volume sendiri.\nNonaktif: DAC tersebut memutar audio melalui audio USB Android.</string>
+    <string name="usb_software_volume">Volume perangkat lunak USB</string>
+    <string name="usb_software_volume_subtitle">Gunakan penggeser volume ReChord untuk DAC tanpa kontrol volume perangkat keras</string>
     <string name="usb_volume_fixed_permission">Izinkan volume tetap sebagai cadangan</string>
     <string name="bit_perfect_standard_output">Output audio standar</string>
     <string name="local_album_artists">Artis album</string>
@@ -1529,8 +1529,8 @@
     <plurals name="queue_removed_count">
         <item quantity="other">%1$d lagu dihapus</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Pelankan sebelum jeda</string>
-    <string name="sleep_timer_fade_out_subtitle">Menurunkan volume perlahan selama 30 detik terakhir</string>
+    <string name="sleep_timer_fade_out">Fade-out timer tidur</string>
+    <string name="sleep_timer_fade_out_subtitle">Menurunkan volume perlahan pada 30 detik terakhir timer tidur</string>
     <string name="disable_spotify_canvas">Nonaktifkan Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Jangan pernah gunakan Spotify Canvas. Sampul animasi berasal dari sumber lain</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -2001,8 +2001,8 @@
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">Kompatibilitas USB</string>
-    <string name="usb_compatibility_mode_subtitle">Diperluas mengaktifkan 222 quirk ALSA dan tabel Native DSD lama untuk DAC tertentu. Disimpan untuk DAC ini.</string>
+    <string name="usb_compatibility_mode">Kompatibilitas USB DAC</string>
+    <string name="usb_compatibility_mode_subtitle">Hanya Direct USB. Diperluas menambahkan perbaikan ekstra untuk USB DAC langka dan chip DSD lama. Disimpan untuk DAC ini.</string>
     <string name="usb_compatibility_standard">Standar</string>
     <string name="usb_compatibility_extended">Diperluas</string>
     <string name="usb_buffer_profile">Profil buffer USB</string>
@@ -2010,8 +2010,8 @@
     <string name="usb_buffer_balanced">Seimbang</string>
     <string name="usb_buffer_low_latency">Latensi Rendah</string>
     <string name="usb_buffer_low_cpu">CPU Rendah</string>
-    <string name="usb_strict_clock_verification">Verifikasi DAC ketat</string>
-    <string name="usb_strict_clock_verification_subtitle">Menolak DAC tanpa pembacaan clock atau sinkronisasi feedback. Biarkan nonaktif agar dongle biasa tetap berjalan lancar. Disimpan untuk DAC ini.</string>
+    <string name="usb_strict_clock_verification">Pemeriksaan clock USB ketat</string>
+    <string name="usb_strict_clock_verification_subtitle">Hanya Direct USB. Mewajibkan umpan balik clock perangkat keras dari DAC. Matikan untuk dukungan dongle luas. Disimpan untuk DAC ini.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB dijeda · Dolby Atmos aktif</string>
     <string name="bit_perfect_block_permission_needed">Direct USB menunggu · Ketuk untuk izin USB</string>
@@ -2036,4 +2036,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">Persetujuan ini hanya disimpan untuk DAC ini.</string>
     <string name="usb_allow_fixed_volume_action">Izinkan Volume Tetap</string>
     <string name="usb_use_software_volume_action">Gunakan Volume Perangkat Lunak USB</string>
+    <string name="usb_dac_audio">Audio USB &amp; DAC</string>
+    <string name="usb_dac_audio_subtitle">Driver USB, DSD, Hi-Res kabel, dan volume DAC</string>
+    <string name="playback_group_audio_output">Output Audio</string>
+    <string name="playback_group_sound_effects">Suara &amp; Efek</string>
+    <string name="playback_group_transitions">Transisi &amp; Mixing</string>
+    <string name="playback_group_queue_behavior">Antrean &amp; Perilaku</string>
+    <string name="usb_group_output_volume">Output &amp; Volume</string>
+    <string name="usb_group_driver_precision">Driver &amp; Presisi</string>
+    <string name="usb_group_direct_tuning">Penyetelan Direct USB</string>
 </resources>

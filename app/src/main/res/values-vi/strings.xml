@@ -752,8 +752,8 @@
     <string name="loudness_normalization_subtitle">Cân bằng âm lượng giữa các bài hát</string>
     <string name="loudness_off_on_speaker">Tắt trên loa điện thoại</string>
     <string name="loudness_off_on_speaker_subtitle">Tắt chuẩn hóa âm lượng khi phát qua loa điện thoại</string>
-    <string name="play_resets_shuffle">Phát sẽ đặt lại trộn bài</string>
-    <string name="play_resets_shuffle_subtitle">Tắt: Phát giữ chế độ trộn bài như bạn đã đặt. Bật: phát album hoặc danh sách phát sẽ tắt trộn bài để phát theo thứ tự.</string>
+    <string name="play_resets_shuffle">Tắt trộn bài khi nhấn Phát</string>
+    <string name="play_resets_shuffle_subtitle">Nhấn Phát trong album hoặc danh sách phát sẽ phát theo đúng thứ tự</string>
     <string name="continue_next_album">Tiếp tục sang album tiếp theo</string>
     <string name="continue_next_album_subtitle">Khi hết album, tự động phát album tiếp theo trước khi Tự động phát chạy</string>
     <string name="loudness_target">Âm lượng mục tiêu</string>
@@ -1404,8 +1404,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Nếu không, DAC như vậy sẽ phát qua đầu ra thông thường</string>
     <string name="usb_allow_fixed_volume_confirm_title">Phát ở mức tối đa?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord không thể đặt âm lượng cho loại DAC này, nên nó phát ở mức tối đa và chỉ núm vặn của chính DAC, nếu có, mới điều chỉnh độ to. Âm thanh có thể to đến mức nguy hiểm với tai nghe nhạy.</string>
-    <string name="convert_for_limited_dac">Chuyển đổi cho DAC cấu hình thấp</string>
-    <string name="convert_for_limited_dac_subtitle">USB và có dây. Chỉ lấy mẫu lại khi bản nhạc vượt tốc độ lấy mẫu tối đa của DAC.</string>
+    <string name="convert_for_limited_dac">Lấy mẫu lại khi vượt giới hạn DAC</string>
+    <string name="convert_for_limited_dac_subtitle">USB và có dây. Chỉ lấy mẫu lại khi bài hát vượt quá tần số tối đa của DAC.</string>
     <string name="bit_perfect_confirm_title">Bật đầu ra Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">DAC nhận nhạc ở mức tối đa và các nút âm lượng của điện thoại có thể ngừng hoạt động. Hãy giảm âm lượng DAC hoặc bộ khuếch đại trước khi phát.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
@@ -1422,8 +1422,8 @@
     <string name="usb_volume_fixed">Âm lượng cố định</string>
     <string name="usb_volume_waiting">Đang chờ USB trực tiếp · Tạm dùng âm lượng đa phương tiện Android</string>
     <string name="usb_volume_android">Âm lượng đa phương tiện Android</string>
-    <string name="usb_software_volume">Âm lượng ứng dụng qua USB trực tiếp</string>
-    <string name="usb_software_volume_subtitle">Bật: USB trực tiếp vẫn hoạt động và ReChord đặt âm lượng cho các DAC không có điều khiển âm lượng riêng.\nTắt: các DAC đó phát qua âm thanh USB của Android.</string>
+    <string name="usb_software_volume">Âm lượng phần mềm USB</string>
+    <string name="usb_software_volume_subtitle">Dùng thanh trượt âm lượng của ReChord cho DAC không có điều chỉnh âm lượng phần cứng</string>
     <string name="usb_volume_fixed_permission">Cho phép dùng âm lượng cố định thay thế</string>
     <string name="bit_perfect_standard_output">Đầu ra âm thanh tiêu chuẩn</string>
     <string name="local_album_artists">Nghệ sĩ album</string>
@@ -1469,8 +1469,8 @@
     <plurals name="queue_removed_count">
         <item quantity="other">Đã xóa %1$d bài hát</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Giảm dần âm lượng trước khi tạm dừng</string>
-    <string name="sleep_timer_fade_out_subtitle">Giảm âm lượng từ từ trong 30 giây cuối</string>
+    <string name="sleep_timer_fade_out">Giảm dần âm lượng hẹn giờ ngủ</string>
+    <string name="sleep_timer_fade_out_subtitle">Giảm dần âm lượng trong 30 giây cuối của bộ hẹn giờ ngủ</string>
     <string name="disable_spotify_canvas">Tắt Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Không bao giờ dùng Spotify Canvas. Ảnh bìa động sẽ lấy từ các nguồn khác</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -1941,8 +1941,8 @@
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">Tương thích USB</string>
-    <string name="usb_compatibility_mode_subtitle">Mở rộng bật 222 cấu hình ALSA và bảng Native DSD cũ cho DAC USB đặc biệt. Đã lưu cho DAC này.</string>
+    <string name="usb_compatibility_mode">Tương thích USB DAC</string>
+    <string name="usb_compatibility_mode_subtitle">Chỉ Direct USB. Mở rộng thêm các bản sửa lỗi cho USB DAC hiếm và chip DSD cũ. Đã lưu cho DAC này.</string>
     <string name="usb_compatibility_standard">Tiêu chuẩn</string>
     <string name="usb_compatibility_extended">Mở rộng</string>
     <string name="usb_buffer_profile">Hồ sơ bộ đệm USB</string>
@@ -1950,8 +1950,8 @@
     <string name="usb_buffer_balanced">Cân bằng</string>
     <string name="usb_buffer_low_latency">Độ trễ thấp</string>
     <string name="usb_buffer_low_cpu">CPU thấp</string>
-    <string name="usb_strict_clock_verification">Xác minh DAC nghiêm ngặt</string>
-    <string name="usb_strict_clock_verification_subtitle">Từ chối DAC không có đọc lại xung nhịp hoặc đồng bộ phản hồi. Nên tắt để dongle phổ thông phát ổn định. Đã lưu cho DAC này.</string>
+    <string name="usb_strict_clock_verification">Kiểm tra xung nhịp USB nghiêm ngặt</string>
+    <string name="usb_strict_clock_verification_subtitle">Chỉ Direct USB. Yêu cầu phản hồi xung nhịp phần cứng từ DAC. Tắt để tương thích nhiều dongle hơn. Đã lưu cho DAC này.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB tạm dừng · Dolby Atmos đang bật</string>
     <string name="bit_perfect_block_permission_needed">Direct USB đang chờ · Chạm để cấp quyền USB</string>
@@ -1976,4 +1976,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">Sự chấp thuận này chỉ được lưu cho DAC này.</string>
     <string name="usb_allow_fixed_volume_action">Cho phép âm lượng cố định</string>
     <string name="usb_use_software_volume_action">Dùng âm lượng phần mềm USB</string>
+    <string name="usb_dac_audio">Âm thanh USB &amp; DAC</string>
+    <string name="usb_dac_audio_subtitle">Trình điều khiển USB, DSD, Hi-Res có dây và âm lượng DAC</string>
+    <string name="playback_group_audio_output">Đầu ra âm thanh</string>
+    <string name="playback_group_sound_effects">Âm thanh &amp; Hiệu ứng</string>
+    <string name="playback_group_transitions">Chuyển bài &amp; Phối trộn</string>
+    <string name="playback_group_queue_behavior">Hàng đợi &amp; Hành vi</string>
+    <string name="usb_group_output_volume">Đầu ra &amp; Âm lượng</string>
+    <string name="usb_group_driver_precision">Trình điều khiển &amp; Độ chính xác</string>
+    <string name="usb_group_direct_tuning">Tinh chỉnh Direct USB</string>
 </resources>

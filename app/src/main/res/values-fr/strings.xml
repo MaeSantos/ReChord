@@ -922,8 +922,8 @@
     <string name="loudness_normalization_subtitle">Ramène chaque titre à la même intensité sonore</string>
     <string name="loudness_off_on_speaker">Désactiver sur le haut-parleur du téléphone</string>
     <string name="loudness_off_on_speaker_subtitle">Désactive la normalisation du volume pendant la lecture sur le haut-parleur du téléphone</string>
-    <string name="play_resets_shuffle">La lecture réinitialise l\'aléatoire</string>
-    <string name="play_resets_shuffle_subtitle">Désactivé : la lecture conserve l\'aléatoire tel que vous l\'avez laissé. Activé : lire un album ou une playlist désactive l\'aléatoire pour une lecture dans l\'ordre.</string>
+    <string name="play_resets_shuffle">Désactiver l\'aléatoire à la lecture</string>
+    <string name="play_resets_shuffle_subtitle">Appuyer sur Lire dans un album ou une playlist lit les titres dans l\'ordre</string>
     <string name="continue_next_album">Continuer sur l\'album suivant</string>
     <string name="continue_next_album_subtitle">À la fin d\'un album, lance automatiquement l\'album suivant avant la lecture auto</string>
     <string name="loudness_target">Intensité cible</string>
@@ -1492,8 +1492,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Sinon, ce DAC passe par la sortie normale</string>
     <string name="usb_allow_fixed_volume_confirm_title">Lire à pleine échelle ?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord ne peut pas régler le volume de ce type de DAC : il joue donc à pleine échelle et seul son propre bouton, s\'il en a un, contrôle le niveau. Cela peut être dangereusement fort avec un casque sensible.</string>
-    <string name="convert_for_limited_dac">Convertir pour les DAC plus limités</string>
-    <string name="convert_for_limited_dac_subtitle">USB et filaire. Rééchantillonne uniquement lorsqu’un morceau dépasse la fréquence d’échantillonnage maximale de votre DAC.</string>
+    <string name="convert_for_limited_dac">Rééchantillonner au-delà du DAC</string>
+    <string name="convert_for_limited_dac_subtitle">USB et filaire. Rééchantillonne uniquement si une piste dépasse la fréquence maximale du DAC.</string>
     <string name="bit_perfect_confirm_title">Activer la sortie Bit-Perfect ?</string>
     <string name="bit_perfect_confirm_message">Le DAC reçoit la musique à pleine échelle et les boutons de volume du téléphone peuvent cesser de fonctionner. Baissez le DAC ou l\'amplificateur avant de lancer la lecture.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d bits</string>
@@ -1510,8 +1510,8 @@
     <string name="usb_volume_fixed">Volume fixe</string>
     <string name="usb_volume_waiting">En attente de l’USB direct · Volume multimédia Android en attendant</string>
     <string name="usb_volume_android">Volume multimédia Android</string>
-    <string name="usb_software_volume">Volume de l’app en USB direct</string>
-    <string name="usb_software_volume_subtitle">Activé : l’USB direct reste actif et ReChord règle le volume des DAC qui n’ont pas de réglage de volume propre.\nDésactivé : ces DAC lisent via l’audio USB d’Android.</string>
+    <string name="usb_software_volume">Volume logiciel USB</string>
+    <string name="usb_software_volume_subtitle">Utilise le curseur de volume de ReChord sur les DAC sans contrôle de volume matériel</string>
     <string name="usb_volume_fixed_permission">Autoriser le volume fixe en secours</string>
     <string name="bit_perfect_standard_output">Sortie audio standard</string>
     <string name="local_album_artists">Artistes des albums</string>
@@ -1558,8 +1558,8 @@
         <item quantity="one">%1$d titre retiré</item>
         <item quantity="other">%1$d titres retirés</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Fondu avant la pause</string>
-    <string name="sleep_timer_fade_out_subtitle">Baisse progressivement le volume pendant les 30 dernières secondes</string>
+    <string name="sleep_timer_fade_out">Fondu de la minuterie</string>
+    <string name="sleep_timer_fade_out_subtitle">Baisse progressivement le volume durant les 30 dernières secondes du minuteur</string>
     <string name="disable_spotify_canvas">Désactiver Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Ne jamais utiliser Spotify Canvas. Les pochettes animées viennent des autres sources</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -2035,8 +2035,8 @@
     <string name="usb_dsd_native">Natif</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">Compatibilité USB</string>
-    <string name="usb_compatibility_mode_subtitle">Étendu active 222 profils ALSA et les tables DSD natives classiques pour les DAC rares. Enregistré pour ce DAC.</string>
+    <string name="usb_compatibility_mode">Compatibilité DAC USB</string>
+    <string name="usb_compatibility_mode_subtitle">USB direct uniquement. Étendu ajoute des correctifs pour les DAC USB rares et anciens circuits DSD. Enregistré pour ce DAC.</string>
     <string name="usb_compatibility_standard">Standard</string>
     <string name="usb_compatibility_extended">Étendu</string>
     <string name="usb_buffer_profile">Profil de tampon USB</string>
@@ -2044,8 +2044,8 @@
     <string name="usb_buffer_balanced">Équilibré</string>
     <string name="usb_buffer_low_latency">Faible latence</string>
     <string name="usb_buffer_low_cpu">Faible CPU</string>
-    <string name="usb_strict_clock_verification">Vérification stricte du DAC</string>
-    <string name="usb_strict_clock_verification_subtitle">Refuse les DAC sans lecture d\'horloge ni synchro de retour. Gardez désactivé pour les dongles simples. Enregistré pour ce DAC.</string>
+    <string name="usb_strict_clock_verification">Contrôle strict d\'horloge USB</string>
+    <string name="usb_strict_clock_verification_subtitle">USB direct uniquement. Exige un retour d\'horloge matériel du DAC. Laissez désactivé pour une large compatibilité. Enregistré pour ce DAC.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">USB direct en pause · Dolby Atmos activé</string>
     <string name="bit_perfect_block_permission_needed">USB direct en attente · Toucher pour autoriser l\'USB</string>
@@ -2070,4 +2070,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">Cette autorisation est enregistrée uniquement pour ce DAC.</string>
     <string name="usb_allow_fixed_volume_action">Autoriser le volume fixe</string>
     <string name="usb_use_software_volume_action">Utiliser le volume logiciel USB</string>
+    <string name="usb_dac_audio">Audio USB et DAC</string>
+    <string name="usb_dac_audio_subtitle">Pilote USB, DSD, Hi-Res filaire et volume du DAC</string>
+    <string name="playback_group_audio_output">Sortie audio</string>
+    <string name="playback_group_sound_effects">Son et effets</string>
+    <string name="playback_group_transitions">Transitions et mixage</string>
+    <string name="playback_group_queue_behavior">File d\'attente et comportement</string>
+    <string name="usb_group_output_volume">Sortie et volume</string>
+    <string name="usb_group_driver_precision">Pilote et précision</string>
+    <string name="usb_group_direct_tuning">Réglages USB direct</string>
 </resources>

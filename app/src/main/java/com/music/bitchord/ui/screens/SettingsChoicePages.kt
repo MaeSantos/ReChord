@@ -286,13 +286,9 @@ private fun HomeSectionSwitches(title: String, sections: Map<String, String>, ov
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
 @Composable
 internal fun SettingsCategoryList(localOnly: Boolean = false, onOpen: (SettingsCategory) -> Unit) {
-    val visibleCategories = if (localOnly) {
-        SettingsCategory.entries.filterNot {
-            it == SettingsCategory.DOWNLOADS ||
-                it == SettingsCategory.CONTENT_PREFERENCES
-        }
-    } else {
-        SettingsCategory.entries
+    val visibleCategories = SettingsCategory.entries.filterNot { category ->
+        category == SettingsCategory.USB_DAC_AUDIO ||
+            (localOnly && (category == SettingsCategory.DOWNLOADS || category == SettingsCategory.CONTENT_PREFERENCES))
     }
     SettingsGroup {
         visibleCategories.forEachIndexed { index, category ->

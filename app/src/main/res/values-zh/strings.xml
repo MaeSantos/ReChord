@@ -896,8 +896,8 @@
     <string name="loudness_normalization_subtitle">将每首曲目调整到相同响度</string>
     <string name="loudness_off_on_speaker">在手机扬声器上停用</string>
     <string name="loudness_off_on_speaker_subtitle">通过手机扬声器播放时关闭响度标准化</string>
-    <string name="play_resets_shuffle">播放会重置随机播放</string>
-    <string name="play_resets_shuffle_subtitle">关：播放时保留你设置的随机播放。开：播放专辑或播放列表时会关闭随机播放，按顺序播放。</string>
+    <string name="play_resets_shuffle">点击播放时关闭随机</string>
+    <string name="play_resets_shuffle_subtitle">在专辑或歌单上点击播放将按顺序播放曲目</string>
     <string name="continue_next_album">继续播放下一张专辑</string>
     <string name="continue_next_album_subtitle">专辑播放完毕后，优先自动播放下一张专辑，然后再启用自动播放</string>
     <string name="loudness_target">目标响度</string>
@@ -1464,8 +1464,8 @@
     <string name="usb_allow_fixed_volume_subtitle">否则此类 DAC 将通过普通输出播放</string>
     <string name="usb_allow_fixed_volume_confirm_title">以满刻度播放？</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord 无法设置此类 DAC 的音量，因此它会以满刻度播放，只有 DAC 自身的旋钮（如果有）才能控制响度。使用灵敏的耳机时，声音可能大到危险。</string>
-    <string name="convert_for_limited_dac">为低规格 DAC 转换</string>
-    <string name="convert_for_limited_dac_subtitle">USB 和有线。仅当曲目高于 DAC 的最高采样率时才重新采样。</string>
+    <string name="convert_for_limited_dac">超出 DAC 上限时重采样</string>
+    <string name="convert_for_limited_dac_subtitle">USB 与有线。仅当曲目超过 DAC 最高采样率时重采样。</string>
     <string name="bit_perfect_confirm_title">开启比特完美输出？</string>
     <string name="bit_perfect_confirm_message">DAC 将以满刻度接收音乐，手机的音量键可能会失效。播放前请先调低 DAC 或放大器的音量。</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d 位</string>
@@ -1482,8 +1482,8 @@
     <string name="usb_volume_fixed">固定音量</string>
     <string name="usb_volume_waiting">等待直连 USB · 回退时使用 Android 媒体音量</string>
     <string name="usb_volume_android">Android 媒体音量</string>
-    <string name="usb_software_volume">直连 USB 应用音量</string>
-    <string name="usb_software_volume_subtitle">开启：直连 USB 保持激活，ReChord 会为没有自身音量控制的 DAC 设置音量。\n关闭：这些 DAC 改用 Android 的 USB 音频播放。</string>
+    <string name="usb_software_volume">USB 软件音量</string>
+    <string name="usb_software_volume_subtitle">为没有硬件音量控制的 DAC 使用 ReChord 音量滑块</string>
     <string name="usb_volume_fixed_permission">允许回退到固定音量</string>
     <string name="bit_perfect_standard_output">标准音频输出</string>
     <string name="local_album_artists">专辑艺术家</string>
@@ -1529,8 +1529,8 @@
     <plurals name="queue_removed_count">
         <item quantity="other">已移除 %1$d 首歌曲</item>
     </plurals>
-    <string name="sleep_timer_fade_out">暂停前淡出</string>
-    <string name="sleep_timer_fade_out_subtitle">在最后 30 秒内逐渐降低音量</string>
+    <string name="sleep_timer_fade_out">睡眠定时渐弱</string>
+    <string name="sleep_timer_fade_out_subtitle">在睡眠定时结束前最后 30 秒逐渐降低音量</string>
     <string name="disable_spotify_canvas">停用 Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">从不使用 Spotify Canvas。动态封面将来自其他来源</string>
     <string name="lyrics_share_canvas">动态封面</string>
@@ -2001,8 +2001,8 @@
     <string name="usb_dsd_native">原生</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">USB 兼容模式</string>
-    <string name="usb_compatibility_mode_subtitle">扩展模式为小众 USB DAC 启用 222 项 ALSA 适配和旧版原生 DSD 列表。为此 DAC 单独保存。</string>
+    <string name="usb_compatibility_mode">USB DAC 兼容性</string>
+    <string name="usb_compatibility_mode_subtitle">仅限 Direct USB。扩展模式为小众 USB DAC 与旧款 DSD 芯片启用额外修复。已为此 DAC 保存。</string>
     <string name="usb_compatibility_standard">标准</string>
     <string name="usb_compatibility_extended">扩展</string>
     <string name="usb_buffer_profile">USB 缓冲配置</string>
@@ -2010,8 +2010,8 @@
     <string name="usb_buffer_balanced">均衡</string>
     <string name="usb_buffer_low_latency">低延迟</string>
     <string name="usb_buffer_low_cpu">低 CPU</string>
-    <string name="usb_strict_clock_verification">严格 DAC 校验</string>
-    <string name="usb_strict_clock_verification_subtitle">拒绝不支持时钟回读或反馈同步的 DAC。保持关闭可让普通小尾巴流畅播放。为此 DAC 单独保存。</string>
+    <string name="usb_strict_clock_verification">严格 USB 时钟校验</string>
+    <string name="usb_strict_clock_verification_subtitle">仅限 Direct USB。要求 DAC 提供硬件时钟反馈。保持关闭可获得更广的小尾巴兼容性。已为此 DAC 保存。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB 已暂停 · 杜比全景声已开启</string>
     <string name="bit_perfect_block_permission_needed">Direct USB 等待中 · 点按授予 USB 权限</string>
@@ -2036,4 +2036,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">此批准仅针对此 DAC 保存。</string>
     <string name="usb_allow_fixed_volume_action">允许固定音量</string>
     <string name="usb_use_software_volume_action">使用 USB 软件音量</string>
+    <string name="usb_dac_audio">USB 与 DAC 音频</string>
+    <string name="usb_dac_audio_subtitle">USB 驱动、DSD、有线高解析与 DAC 音量</string>
+    <string name="playback_group_audio_output">音频输出</string>
+    <string name="playback_group_sound_effects">声音与音效</string>
+    <string name="playback_group_transitions">过渡与混音</string>
+    <string name="playback_group_queue_behavior">队列与行为</string>
+    <string name="usb_group_output_volume">输出与音量</string>
+    <string name="usb_group_driver_precision">驱动与精度</string>
+    <string name="usb_group_direct_tuning">Direct USB 调校</string>
 </resources>

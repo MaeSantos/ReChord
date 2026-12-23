@@ -926,8 +926,8 @@
     <string name="loudness_normalization_subtitle">מביא כל רצועה לאותה עוצמה נשמעת</string>
     <string name="loudness_off_on_speaker">השבתה ברמקול הטלפון</string>
     <string name="loudness_off_on_speaker_subtitle">מכבה את נרמול עוצמת הקול בזמן ניגון ברמקול הטלפון</string>
-    <string name="play_resets_shuffle">הפעלה מאפסת את הערבוב</string>
-    <string name="play_resets_shuffle_subtitle">כבוי: הפעלה משאירה את הערבוב כפי שהשארת אותו. מופעל: הפעלת אלבום או רשימת השמעה מכבה את הערבוב כדי שינוגן לפי הסדר.</string>
+    <string name="play_resets_shuffle">כבה ערבוב בלחיצה על נגן</string>
+    <string name="play_resets_shuffle_subtitle">הקשה על נגן באלבום או בפלייליסט מנגנת שירים לפי הסדר</string>
     <string name="continue_next_album">המשך לאלבום הבא</string>
     <string name="continue_next_album_subtitle">כשאלבום מסתיים, נגן אוטומטית את האלבום הבא לפני ההפעלה האוטומטית</string>
     <string name="loudness_target">עוצמת יעד</string>
@@ -1496,8 +1496,8 @@
     <string name="usb_allow_fixed_volume_subtitle">אחרת, DAC כזה ינגן דרך הפלט הרגיל</string>
     <string name="usb_allow_fixed_volume_confirm_title">לנגן בעוצמה מלאה?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord לא יכול לקבוע את עוצמת הקול של DAC מסוג זה, ולכן הוא מנגן בעוצמה מלאה ורק הכפתור שלו עצמו, אם יש כזה, שולט בעוצמה. הצליל עלול להיות חזק באופן מסוכן עם אוזניות רגישות.</string>
-    <string name="convert_for_limited_dac">המרה לרכיבי DAC מוגבלים</string>
-    <string name="convert_for_limited_dac_subtitle">USB וחיווט. ממיר תדר דגימה רק כשרצועה גבוהה ממקסימום קצב הדגימה של ה-DAC שלך.</string>
+    <string name="convert_for_limited_dac">דגום מחדש מעל מגבלת ה-DAC</string>
+    <string name="convert_for_limited_dac_subtitle">USB וחוטי. דוגם מחדש רק כשרצועה חורגת מקצב הדגימה המרבי של ה-DAC.</string>
     <string name="bit_perfect_confirm_title">להפעיל פלט Bit-Perfect?</string>
     <string name="bit_perfect_confirm_message">ה-DAC מקבל את המוזיקה בעוצמה מלאה, וייתכן שכפתורי עוצמת הקול של הטלפון יפסיקו לעבוד. יש להנמיך את ה-DAC או המגבר לפני ההשמעה.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-bit</string>
@@ -1514,8 +1514,8 @@
     <string name="usb_volume_fixed">עוצמת קול קבועה</string>
     <string name="usb_volume_waiting">ממתין ל־USB ישיר · בינתיים עוצמת המדיה של Android</string>
     <string name="usb_volume_android">עוצמת המדיה של Android</string>
-    <string name="usb_software_volume">עוצמת האפליקציה ב-USB ישיר</string>
-    <string name="usb_software_volume_subtitle">פעיל: USB ישיר נשאר פעיל, וReChord קובעת את העוצמה ל-DAC שאין להם בקרת עוצמה משלהם.\nכבוי: ה-DAC האלה מנגנים דרך שמע ה-USB של Android במקום זאת.</string>
+    <string name="usb_software_volume">עוצמת תוכנה ב-USB</string>
+    <string name="usb_software_volume_subtitle">השתמש במחוון העוצמה של ReChord עבור DAC ללא בקרת עוצמה בחומרה</string>
     <string name="usb_volume_fixed_permission">אפשר עוצמת קול קבועה כגיבוי</string>
     <string name="bit_perfect_standard_output">פלט שמע רגיל</string>
     <string name="local_album_artists">אמני אלבומים</string>
@@ -1562,8 +1562,8 @@
         <item quantity="one">%1$d שיר הוסר</item>
         <item quantity="other">%1$d שירים הוסרו</item>
     </plurals>
-    <string name="sleep_timer_fade_out">עמעום לפני השהיה</string>
-    <string name="sleep_timer_fade_out_subtitle">מנמיך את עוצמת הקול בהדרגה ב־30 השניות האחרונות</string>
+    <string name="sleep_timer_fade_out">עמעום טיימר שינה</string>
+    <string name="sleep_timer_fade_out_subtitle">מנמיך בהדרגה את העוצמה ב-30 השניות האחרונות של טיימר השינה</string>
     <string name="disable_spotify_canvas">השבתת Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">לעולם לא להשתמש ב־Spotify Canvas. עטיפות מונפשות יגיעו מהמקורות האחרים</string>
     <string name="lyrics_share_canvas">קנבס</string>
@@ -2039,8 +2039,8 @@
     <string name="usb_dsd_native">טבעי</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">תאימות USB</string>
-    <string name="usb_compatibility_mode_subtitle">מורחב מפעיל 222 התאמות ALSA וטבלאות DSD ותיקות עבור DACs מיוחדים. נשמר עבור DAC זה.</string>
+    <string name="usb_compatibility_mode">תאימות USB DAC</string>
+    <string name="usb_compatibility_mode_subtitle">USB ישיר בלבד. מורחב מוסיף תיקונים נוספים ל-DACs נדירים ושבבי DSD ישנים. נשמר עבור DAC זה.</string>
     <string name="usb_compatibility_standard">רגיל</string>
     <string name="usb_compatibility_extended">מורחב</string>
     <string name="usb_buffer_profile">פרופיל חציצה USB</string>
@@ -2048,8 +2048,8 @@
     <string name="usb_buffer_balanced">מאוזן</string>
     <string name="usb_buffer_low_latency">השהיה נמוכה</string>
     <string name="usb_buffer_low_cpu">CPU נמוך</string>
-    <string name="usb_strict_clock_verification">אימות DAC מחמיר</string>
-    <string name="usb_strict_clock_verification_subtitle">דוחה DACs ללא קריאת שעון או סנכרון משוב. השאר כבוי כדי שמתאמים פשוטים ינגנו חלק. נשמר עבור DAC זה.</string>
+    <string name="usb_strict_clock_verification">בדיקת שעון USB מחמירה</string>
+    <string name="usb_strict_clock_verification_subtitle">USB ישיר בלבד. דורש משוב שעון חומרה מה-DAC. השאר כבוי לתאימות רחבה. נשמר עבור DAC זה.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">USB ישיר מושהה · Dolby Atmos פועל</string>
     <string name="bit_perfect_block_permission_needed">USB ישיר ממתין · הקש לאישור גישת USB</string>
@@ -2074,4 +2074,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">אישור זה נשמר עבור DAC זה בלבד.</string>
     <string name="usb_allow_fixed_volume_action">אפשר עוצמה קבועה</string>
     <string name="usb_use_software_volume_action">השתמש בעוצמת תוכנה ב-USB</string>
+    <string name="usb_dac_audio">שמע USB ו-DAC</string>
+    <string name="usb_dac_audio_subtitle">דרייבר USB, DSD, Hi-Res חוטי ועוצמת DAC</string>
+    <string name="playback_group_audio_output">פלט שמע</string>
+    <string name="playback_group_sound_effects">צליל ואפקטים</string>
+    <string name="playback_group_transitions">מעברים ומיקס</string>
+    <string name="playback_group_queue_behavior">תור והתנהגות</string>
+    <string name="usb_group_output_volume">פלט ועוצמה</string>
+    <string name="usb_group_driver_precision">דרייבר ודיוק</string>
+    <string name="usb_group_direct_tuning">כוונון USB ישיר</string>
 </resources>

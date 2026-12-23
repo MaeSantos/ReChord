@@ -921,8 +921,8 @@
     <string name="loudness_normalization_subtitle">हर ट्रैक को एक जैसी लाउडनेस पर लाता है</string>
     <string name="loudness_off_on_speaker">फ़ोन स्पीकर पर बंद करें</string>
     <string name="loudness_off_on_speaker_subtitle">फ़ोन के स्पीकर पर चलाते समय लाउडनेस नॉर्मलाइज़ेशन बंद करता है</string>
-    <string name="play_resets_shuffle">चलाने से शफ़ल रीसेट होता है</string>
-    <string name="play_resets_shuffle_subtitle">बंद: चलाने पर शफ़ल वैसा ही रहता है जैसा आपने छोड़ा था। चालू: एल्बम या प्लेलिस्ट चलाने पर शफ़ल बंद हो जाता है, ताकि वह क्रम से चले।</string>
+    <string name="play_resets_shuffle">प्ले करने पर शफ़ल बंद करें</string>
+    <string name="play_resets_shuffle_subtitle">एल्बम या प्लेलिस्ट पर प्ले टैप करने से गाने क्रम में चलते हैं</string>
     <string name="continue_next_album">अगले एल्बम पर जारी रखें</string>
     <string name="continue_next_album_subtitle">एल्बम समाप्त होने पर ऑटोप्ले से पहले अपने आप अगला एल्बम चलाएं</string>
     <string name="loudness_target">लक्ष्य लाउडनेस</string>
@@ -1491,8 +1491,8 @@
     <string name="usb_allow_fixed_volume_subtitle">वरना ऐसा DAC सामान्य आउटपुट से चलेगा</string>
     <string name="usb_allow_fixed_volume_confirm_title">फ़ुल स्केल पर चलाएँ?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord इस तरह के DAC का वॉल्यूम सेट नहीं कर सकता, इसलिए यह फ़ुल स्केल पर चलता है और सिर्फ़ DAC का अपना नॉब, अगर हो, आवाज़ नियंत्रित करता है। संवेदनशील हेडफ़ोन पर यह ख़तरनाक रूप से तेज़ हो सकता है।</string>
-    <string name="convert_for_limited_dac">कम क्षमता वाले DAC के लिए बदलें</string>
-    <string name="convert_for_limited_dac_subtitle">USB और वायर्ड। सिर्फ़ तब रीसैंपल करता है जब कोई ट्रैक आपके DAC की सबसे ऊँची सैंपल रेट से ऊपर हो।</string>
+    <string name="convert_for_limited_dac">DAC सीमा से ऊपर रीसैंपल करें</string>
+    <string name="convert_for_limited_dac_subtitle">USB और वायर्ड। केवल तभी रीसैंपल करता है जब ट्रैक आपके DAC की अधिकतम सैंपल दर से ऊपर हो।</string>
     <string name="bit_perfect_confirm_title">बिट-परफ़ेक्ट आउटपुट चालू करें?</string>
     <string name="bit_perfect_confirm_message">DAC को म्यूज़िक फ़ुल स्केल पर मिलता है, और फ़ोन के वॉल्यूम बटन काम करना बंद कर सकते हैं। चलाने से पहले DAC या एम्पलीफ़ायर की आवाज़ कम कर लें।</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d-बिट</string>
@@ -1509,8 +1509,8 @@
     <string name="usb_volume_fixed">स्थिर वॉल्यूम</string>
     <string name="usb_volume_waiting">डायरेक्ट USB की प्रतीक्षा · तब तक Android मीडिया वॉल्यूम</string>
     <string name="usb_volume_android">Android मीडिया वॉल्यूम</string>
-    <string name="usb_software_volume">डायरेक्ट USB ऐप वॉल्यूम</string>
-    <string name="usb_software_volume_subtitle">चालू: डायरेक्ट USB चालू रहता है और ReChord उन DAC के लिए वॉल्यूम सेट करता है जिनमें अपना वॉल्यूम कंट्रोल नहीं है।\nबंद: वे DAC इसके बजाय Android के USB ऑडियो से चलते हैं।</string>
+    <string name="usb_software_volume">USB सॉफ़्टवेयर वॉल्यूम</string>
+    <string name="usb_software_volume_subtitle">बिना हार्डवेयर वॉल्यूम नियंत्रण वाले DAC के लिए ReChord वॉल्यूम स्लाइडर उपयोग करें</string>
     <string name="usb_volume_fixed_permission">विकल्प के रूप में स्थिर वॉल्यूम की अनुमति दें</string>
     <string name="bit_perfect_standard_output">मानक ऑडियो आउटपुट</string>
     <string name="local_album_artists">एल्बम कलाकार</string>
@@ -1557,8 +1557,8 @@
         <item quantity="one">%1$d गाना हटाया गया</item>
         <item quantity="other">%1$d गाने हटाए गए</item>
     </plurals>
-    <string name="sleep_timer_fade_out">रोकने से पहले आवाज़ धीमी करें</string>
-    <string name="sleep_timer_fade_out_subtitle">आख़िरी 30 सेकंड में आवाज़ धीरे-धीरे कम करता है</string>
+    <string name="sleep_timer_fade_out">स्लीप टाइमर फ़ेड-आउट</string>
+    <string name="sleep_timer_fade_out_subtitle">स्लीप टाइमर के अंतिम 30 सेकंड में वॉल्यूम धीरे-धीरे कम करता है</string>
     <string name="disable_spotify_canvas">Spotify Canvas बंद करें</string>
     <string name="disable_spotify_canvas_subtitle">Spotify Canvas कभी इस्तेमाल न करें। एनिमेटेड कवर बाकी स्रोतों से आएँगे</string>
     <string name="lyrics_share_canvas">कैनवस</string>
@@ -2034,8 +2034,8 @@
     <string name="usb_dsd_native">नेटिव</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">USB संगतता</string>
-    <string name="usb_compatibility_mode_subtitle">विस्तारित 222 ALSA DAC क्विर्क्स और पुराने नेटिव DSD टेबल चालू करता है। इस DAC के लिए सहेजा गया।</string>
+    <string name="usb_compatibility_mode">USB DAC संगतता</string>
+    <string name="usb_compatibility_mode_subtitle">केवल Direct USB। एक्सटेंडेड दुर्लभ USB DAC और पुराने DSD चिप्स के लिए अतिरिक्त सुधार जोड़ता है। इस DAC के लिए सहेजा गया।</string>
     <string name="usb_compatibility_standard">मानक</string>
     <string name="usb_compatibility_extended">विस्तारित</string>
     <string name="usb_buffer_profile">USB बफ़र प्रोफ़ाइल</string>
@@ -2043,8 +2043,8 @@
     <string name="usb_buffer_balanced">संतुलित</string>
     <string name="usb_buffer_low_latency">कम विलंबता</string>
     <string name="usb_buffer_low_cpu">कम CPU</string>
-    <string name="usb_strict_clock_verification">कठोर DAC सत्यापन</string>
-    <string name="usb_strict_clock_verification_subtitle">क्लॉक रीडबैक या फ़ीडबैक सिंक बिना DAC अस्वीकार करता है। सामान्य डोंगल चलाने के लिए बंद रखें। इस DAC के लिए सहेजा गया।</string>
+    <string name="usb_strict_clock_verification">सख्त USB क्लॉक जाँच</string>
+    <string name="usb_strict_clock_verification_subtitle">केवल Direct USB। DAC से हार्डवेयर क्लॉक फ़ीडबैक आवश्यक करता है। व्यापक डोंगल समर्थन के लिए बंद रखें। इस DAC के लिए सहेजा गया।</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB रुका है · Dolby Atmos चालू है</string>
     <string name="bit_perfect_block_permission_needed">Direct USB प्रतीक्षा में · USB अनुमति के लिए टैप करें</string>
@@ -2069,4 +2069,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">यह स्वीकृति केवल इसी DAC के लिए सहेजी जाती है।</string>
     <string name="usb_allow_fixed_volume_action">फिक्स्ड वॉल्यूम की अनुमति दें</string>
     <string name="usb_use_software_volume_action">USB सॉफ़्टवेयर वॉल्यूम उपयोग करें</string>
+    <string name="usb_dac_audio">USB और DAC ऑडियो</string>
+    <string name="usb_dac_audio_subtitle">USB ड्राइवर, DSD, वायर्ड Hi-Res और DAC वॉल्यूम</string>
+    <string name="playback_group_audio_output">ऑडियो आउटपुट</string>
+    <string name="playback_group_sound_effects">साउंड और इफ़ेक्ट्स</string>
+    <string name="playback_group_transitions">ट्रांज़िशन और मिक्सिंग</string>
+    <string name="playback_group_queue_behavior">क्यू और व्यवहार</string>
+    <string name="usb_group_output_volume">आउटपुट और वॉल्यूम</string>
+    <string name="usb_group_driver_precision">ड्राइवर और सटीकता</string>
+    <string name="usb_group_direct_tuning">Direct USB ट्यूनिंग</string>
 </resources>

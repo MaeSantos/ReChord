@@ -902,8 +902,8 @@
     <string name="loudness_normalization_subtitle">Her parçayı aynı ses yüksekliğine getirir</string>
     <string name="loudness_off_on_speaker">Telefon hoparlöründe kapat</string>
     <string name="loudness_off_on_speaker_subtitle">Telefon hoparlöründe çalarken ses düzeyi normalleştirmeyi kapatır</string>
-    <string name="play_resets_shuffle">Çal, karışık çalmayı sıfırlar</string>
-    <string name="play_resets_shuffle_subtitle">Kapalı: Çal, karışık çalmayı bıraktığın gibi tutar. Açık: albüm veya çalma listesi çalmak karışık çalmayı kapatır, böylece sırayla çalar.</string>
+    <string name="play_resets_shuffle">Oynatırken karıştırmayı kapat</string>
+    <string name="play_resets_shuffle_subtitle">Albüm veya çalma listesinde Oynat\'a dokunmak parçaları sırayla çalar</string>
     <string name="continue_next_album">Sonraki albüme devam et</string>
     <string name="continue_next_album_subtitle">Albüm bittiğinde Otomatik Oynatma\'dan önce sonraki albümü otomatik oynatır</string>
     <string name="loudness_target">Hedef ses yüksekliği</string>
@@ -1448,8 +1448,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Aksi takdirde böyle bir DAC normal çıkıştan çalar</string>
     <string name="usb_allow_fixed_volume_confirm_title">Tam ölçekte çalınsın mı?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord bu tür bir DAC\'ın ses düzeyini ayarlayamaz, bu yüzden tam ölçekte çalar ve yalnızca varsa DAC\'ın kendi düğmesi ses düzeyini denetler. Hassas kulaklıklarla tehlikeli derecede yüksek olabilir.</string>
-    <string name="convert_for_limited_dac">Düşük özellikli DAC\'lar için dönüştür</string>
-    <string name="convert_for_limited_dac_subtitle">USB ve kablolu. Yalnızca bir parça DAC\'ınızın en yüksek örnekleme hızını aşarsa yeniden örnekler.</string>
+    <string name="convert_for_limited_dac">DAC sınırı üstünde yeniden örnekle</string>
+    <string name="convert_for_limited_dac_subtitle">USB ve kablolu. Yalnızca parça DAC\'ınızın en yüksek örnekleme hızını aştığında yeniden örnekler.</string>
     <string name="bit_perfect_confirm_title">Bit-Perfect çıkış açılsın mı?</string>
     <string name="bit_perfect_confirm_message">DAC müziği tam ölçekte alır ve telefonun ses düğmeleri çalışmayabilir. Çalmadan önce DAC\'ın veya amfinin sesini kısın.</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d bit</string>
@@ -1466,8 +1466,8 @@
     <string name="usb_volume_fixed">Sabit ses düzeyi</string>
     <string name="usb_volume_waiting">Doğrudan USB bekleniyor · Bu sırada Android medya ses düzeyi kullanılır</string>
     <string name="usb_volume_android">Android medya ses düzeyi</string>
-    <string name="usb_software_volume">Doğrudan USB uygulama ses düzeyi</string>
-    <string name="usb_software_volume_subtitle">Açık: Doğrudan USB etkin kalır ve ReChord, kendi ses denetimi olmayan DAC\'ler için ses düzeyini ayarlar.\nKapalı: Bu DAC\'ler bunun yerine Android\'in USB ses çıkışıyla çalar.</string>
+    <string name="usb_software_volume">USB yazılım sesi</string>
+    <string name="usb_software_volume_subtitle">Donanım ses kontrolü olmayan DAC\'larda ReChord ses kaydırıcısını kullan</string>
     <string name="usb_volume_fixed_permission">Alternatif olarak sabit ses düzeyine izin ver</string>
     <string name="bit_perfect_standard_output">Standart ses çıkışı</string>
     <string name="local_album_artists">Albüm sanatçıları</string>
@@ -1514,8 +1514,8 @@
         <item quantity="one">%1$d şarkı kaldırıldı</item>
         <item quantity="other">%1$d şarkı kaldırıldı</item>
     </plurals>
-    <string name="sleep_timer_fade_out">Duraklatmadan önce sesi azalt</string>
-    <string name="sleep_timer_fade_out_subtitle">Son 30 saniyede sesi yavaş yavaş kısar</string>
+    <string name="sleep_timer_fade_out">Uyku zamanlayıcısı kısılma</string>
+    <string name="sleep_timer_fade_out_subtitle">Uyku zamanlayıcısının son 30 saniyesinde sesi kademeli olarak azaltır</string>
     <string name="disable_spotify_canvas">Spotify Canvas\'ı devre dışı bırak</string>
     <string name="disable_spotify_canvas_subtitle">Spotify Canvas hiç kullanılmaz. Hareketli kapaklar diğer kaynaklardan gelir</string>
     <string name="lyrics_share_canvas">Canvas</string>
@@ -1991,8 +1991,8 @@
     <string name="usb_dsd_native">Doğal</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">USB uyumluluğu</string>
-    <string name="usb_compatibility_mode_subtitle">Genişletilmiş, nadir USB DAC\'ler için 222 ALSA düzeltmesi ve eski Doğal DSD tablolarını açar. Bu DAC için kaydedilir.</string>
+    <string name="usb_compatibility_mode">USB DAC uyumluluğu</string>
+    <string name="usb_compatibility_mode_subtitle">Yalnızca Direct USB. Genişletilmiş, nadir USB DAC\'lar ve eski DSD yongaları için ek düzeltmeler ekler. Bu DAC için kaydedilir.</string>
     <string name="usb_compatibility_standard">Standart</string>
     <string name="usb_compatibility_extended">Genişletilmiş</string>
     <string name="usb_buffer_profile">USB arabellek profili</string>
@@ -2000,8 +2000,8 @@
     <string name="usb_buffer_balanced">Dengeli</string>
     <string name="usb_buffer_low_latency">Düşük Gecikme</string>
     <string name="usb_buffer_low_cpu">Düşük CPU</string>
-    <string name="usb_strict_clock_verification">Sıkı DAC doğrulaması</string>
-    <string name="usb_strict_clock_verification_subtitle">Saat okuma veya geri bildirim senkronu olmayan DAC\'leri reddeder. Basit adaptörlerin sorunsuz çalması için kapalı tutun. Bu DAC için kaydedilir.</string>
+    <string name="usb_strict_clock_verification">Sıkı USB saat kontrolü</string>
+    <string name="usb_strict_clock_verification_subtitle">Yalnızca Direct USB. DAC\'tan donanım saat geri bildirimi ister. Geniş dongle desteği için kapalı tutun. Bu DAC için kaydedilir.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">Direct USB duraklatıldı · Dolby Atmos açık</string>
     <string name="bit_perfect_block_permission_needed">Direct USB bekliyor · USB erişimi için dokunun</string>
@@ -2026,4 +2026,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">Bu onay yalnızca bu DAC için kaydedilir.</string>
     <string name="usb_allow_fixed_volume_action">Sabit Ses Düzeyine İzin Ver</string>
     <string name="usb_use_software_volume_action">USB Yazılım Sesini Kullan</string>
+    <string name="usb_dac_audio">USB ve DAC Sesi</string>
+    <string name="usb_dac_audio_subtitle">USB sürücüsü, DSD, kablolu Hi-Res ve DAC ses düzeyi</string>
+    <string name="playback_group_audio_output">Ses Çıkışı</string>
+    <string name="playback_group_sound_effects">Ses ve Efektler</string>
+    <string name="playback_group_transitions">Geçişler ve Miksaj</string>
+    <string name="playback_group_queue_behavior">Sıra ve Davranış</string>
+    <string name="usb_group_output_volume">Çıkış ve Ses Düzeyi</string>
+    <string name="usb_group_driver_precision">Sürücü ve Hassasiyet</string>
+    <string name="usb_group_direct_tuning">Direct USB İnce Ayarı</string>
 </resources>

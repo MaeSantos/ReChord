@@ -1134,8 +1134,8 @@
     <string name="loudness_normalization_subtitle">ปรับทุกแทร็กให้ดังเท่ากัน</string>
     <string name="loudness_off_on_speaker">ปิดบนลำโพงโทรศัพท์</string>
     <string name="loudness_off_on_speaker_subtitle">ปิดการปรับระดับความดังให้สม่ำเสมอขณะเล่นผ่านลำโพงโทรศัพท์</string>
-    <string name="play_resets_shuffle">เล่นจะรีเซ็ตการสุ่มเล่น</string>
-    <string name="play_resets_shuffle_subtitle">ปิด: เล่นจะคงการสุ่มเล่นไว้ตามที่คุณตั้งค่า เปิด: เล่นอัลบั้มหรือเพลย์ลิสต์จะปิดการสุ่มเล่นเพื่อให้เล่นตามลำดับ</string>
+    <string name="play_resets_shuffle">ปิดการสุ่มเมื่อกดเล่น</string>
+    <string name="play_resets_shuffle_subtitle">การแตะเล่นบนอัลบั้มหรือเพลย์ลิสต์จะเล่นเพลงตามลำดับ</string>
     <string name="continue_next_album">เล่นอัลบั้มถัดไปต่อ</string>
     <string name="continue_next_album_subtitle">เมื่อจบอัลบั้ม ให้เล่นอัลบั้มถัดไปโดยอัตโนมัติก่อนการเล่นอัตโนมัติ</string>
     <string name="loudness_target">ความดังเป้าหมาย</string>
@@ -1470,8 +1470,8 @@
     <string name="usb_allow_fixed_volume_subtitle">มิฉะนั้น DAC ดังกล่าวจะเล่นผ่านเอาต์พุตปกติ</string>
     <string name="usb_allow_fixed_volume_confirm_title">เล่นที่ระดับเต็มสเกลไหม</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord ตั้งระดับเสียงของ DAC ประเภทนี้ไม่ได้ จึงเล่นที่ระดับเต็มสเกล และมีเพียงปุ่มหมุนของ DAC เอง (หากมี) ที่ควบคุมความดังได้ เสียงอาจดังจนเป็นอันตรายกับหูฟังที่มีความไวสูง</string>
-    <string name="convert_for_limited_dac">แปลงสำหรับ DAC สเปกต่ำ</string>
-    <string name="convert_for_limited_dac_subtitle">USB และแบบมีสาย จะแปลงอัตราการสุ่มตัวอย่างเฉพาะเมื่อแทร็กสูงกว่าอัตราสูงสุดของ DAC</string>
+    <string name="convert_for_limited_dac">รีแซมเปิลเมื่อเกินขีดจำกัด DAC</string>
+    <string name="convert_for_limited_dac_subtitle">USB และแบบมีสาย จะรีแซมเปิลเฉพาะเมื่อเพลงสูงกว่าอัตราสุ่มสูงสุดของ DAC</string>
     <string name="bit_perfect_confirm_title">เปิดเอาต์พุต Bit-Perfect ไหม</string>
     <string name="bit_perfect_confirm_message">DAC จะได้รับเพลงที่ระดับเต็มสเกล และปุ่มระดับเสียงของโทรศัพท์อาจใช้ไม่ได้ ลดระดับเสียงของ DAC หรือแอมป์ก่อนเล่น</string>
     <string name="bit_perfect_status_active">%1$s · %2$s kHz · %3$d บิต</string>
@@ -1488,8 +1488,8 @@
     <string name="usb_volume_fixed">ระดับเสียงคงที่</string>
     <string name="usb_volume_waiting">กำลังรอ USB โดยตรง · ใช้ระดับเสียงสื่อของ Android ระหว่างนี้</string>
     <string name="usb_volume_android">ระดับเสียงสื่อของ Android</string>
-    <string name="usb_software_volume">ระดับเสียงแอปผ่าน USB ตรง</string>
-    <string name="usb_software_volume_subtitle">เปิด: USB ตรงยังทำงานอยู่ และ ReChord จะตั้งระดับเสียงให้ DAC ที่ไม่มีตัวควบคุมระดับเสียงของตัวเอง\nปิด: DAC เหล่านั้นจะเล่นผ่านเสียง USB ของ Android แทน</string>
+    <string name="usb_software_volume">ระดับเสียงซอฟต์แวร์ USB</string>
+    <string name="usb_software_volume_subtitle">ใช้แถบระดับเสียงของ ReChord สำหรับ DAC ที่ไม่มีตัวควบคุมระดับเสียงฮาร์ดแวร์</string>
     <string name="usb_volume_fixed_permission">อนุญาตให้ใช้ระดับเสียงคงที่เป็นทางเลือก</string>
     <string name="bit_perfect_standard_output">เอาต์พุตเสียงมาตรฐาน</string>
     <string name="local_album_artists">ศิลปินอัลบั้ม</string>
@@ -1535,8 +1535,8 @@
     <plurals name="queue_removed_count">
         <item quantity="other">นำออก %1$d เพลงแล้ว</item>
     </plurals>
-    <string name="sleep_timer_fade_out">ค่อยๆ ลดเสียงก่อนหยุดชั่วคราว</string>
-    <string name="sleep_timer_fade_out_subtitle">ค่อยๆ ลดระดับเสียงในช่วง 30 วินาทีสุดท้าย</string>
+    <string name="sleep_timer_fade_out">ค่อยๆ ลดเสียงเมื่อตั้งเวลาปิด</string>
+    <string name="sleep_timer_fade_out_subtitle">ค่อยๆ ลดระดับเสียงในช่วง 30 วินาทีสุดท้ายของตัวตั้งเวลาปิด</string>
     <string name="disable_spotify_canvas">ปิดใช้ Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">ไม่ใช้ Spotify Canvas เลย ภาพปกเคลื่อนไหวจะมาจากแหล่งอื่นแทน</string>
     <string name="lyrics_share_canvas">แคนวาส</string>
@@ -2007,8 +2007,8 @@
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
     <string name="usb_dsd_pcm">PCM</string>
-    <string name="usb_compatibility_mode">ความเข้ากันได้ของ USB</string>
-    <string name="usb_compatibility_mode_subtitle">ขยายเปิดใช้งานโปรไฟล์ ALSA 222 รายการและตาราง Native DSD รุ่นเก่าสำหรับ DAC เฉพาะทาง บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="usb_compatibility_mode">ความเข้ากันได้ของ USB DAC</string>
+    <string name="usb_compatibility_mode_subtitle">เฉพาะ Direct USB โหมดขยายเพิ่มการแก้ไขสำหรับ USB DAC หายากและชิป DSD รุ่นเก่า บันทึกไว้สำหรับ DAC นี้</string>
     <string name="usb_compatibility_standard">มาตรฐาน</string>
     <string name="usb_compatibility_extended">ขยาย</string>
     <string name="usb_buffer_profile">โปรไฟล์บัฟเฟอร์ USB</string>
@@ -2016,8 +2016,8 @@
     <string name="usb_buffer_balanced">สมดุล</string>
     <string name="usb_buffer_low_latency">หน่วงต่ำ</string>
     <string name="usb_buffer_low_cpu">CPU ต่ำ</string>
-    <string name="usb_strict_clock_verification">ตรวจสอบ DAC อย่างเข้มงวด</string>
-    <string name="usb_strict_clock_verification_subtitle">ปฏิเสธ DAC ที่ไม่มีการอ่านนาฬิกากลับหรือซิงก์ฟีดแบ็ก ปิดไว้เพื่อให้ดองเกิลทั่วไปเล่นได้ราบรื่น บันทึกไว้สำหรับ DAC นี้</string>
+    <string name="usb_strict_clock_verification">ตรวจสอบนาฬิกา USB อย่างเข้มงวด</string>
+    <string name="usb_strict_clock_verification_subtitle">เฉพาะ Direct USB ต้องมีการตอบกลับนาฬิกาฮาร์ดแวร์จาก DAC ปิดไว้เพื่อรองรับดองเกิลได้กว้างกว่า บันทึกไว้สำหรับ DAC นี้</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
     <string name="bit_perfect_block_dolby_atmos">พัก Direct USB · เปิด Dolby Atmos อยู่</string>
     <string name="bit_perfect_block_permission_needed">รอ Direct USB · แตะเพื่ออนุญาต USB</string>
@@ -2042,4 +2042,13 @@
     <string name="usb_allow_fixed_volume_per_dac_note">การอนุมัตินี้บันทึกไว้สำหรับ DAC นี้เท่านั้น</string>
     <string name="usb_allow_fixed_volume_action">อนุญาตระดับเสียงคงที่</string>
     <string name="usb_use_software_volume_action">ใช้ระดับเสียงซอฟต์แวร์ USB</string>
+    <string name="usb_dac_audio">เสียง USB และ DAC</string>
+    <string name="usb_dac_audio_subtitle">ไดรเวอร์ USB, DSD, Hi-Res แบบมีสาย และระดับเสียง DAC</string>
+    <string name="playback_group_audio_output">เอาต์พุตเสียง</string>
+    <string name="playback_group_sound_effects">เสียงและเอฟเฟกต์</string>
+    <string name="playback_group_transitions">การเปลี่ยนเพลงและการมิกซ์</string>
+    <string name="playback_group_queue_behavior">คิวและพฤติกรรม</string>
+    <string name="usb_group_output_volume">เอาต์พุตและระดับเสียง</string>
+    <string name="usb_group_driver_precision">ไดรเวอร์และความละเอียด</string>
+    <string name="usb_group_direct_tuning">ปรับแต่ง Direct USB</string>
 </resources>
