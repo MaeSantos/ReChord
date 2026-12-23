@@ -62,6 +62,7 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicScanMode
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.data.settings.SongSort
+import com.music.bitchord.data.jellyfin.JellyfinRepository
 import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
@@ -679,6 +680,41 @@ private fun AppServerAndUploadDialogs(shell: AppShellState) {
                 modals.showSmbEditor = false
             },
             onDismiss = { modals.showSmbEditor = false },
+        )
+    }
+
+    if (modals.showJellyfinEditor) {
+        ServerEditorHost(
+            hazeState = shell.hazeState,
+            title = stringResource(R.string.jellyfin),
+            description = stringResource(R.string.jellyfin_description),
+            fields = listOf(
+                FieldConfig(
+                    initial = AppSettings.jellyfinUrl.value,
+                    placeholder = stringResource(R.string.jellyfin_server_url_hint),
+                    keyboardType = KeyboardType.Uri,
+                ),
+                FieldConfig(
+                    initial = AppSettings.jellyfinUsername.value,
+                    placeholder = stringResource(R.string.username),
+                ),
+                FieldConfig(
+                    initial = "",
+                    placeholder = stringResource(R.string.password),
+                    keyboardType = KeyboardType.Password,
+                    isPassword = true,
+                ),
+            ),
+            canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+            testFailedRes = R.string.jellyfin_test_failed,
+            onTest = { (url, username, password) ->
+                JellyfinRepository.testConnection(url.trim(), username.trim(), password)
+            },
+            onSaveSuspend = { (url, username, password) ->
+                JellyfinRepository.signInAndSave(url.trim(), username.trim(), password)
+            },
+            onSave = { modals.showJellyfinEditor = false },
+            onDismiss = { modals.showJellyfinEditor = false },
         )
     }
 

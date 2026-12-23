@@ -2048,4 +2048,12 @@
     <string name="usb_group_output_volume">输出与音量</string>
     <string name="usb_group_driver_precision">驱动与精度</string>
     <string name="usb_group_direct_tuning">Direct USB 调校</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Jellyfin 服务器上的音乐</string>
+    <string name="jellyfin_not_configured">在“来源”中连接服务器</string>
+    <string name="jellyfin_empty">在 Jellyfin 服务器上找不到音频文件。请在“来源”中检查服务器设置。</string>
+    <string name="jellyfin_description">将 ReChord 连接到 Jellyfin 服务器，直接浏览并串流播放原始音频文件。</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">断开连接</string>
+    <string name="jellyfin_test_failed">无法连接：%1$s</string>
 </resources>

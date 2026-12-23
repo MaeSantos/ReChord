@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import com.music.bitchord.R
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -396,6 +397,7 @@ fun ServerEditorHost(
     onTest: suspend (List<String>) -> Result<Unit>,
     onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    onSaveSuspend: (suspend (List<String>) -> Result<Unit>)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -404,6 +406,9 @@ fun ServerEditorHost(
     var statusIsGood by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     val values = states.map { it.value }
+    BackHandler {
+        if (!testing) onDismiss()
+    }
     ServerEditorAlert(
         hazeState = hazeState,
         title = title,
@@ -441,7 +446,28 @@ fun ServerEditorHost(
                 testing = false
             }
         },
-        onSave = { onSave(values) },
+        onSave = {
+            val asyncSave = onSaveSuspend
+            if (asyncSave == null) {
+                onSave(values)
+            } else if (!testing) {
+                testing = true
+                status = null
+                scope.launch {
+                    asyncSave(values).fold(
+                        onSuccess = { onSave(values) },
+                        onFailure = {
+                            status = context.getString(
+                                testFailedRes,
+                                it.message ?: context.getString(R.string.failed),
+                            )
+                            statusIsGood = false
+                        },
+                    )
+                    testing = false
+                }
+            }
+        },
         onDismiss = onDismiss,
     )
 }

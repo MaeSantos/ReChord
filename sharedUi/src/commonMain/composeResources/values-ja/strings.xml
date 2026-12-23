@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">クラシックブラウン</string>
     <string name="tape_deck_tape_black">ジェットブラック</string>
     <string name="already_in_playlist">すでにプレイリストにあります</string>
+    <string name="lyrics_offset_scope_song">この曲</string>
+    <string name="lyrics_offset_scope_global">すべての曲</string>
+    <string name="lyrics_offset_global_description">曲ごとの調整を保持したまま、すべての曲に適用されます</string>
+    <string name="lyrics_offset_global_combined">すべての曲 %1$s · 合計 %2$s</string>
+    <string name="lyrics_offset_song_combined">この曲 %1$s · 合計 %2$s</string>
 </resources>

@@ -274,4 +274,9 @@
     <string name="tape_deck_tape_brown">Marrom clássico</string>
     <string name="tape_deck_tape_black">Preto azeviche</string>
     <string name="already_in_playlist">Já está na playlist</string>
+    <string name="lyrics_offset_scope_song">Esta música</string>
+    <string name="lyrics_offset_scope_global">Todas as músicas</string>
+    <string name="lyrics_offset_global_description">Aplica a todas as músicas sem substituir os ajustes individuais</string>
+    <string name="lyrics_offset_global_combined">Todas %1$s · Total %2$s</string>
+    <string name="lyrics_offset_song_combined">Esta música %1$s · Total %2$s</string>
 </resources>

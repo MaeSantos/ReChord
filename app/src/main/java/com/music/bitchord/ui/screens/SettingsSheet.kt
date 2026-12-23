@@ -498,15 +498,18 @@ fun SettingsScreen(
             ) {
                 val sourceTitle = stringResource(R.string.source)
                 val sourceSubtitle = if (localOnly) {
-                    "${stringResource(R.string.webdav)} · ${stringResource(R.string.smb)}"
+                    "${stringResource(R.string.webdav)} · ${stringResource(R.string.smb)} · ${stringResource(R.string.jellyfin)}"
                 } else {
                     stringResource(R.string.sources_subtitle)
                 }
                 row(
                     sourceTitle,
                     sourceSubtitle,
-                    if (localOnly) "webdav" else "addon",
-                    if (localOnly) "smb" else "lossless",
+                    "webdav",
+                    "smb",
+                    "jellyfin",
+                    if (localOnly) null else "addon",
+                    if (localOnly) null else "lossless",
                     key = "source",
                 ) {
                     SettingsRow(

@@ -8,6 +8,23 @@ import org.junit.Test
 class PortraitExpandedLayoutTest {
 
     @Test
+    fun artworkUsesTheWholeBoxWhenCreditsLiveInDeck() {
+        val layout = computePortraitExpandedLayout(
+            maxHeight = 406.dp,
+            roomy = 406.dp,
+            maxArtWidth = 387.dp,
+            artTitleGap = 12.dp,
+            expandedHeaderHeight = 0.dp,
+            topLift = 36.dp,
+        )
+
+        assertEquals(406.dp, layout.titleTop)
+        assertEquals(387.dp, layout.fullArt)
+        assertTrue(layout.artTop >= (-36).dp)
+        assertTrue(layout.artTop + layout.fullArt <= layout.titleTop - 12.dp)
+    }
+
+    @Test
     fun anchorsCreditsAtBottomAndExtendsFramedCoverToCameraCutoutWithStatsOn() {
         val layout = computePortraitExpandedLayout(
             maxHeight = 484.dp,

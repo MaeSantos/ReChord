@@ -41,9 +41,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.ShaderBrush
@@ -59,11 +61,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,11 +80,13 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -581,6 +587,55 @@ private object SpeakerGrain {
     fun brush(): Brush = ShaderBrush(ImageShader(bitmap, TileMode.Repeated, TileMode.Repeated))
 }
 
+private const val TILE_CELLS = 8
+
+/** The side, in whole pixels, of a tile holding [cells] repeats of a pattern [step] pixels apart, so its edges meet. */
+internal fun tileSide(step: Float, cells: Int = TILE_CELLS): Int = (step * cells).roundToInt().coerceAtLeast(cells)
+
+/** Fine patterns as small repeating tiles: as paths they would be hundreds of lines, worked out again at every size. */
+private object SpeakerTiles {
+    /** The woven cone's threads, light over dark. */
+    fun weave(density: Float): Brush = tile(4f * density) { canvas, paint, side, step ->
+        fun threads(shift: Float) = Path().apply {
+            for (k in -TILE_CELLS - 1..2 * TILE_CELLS + 1) {
+                val d = k * step + shift
+                moveTo(d - step, -step); lineTo(d + side + step, side + step)
+                moveTo(d + step, -step); lineTo(d - side - step, side + step)
+            }
+        }
+        paint.color = Color.Black.copy(alpha = 0.16f)
+        paint.strokeWidth = 1.4f * density
+        canvas.drawPath(threads(step / 2f), paint)
+        paint.color = Color.White.copy(alpha = 0.08f)
+        paint.strokeWidth = 0.9f * density
+        canvas.drawPath(threads(0f), paint)
+    }
+
+    /** The screen's pixel grid. */
+    fun pixels(density: Float): Brush = tile(2f * density) { canvas, paint, side, step ->
+        val grid = Path().apply {
+            for (k in 0..TILE_CELLS) {
+                moveTo(k * step, -1f); lineTo(k * step, side + 1f)
+                moveTo(-1f, k * step); lineTo(side + 1f, k * step)
+            }
+        }
+        paint.color = Color.Black.copy(alpha = 0.07f)
+        paint.strokeWidth = 0.6f
+        canvas.drawPath(grid, paint)
+    }
+
+    private fun tile(step: Float, draw: (Canvas, Paint, side: Float, step: Float) -> Unit): Brush {
+        val side = tileSide(step)
+        val image = ImageBitmap(side, side)
+        draw(Canvas(image), Paint().apply { style = PaintingStyle.Stroke }, side.toFloat(), side / TILE_CELLS.toFloat())
+        return ShaderBrush(ImageShader(image, TileMode.Repeated, TileMode.Repeated))
+    }
+}
+
+/** Whether going from [shown] to [next] moves an edge that travels [travelPx] at full excursion far enough to see. */
+internal fun coneMoved(shown: Float, next: Float, travelPx: Float): Boolean =
+    travelPx <= 0f || abs(next - shown) * travelPx >= 0.25f
+
 /** The cone's motion: its suspension, the beats it follows, the rings of air it pushes out. */
 private class SpeakerMotion {
     val spring = SpeakerSpring()
@@ -592,6 +647,16 @@ private class SpeakerMotion {
     /** The screen's own excursion, a moment behind the cone's. */
     val screen = mutableFloatStateOf(0f)
     val rippleTick = mutableLongStateOf(0L)
+
+    /** The cone's and the screen's size on screen; 0 until they are laid out. */
+    var coneRadius = 0f
+    var capRadius = 0f
+
+    /** Puts the cone and the screen where they are now, unless too little has changed to be worth drawing. */
+    fun show() {
+        if (coneMoved(excursion.floatValue, spring.pos, coneRadius * CONE_TRAVEL)) excursion.floatValue = spring.pos
+        if (coneMoved(screen.floatValue, follower.pos, capRadius * (CONE_TRAVEL + SCREEN_TRAVEL))) screen.floatValue = follower.pos
+    }
 
     /** Bumped to wake the motion clock: a song change or a tap while it rests. */
     val poke = mutableIntStateOf(0)
@@ -622,6 +687,16 @@ private class SpeakerRipples {
     fun alive(now: Long): Boolean = start.indices.any { start[it] != 0L && now - start[it] < RIPPLE_NS }
 }
 
+/** One ring of air [radius] from [at], fading out as its [age] goes from 0 to 1. */
+private fun DrawScope.drawRipple(at: Offset, radius: Float, age: Float, strength: Float) {
+    val fade = 1f - age
+    drawCircle(Color.White.copy(alpha = 0.26f * strength * fade), radius, at, style = Stroke(2.5.dp.toPx() * (1f - age * 0.5f)))
+    drawCircle(
+        Color.Black.copy(alpha = 0.18f * strength * fade),
+        radius + 2.dp.toPx(), at, style = Stroke(2.dp.toPx() * (1f - age * 0.5f)),
+    )
+}
+
 /** A sweep gradient around [center] that is lit toward [toward] (and dark opposite), [light] and [dark] strong. */
 private fun bevel(center: Offset, light: Float, dark: Float, toward: Float = LIGHT): Brush {
     val stops = Array(37) { i ->
@@ -647,19 +722,15 @@ private fun lobes(center: Offset, peaks: FloatArray, alpha: Float, width: Float 
     return Brush.sweepGradient(*stops, center = center)
 }
 
-/** The frame, gasket and screws: everything of the speaker that does not move. */
-private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, colors: SpeakerColors, shadow: Boolean, grain: Brush) {
+/** The shadow the speaker throws on the background. */
+private fun speakerShadow(g: SpeakerGeometry): Brush = Brush.radialGradient(
+    0.70f to Color.Black.copy(alpha = 0.6f), 0.88f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent,
+    center = g.center + Offset(g.radius * 0.06f, g.radius * 0.24f), radius = g.radius * 1.22f,
+)
+
+/** The frame, gasket and screws round [c]: everything of the speaker that does not move. */
+private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, c: Offset, colors: SpeakerColors, grain: Brush) {
     val r = g.radius
-    val c = g.center
-    if (shadow) {
-        drawCircle(
-            Brush.radialGradient(
-                0.70f to Color.Black.copy(alpha = 0.6f), 0.88f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent,
-                center = c + Offset(r * 0.06f, r * 0.24f), radius = r * 1.22f,
-            ),
-            r * 1.22f, c + Offset(r * 0.06f, r * 0.24f),
-        )
-    }
     // A cast metal frame, brushed in rings, catching the light on two sides.
     drawCircle(Brush.linearGradient(listOf(colors.frameLight, colors.frameDark), c - Offset(r, r), c + Offset(r, r)), r, c)
     drawCircle(lobes(c, floatArrayOf(LIGHT, AWAY), 0.08f, 50f), r, c)
@@ -676,7 +747,7 @@ private fun DrawScope.drawSpeakerFrame(g: SpeakerGeometry, colors: SpeakerColors
     )
     for (screw in SPEAKER_SCREWS) {
         val angle = screw + g.screwTurn
-        drawScrew(g.pointAt(angle, r * SPEAKER_SCREW_FRACTION), r * 0.024f, angle, colors)
+        drawScrew(c + (g.pointAt(angle, r * SPEAKER_SCREW_FRACTION) - g.center), r * 0.024f, angle, colors)
     }
 }
 
@@ -769,8 +840,7 @@ private class ConeTexture(size: Size, finish: SpeakerConeFinish, density: Float)
     val center = Offset(size.width / 2f, size.height / 2f)
     val radius = size.minDimension / 2f
     val clip = Path().apply { addOval(Rect(center, radius)) }
-    val weave: Path? = if (finish == SpeakerConeFinish.WOVEN) weavePath(size, 4f * density, 0f) else null
-    val weaveUnder: Path? = if (finish == SpeakerConeFinish.WOVEN) weavePath(size, 4f * density, 2f * density) else null
+    val weave: Brush? = if (finish == SpeakerConeFinish.WOVEN) SpeakerTiles.weave(density) else null
     val fibresLight: Path?
     val fibresDark: Path?
     val sheen = lobes(
@@ -837,8 +907,7 @@ private fun DrawScope.drawSpeakerCone(
                 t.fibresDark?.let { drawPath(it, Color.Black.copy(alpha = 0.10f), style = Stroke(0.6f * density)) }
             }
             SpeakerConeFinish.WOVEN -> {
-                t.weaveUnder?.let { drawPath(it, Color.Black.copy(alpha = 0.16f), style = Stroke(1.4f * density)) }
-                t.weave?.let { drawPath(it, Color.White.copy(alpha = 0.08f), style = Stroke(0.9f * density)) }
+                t.weave?.let { drawCircle(it, rc, c) }
                 drawCircle(grain, rc, c, alpha = 0.05f)
             }
             SpeakerConeFinish.ALUMINUM -> {
@@ -872,55 +941,51 @@ private fun DrawScope.drawSpeakerCone(
     drawCircle(Brush.radialGradient(0.92f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f), center = c, radius = rc), rc, c)
 }
 
-private fun weavePath(size: Size, spacing: Float, shift: Float): Path = Path().apply {
-    val span = size.width + size.height
-    var d = -size.height + shift
-    while (d < span) {
-        moveTo(d, 0f); lineTo(d + size.height, size.height)
-        moveTo(d + size.height, 0f); lineTo(d, size.height)
-        d += spacing
+/** What [drawScreenBezel] reuses from draw to draw, for a screen [cap] across at [center]. */
+private class BezelLight(val center: Offset, val cap: Float) {
+    val bezel = cap * BEZEL
+    val body = Brush.linearGradient(
+        listOf(Color(0xFF3A3B44), Color(0xFF0C0C10)), center - Offset(bezel, bezel), center + Offset(bezel, bezel),
+    )
+    val lip = bevel(center, 0.55f, 0.55f)
+    val seat = bevel(center, 0.22f, 0.6f, toward = AWAY)
+
+    /** Drawn round the origin and moved into place, as it slides with the screen. */
+    val shadow = Brush.radialGradient(
+        0.78f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent, center = Offset.Zero, radius = bezel * 1.18f,
+    )
+    private var glowColor = Color.Unspecified
+    private var glowBrush: Brush? = null
+
+    fun glow(color: Color): Brush = glowBrush?.takeIf { glowColor == color } ?: Brush.radialGradient(
+        (1f / 1.6f) to color.copy(alpha = 0.2f), 1f to Color.Transparent, center = center, radius = bezel * 1.6f,
+    ).also {
+        glowColor = color
+        glowBrush = it
     }
 }
 
-/** The screen's bezel and the shadow and glow it throws on the cone, at [c] for a screen [cap] across. */
-private fun DrawScope.drawScreenBezel(c: Offset, cap: Float, push: Float, lit: Float, glowColor: Color) {
-    val bezel = cap * BEZEL
+/** The screen's bezel and the shadow and glow it throws on the cone. */
+private fun DrawScope.drawScreenBezel(light: BezelLight, push: Float, lit: Float, glowColor: Color) {
+    val c = light.center
+    val cap = light.cap
+    val bezel = light.bezel
     // The screen's own light on the cone round it.
-    if (lit > 0f) {
-        drawCircle(
-            Brush.radialGradient(
-                (bezel / (bezel * 1.6f)) to glowColor.copy(alpha = 0.2f * lit), 1f to Color.Transparent,
-                center = c, radius = bezel * 1.6f,
-            ),
-            bezel * 1.6f, c,
-        )
-    }
+    if (lit > 0f) drawCircle(light.glow(glowColor), bezel * 1.6f, c, alpha = lit.coerceAtMost(1f))
     // Its shadow, longer as the screen pushes out toward the light.
     val lift = cap * (0.07f + 0.08f * push.coerceIn(-0.8f, 1.5f))
-    drawCircle(
-        Brush.radialGradient(
-            0.78f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent,
-            center = c + Offset(lift, lift * 1.2f), radius = bezel * 1.18f,
-        ),
-        bezel * 1.18f, c + Offset(lift, lift * 1.2f),
-    )
-    drawCircle(Brush.linearGradient(listOf(Color(0xFF3A3B44), Color(0xFF0C0C10)), c - Offset(bezel, bezel), c + Offset(bezel, bezel)), bezel, c)
+    translate(c.x + lift, c.y + lift * 1.2f) { drawCircle(light.shadow, bezel * 1.18f, Offset.Zero) }
+    drawCircle(light.body, bezel, c)
     // A thin chrome lip, and the glass set down into the bezel.
-    drawCircle(bevel(c, 0.55f, 0.55f), bezel, c, style = Stroke(bezel * 0.03f))
-    drawCircle(bevel(c, 0.22f, 0.6f, toward = AWAY), cap * 1.005f, c, style = Stroke(cap * 0.03f))
+    drawCircle(light.lip, bezel, c, style = Stroke(bezel * 0.03f))
+    drawCircle(light.seat, cap * 1.005f, c, style = Stroke(cap * 0.03f))
 }
 
 /** The glass over the screen: a fine pixel grid, a dark edge, a curved reflection and a glint. */
 private class ScreenGlass(size: Size, density: Float) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val radius = size.minDimension / 2f
-    val grid = Path().apply {
-        val step = 2f * density
-        var x = 0f
-        while (x < size.width) { moveTo(x, 0f); lineTo(x, size.height); x += step }
-        var y = 0f
-        while (y < size.height) { moveTo(0f, y); lineTo(size.width, y); y += step }
-    }
+    val grid = SpeakerTiles.pixels(density)
     val vignette = Brush.radialGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.42f), center = center, radius = radius)
     val reflection = Brush.linearGradient(
         0f to Color.White.copy(alpha = 0.2f), 0.42f to Color.White.copy(alpha = 0.05f), 0.43f to Color.Transparent,
@@ -931,6 +996,9 @@ private class ScreenGlass(size: Size, density: Float) {
         0.86f to Color.Transparent, 1f to Color.White.copy(alpha = 0.14f),
         center = center + Offset(radius * 0.06f, radius * 0.06f), radius = radius,
     )
+
+    /** Drawn round the origin and moved into place, as it slides with the screen. */
+    val glint = Brush.radialGradient(listOf(Color.White, Color.Transparent), Offset.Zero, radius * 0.12f)
 }
 
 /**
@@ -1082,8 +1150,7 @@ internal fun SpeakerDriver(
                 }
                 motion.spring.step(dt, rest)
                 motion.follower.step(dt, motion.spring.pos)
-                motion.excursion.floatValue = motion.spring.pos
-                motion.screen.floatValue = motion.follower.pos
+                motion.show()
                 val jolt = if (motion.joltStart == 0L) 0f else exp(-(now - motion.joltStart) / JOLT_NS).let { if (it < 0.01f) 0f else it }
                 if (current) SpeakerStage.jolt.floatValue = jolt
                 val ringing = motion.ripples.alive(now)
@@ -1134,13 +1201,19 @@ internal fun SpeakerDriver(
     val density = LocalDensity.current
     val glowColor: () -> Color = { lerp(shownTone().takeUnless { it == Color.Unspecified } ?: Color.White, Color.White, 0.25f) }
     BoxWithConstraints(modifier) {
-        val g = with(density) {
-            SpeakerGeometry(Size(maxWidth.toPx(), maxHeight.toPx()), mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker)
+        val area = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        // The same object until the layout changes, so the pictures below are not drawn again for nothing.
+        val g = remember(area, mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker) {
+            SpeakerGeometry(area, mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker)
         }
-        val joltLayer = Modifier.graphicsLayer {
+        SideEffect {
+            motion.coneRadius = g.coneRadius
+            motion.capRadius = g.capRadius
+        }
+        fun joltLayer(pivot: Offset) = Modifier.graphicsLayer {
             val j = jolted()
             if (j > 0f && size.width > 0f && size.height > 0f) {
-                transformOrigin = TransformOrigin(g.center.x / size.width, g.center.y / size.height)
+                transformOrigin = TransformOrigin(pivot.x / size.width, pivot.y / size.height)
                 scaleX = 1f + 0.012f * j
                 scaleY = 1f + 0.012f * j
                 translationY = 2.dp.toPx() * j
@@ -1150,17 +1223,32 @@ internal fun SpeakerDriver(
                 translationY = 0f
             }
         }
+        if (g.radius > 0f) {
+            if (!centered) {
+                Box(
+                    Modifier.fillMaxSize().then(joltLayer(g.center)).drawWithCache {
+                        val shadow = speakerShadow(g)
+                        onDrawBehind { drawCircle(shadow, g.radius * 1.22f, g.center + Offset(g.radius * 0.06f, g.radius * 0.24f)) }
+                    },
+                )
+            }
+            // Kept as a picture, with a pixel to spare for its soft edge: it is a lot to draw and it never moves.
+            val left = floor(g.center.x - g.radius).toInt() - 1
+            val top = floor(g.center.y - g.radius).toInt() - 1
+            val middle = g.center - Offset(left.toFloat(), top.toFloat())
+            Box(
+                Modifier
+                    .squareAt(left, top, ceil(g.radius * 2f).toInt() + 3)
+                    .then(joltLayer(middle))
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithCache {
+                        val grain = SpeakerGrain.brush()
+                        onDrawBehind { drawSpeakerFrame(g, middle, shownColors.value, grain) }
+                    },
+            )
+        }
         Box(
-            Modifier.fillMaxSize().then(joltLayer).drawWithCache {
-                val frame = SpeakerGeometry(size, mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker)
-                val grain = SpeakerGrain.brush()
-                onDrawBehind {
-                    if (frame.radius > 0f) drawSpeakerFrame(frame, shownColors.value, shadow = !centered, grain)
-                }
-            },
-        )
-        Box(
-            Modifier.fillMaxSize().then(joltLayer).drawWithCache {
+            Modifier.fillMaxSize().then(joltLayer(g.center)).drawWithCache {
                 val frame = SpeakerGeometry(size, mountTopInset, maxDiscBottom, landscape, whole, centered, look.fullSpeaker)
                 val light = SurroundLight(frame.center)
                 val grain = SpeakerGrain.brush()
@@ -1188,8 +1276,9 @@ internal fun SpeakerDriver(
                         translationY = 2.dp.toPx() * jolted()
                     },
             ) {
+                // Kept as a picture that the layer above stretches, so its ridges and finish are not drawn again as it moves.
                 Box(
-                    Modifier.fillMaxSize().drawWithCache {
+                    Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
                         if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
                         val texture = ConeTexture(size, look.finish, density.density)
                         val grain = SpeakerGrain.brush()
@@ -1215,26 +1304,19 @@ internal fun SpeakerDriver(
                             if (push > 0.02f) drawCircle(sheen, rc, c, alpha = push.coerceAtMost(1f))
                             if (push < -0.02f) drawCircle(depth, rc, c, alpha = (-0.7f * push).coerceAtMost(0.5f))
                             val now = motion.rippleTick.longValue
-                            if (now == 0L) return@onDrawBehind
                             val ripples = motion.ripples
-                            clipPath(clip) {
-                                for (i in ripples.start.indices) {
-                                    val start = ripples.start[i]
-                                    if (start == 0L) continue
-                                    val age = (now - start).toFloat() / RIPPLE_NS
-                                    if (age < 0f || age >= 1f) continue
-                                    val fromScreen = ripples.x[i] == 0f && ripples.y[i] == 0f
+                            if (now == 0L || !ripples.alive(now)) return@onDrawBehind
+                            for (i in ripples.start.indices) {
+                                val start = ripples.start[i]
+                                if (start == 0L) continue
+                                val age = (now - start).toFloat() / RIPPLE_NS
+                                if (age < 0f || age >= 1f) continue
+                                if (ripples.x[i] == 0f && ripples.y[i] == 0f) {
+                                    // Ends just inside the rim, so it needs no clip.
+                                    drawRipple(c, cap + (rc - cap - 3.dp.toPx()) * age, age, ripples.strength[i])
+                                } else {
                                     val at = c + Offset(ripples.x[i], ripples.y[i]) * rc
-                                    val radius = if (fromScreen) cap + (rc - cap) * age else 4.dp.toPx() + rc * 0.8f * age
-                                    val fade = 1f - age
-                                    drawCircle(
-                                        Color.White.copy(alpha = 0.26f * ripples.strength[i] * fade),
-                                        radius, at, style = Stroke(2.5.dp.toPx() * (1f - age * 0.5f)),
-                                    )
-                                    drawCircle(
-                                        Color.Black.copy(alpha = 0.18f * ripples.strength[i] * fade),
-                                        radius + 2.dp.toPx(), at, style = Stroke(2.dp.toPx() * (1f - age * 0.5f)),
-                                    )
+                                    clipPath(clip) { drawRipple(at, 4.dp.toPx() + rc * 0.8f * age, age, ripples.strength[i]) }
                                 }
                             }
                         }
@@ -1252,10 +1334,10 @@ internal fun SpeakerDriver(
                     if (t >= 1f) 1f else SpeakerSwap(t).let { if (t < SpeakerSwap.OFF) it.screenOld else it.screenNew }
                 }
                 Box(
-                    Modifier.align(Alignment.Center).requiredSize(capR * 2 * SCREEN_BOX).then(screenLift).drawBehind {
-                        if (size.minDimension <= 0f) return@drawBehind
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        drawScreenBezel(c, size.minDimension / 2f / SCREEN_BOX, screenPush(), lit() * coverAlpha(), glowColor())
+                    Modifier.align(Alignment.Center).requiredSize(capR * 2 * SCREEN_BOX).then(screenLift).drawWithCache {
+                        if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
+                        val light = BezelLight(Offset(size.width / 2f, size.height / 2f), size.minDimension / 2f / SCREEN_BOX)
+                        onDrawBehind { drawScreenBezel(light, screenPush(), lit() * coverAlpha(), glowColor()) }
                     },
                 )
                 Box(
@@ -1293,7 +1375,7 @@ internal fun SpeakerDriver(
                         onDrawBehind {
                             val c = glass.center
                             val r = glass.radius
-                            drawPath(glass.grid, Color.Black.copy(alpha = 0.07f), style = Stroke(0.6f))
+                            drawCircle(glass.grid, r, c)
                             drawCircle(glass.vignette, r, c)
                             // The reflection slides a little as the screen moves toward the light.
                             val shift = 4.dp.toPx() * screenPush()
@@ -1301,10 +1383,7 @@ internal fun SpeakerDriver(
                             drawCircle(glass.rimLight, r, c)
                             val glint = c - Offset(r * 0.48f, r * 0.52f) - Offset(shift, shift)
                             val bright = (0.55f + 0.25f * screenPush().coerceIn(0f, 1f) + 0.45f * motion.flash.value).coerceAtMost(1f)
-                            drawCircle(
-                                Brush.radialGradient(listOf(Color.White.copy(alpha = bright), Color.Transparent), glint, r * 0.12f),
-                                r * 0.12f, glint,
-                            )
+                            translate(glint.x, glint.y) { drawCircle(glass.glint, r * 0.12f, Offset.Zero, alpha = bright) }
                             val flash = motion.flash.value
                             if (flash > 0f) drawCircle(Color.White.copy(alpha = 0.18f * flash), r, c)
                         }
@@ -1313,6 +1392,12 @@ internal fun SpeakerDriver(
             }
         }
     }
+}
+
+/** A square [side] pixels across, [left] and [top] pixels into its parent whichever way the language reads. */
+private fun Modifier.squareAt(left: Int, top: Int, side: Int): Modifier = layout { measurable, constraints ->
+    val placed = measurable.measure(Constraints.fixed(side, side))
+    layout(constraints.maxWidth, constraints.maxHeight) { placed.place(left, top) }
 }
 
 private class SwapStart(val artwork: Any?)
@@ -1333,13 +1418,14 @@ internal fun SpeakerFinishSwatch(appearance: SpeakerAppearance, palette: Color, 
             val light = SurroundLight(g.center)
             val coneSize = Size(g.coneRadius * 2f, g.coneRadius * 2f)
             val texture = ConeTexture(coneSize, appearance.finish, density * 0.5f)
+            val bezel = BezelLight(g.center, g.capRadius)
             onDrawBehind {
-                drawSpeakerFrame(g, colors, shadow = false, grain)
+                drawSpeakerFrame(g, g.center, colors, grain)
                 drawSpeakerSurround(g, colors, light, grain, 0f)
                 translate(g.center.x - g.coneRadius, g.center.y - g.coneRadius) {
                     drawSpeakerCone(texture, colors, appearance.finish, grain, density * 0.5f)
                 }
-                drawScreenBezel(g.center, g.capRadius, 0f, 0f, Color.White)
+                drawScreenBezel(bezel, 0f, 0f, Color.White)
                 drawCircle(Brush.linearGradient(listOf(Color(0xFF23242C), Color(0xFF0A0A0D)), g.center - Offset(g.capRadius, g.capRadius), g.center + Offset(g.capRadius, g.capRadius)), g.capRadius, g.center)
             }
         },

@@ -176,7 +176,7 @@ internal class ReadAheadController(
             // A video about to be converted plays under another id, so every
             // byte warmed for it now would be wasted.
             (nextIndex..end).map(player::getMediaItemAt)
-                .filterNot { nerdStats.isLocalPlayback(it.mediaId, it) }
+                .filterNot { nerdStats.isDirectFilePlayback(it.mediaId, it) }
                 .filterNot(MusicOnlyPlayback::wants)
                 .map { it.toSong() }
         } else {
@@ -399,7 +399,7 @@ internal class ReadAheadController(
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
         prepareDirectCurrent(exoPlayer)
         if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying || AudioCache.isOffline() || next == null) return
-        if (nerdStats.isLocalPlayback(next.mediaId, next)) return
+        if (nerdStats.isDirectFilePlayback(next.mediaId, next)) return
         if (MusicOnlyPlayback.wants(next)) return
         if (!DirectSourceGate.openNext(next.mediaId)) return
         val song = next.toSong()

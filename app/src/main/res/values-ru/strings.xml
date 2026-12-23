@@ -2133,4 +2133,12 @@
     <string name="usb_group_output_volume">Вывод и громкость</string>
     <string name="usb_group_driver_precision">Драйвер и точность</string>
     <string name="usb_group_direct_tuning">Тонкая настройка Direct USB</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Музыка на сервере Jellyfin</string>
+    <string name="jellyfin_not_configured">Подключите сервер в разделе Источники</string>
+    <string name="jellyfin_empty">Аудиофайлы на сервере Jellyfin не найдены. Проверьте сервер в разделе Источники.</string>
+    <string name="jellyfin_description">Подключите ReChord к серверу Jellyfin, чтобы просматривать и слушать оригинальные аудиофайлы напрямую.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Отключить</string>
+    <string name="jellyfin_test_failed">Не удалось подключиться: %1$s</string>
 </resources>

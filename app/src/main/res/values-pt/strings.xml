@@ -2086,4 +2086,12 @@
     <string name="usb_group_output_volume">Saída e volume</string>
     <string name="usb_group_driver_precision">Driver e precisão</string>
     <string name="usb_group_direct_tuning">Ajuste do Direct USB</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Música no seu servidor Jellyfin</string>
+    <string name="jellyfin_not_configured">Conecte um servidor em Fontes</string>
+    <string name="jellyfin_empty">Nenhum arquivo de áudio encontrado no servidor Jellyfin. Verifique o servidor em Fontes.</string>
+    <string name="jellyfin_description">Conecte o ReChord ao seu servidor Jellyfin para navegar e reproduzir seus arquivos de áudio originais diretamente.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Desconectar</string>
+    <string name="jellyfin_test_failed">Não foi possível conectar: %1$s</string>
 </resources>

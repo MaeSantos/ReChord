@@ -363,4 +363,9 @@
     <string name="tape_deck_tape_brown">Classic brown</string>
     <string name="tape_deck_tape_black">Jet black</string>
     <string name="already_in_playlist">Already in playlist</string>
+    <string name="lyrics_offset_scope_song">This song</string>
+    <string name="lyrics_offset_scope_global">All songs</string>
+    <string name="lyrics_offset_global_description">Applies to all songs without replacing per-song adjustments</string>
+    <string name="lyrics_offset_global_combined">All songs %1$s · Total %2$s</string>
+    <string name="lyrics_offset_song_combined">This song %1$s · Total %2$s</string>
 </resources>

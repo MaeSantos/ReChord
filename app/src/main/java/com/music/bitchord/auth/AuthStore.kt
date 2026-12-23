@@ -272,6 +272,23 @@ class AuthStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_SMB_PASSWORD, value).apply()
 
     /**
+     * The Jellyfin session access token. Encrypted like every other credential
+     * here: exports carry the server URL and username in plain prefs, never this.
+     */
+    var jellyfinToken: String?
+        get() = prefs.getString(KEY_JELLYFIN_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_JELLYFIN_TOKEN, value).apply()
+
+    /**
+     * Normalized `host:port` origin that [jellyfinToken] was issued for.
+     * Checked before publishing so a backup import replacing `jellyfin_url`
+     * never sends the old server's token to a different server.
+     */
+    var jellyfinTokenOrigin: String?
+        get() = prefs.getString(KEY_JELLYFIN_TOKEN_ORIGIN, null)
+        set(value) = prefs.edit().putString(KEY_JELLYFIN_TOKEN_ORIGIN, value).apply()
+
+    /**
      * The channel the listener chose to act as, if they chose one.
      *
      * Stored beside the cookie rather than in the plain settings because it is
@@ -410,6 +427,8 @@ class AuthStore(context: Context) {
         private const val KEY_DISCORD_OAUTH_PENDING_CREATED_AT = "discord_oauth_pending_created_at"
         private const val KEY_WEBDAV_PASSWORD = "webdav_password"
         private const val KEY_SMB_PASSWORD = "smb_password"
+        private const val KEY_JELLYFIN_TOKEN = "jellyfin_token"
+        private const val KEY_JELLYFIN_TOKEN_ORIGIN = "jellyfin_token_origin"
         private const val SETTING_PREFIX = "setting."
     }
 }

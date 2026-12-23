@@ -636,6 +636,9 @@ internal fun LyricsStatusWithChange(
     }
 }
 
+internal fun effectiveLyricsOffsetMs(globalOffsetMs: Int, perSongOffsetMs: Int): Int =
+    (globalOffsetMs + perSongOffsetMs).coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+
 internal fun adjustedLyricsPosition(positionMs: Long, offsetMs: Int): Long =
     (positionMs - offsetMs.toLong()).coerceAtLeast(0L)
 
@@ -848,8 +851,11 @@ internal class LyricPlayhead(
 @Composable
 internal fun rememberLyricPlayhead(position: PlaybackPosition, songId: String = ""): LyricPlayhead {
     val perSong by PlayerSettings.perSongLyricsOffsets.collectAsStateWithLifecycle()
+    val globalOffset by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     val offset = remember(songId) {
-        androidx.compose.runtime.derivedStateOf { perSong[songId] ?: 0 }
+        androidx.compose.runtime.derivedStateOf {
+            effectiveLyricsOffsetMs(globalOffset, perSong[songId] ?: 0)
+        }
     }
     return remember(position, offset) { LyricPlayhead(position, offset) }
 }

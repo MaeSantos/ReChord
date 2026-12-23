@@ -493,6 +493,7 @@ object YtMusicRepository {
             videoId.startsWith("/") ||
             videoId.startsWith("smb:") ||
             videoId.startsWith("webdav:") ||
+            videoId.startsWith("jellyfin:") ||
             videoId.startsWith("source:") ||
             videoId.startsWith("spotify:")
 

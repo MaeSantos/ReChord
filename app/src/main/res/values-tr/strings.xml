@@ -2038,4 +2038,12 @@
     <string name="usb_group_output_volume">Çıkış ve Ses Düzeyi</string>
     <string name="usb_group_driver_precision">Sürücü ve Hassasiyet</string>
     <string name="usb_group_direct_tuning">Direct USB İnce Ayarı</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Jellyfin sunucunuzdaki müzikler</string>
+    <string name="jellyfin_not_configured">Kaynaklar altından bir sunucu bağlayın</string>
+    <string name="jellyfin_empty">Jellyfin sunucusunda ses dosyası bulunamadı. Kaynaklar bölümünden sunucuyu kontrol edin.</string>
+    <string name="jellyfin_description">Orijinal ses dosyalarınıza doğrudan göz atmak ve oynatmak için ReChord uygulamasını Jellyfin sunucunuza bağlayın.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Bağlantıyı kes</string>
+    <string name="jellyfin_test_failed">Bağlanılamadı: %1$s</string>
 </resources>

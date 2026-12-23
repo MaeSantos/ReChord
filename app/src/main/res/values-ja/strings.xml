@@ -2049,4 +2049,12 @@
     <string name="usb_group_output_volume">出力と音量</string>
     <string name="usb_group_driver_precision">ドライバと精度</string>
     <string name="usb_group_direct_tuning">Direct USB 調整</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Jellyfin サーバー上の音楽</string>
+    <string name="jellyfin_not_configured">ソースでサーバーを接続</string>
+    <string name="jellyfin_empty">Jellyfin サーバーに音声ファイルが見つかりませんでした。ソースでサーバーを確認してください。</string>
+    <string name="jellyfin_description">ReChord を Jellyfin サーバーに接続して、元の音声ファイルを直接閲覧・ストリーミングします。</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">切断</string>
+    <string name="jellyfin_test_failed">接続できませんでした: %1$s</string>
 </resources>

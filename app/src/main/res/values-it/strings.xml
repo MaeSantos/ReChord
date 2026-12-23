@@ -2020,4 +2020,12 @@
     <string name="usb_group_output_volume">Uscita e volume</string>
     <string name="usb_group_driver_precision">Driver e precisione</string>
     <string name="usb_group_direct_tuning">Regolazione Direct USB</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Musica sul tuo server Jellyfin</string>
+    <string name="jellyfin_not_configured">Collega un server in Sorgenti</string>
+    <string name="jellyfin_empty">Nessun file audio trovato sul server Jellyfin. Controlla il server in Sorgenti.</string>
+    <string name="jellyfin_description">Collega ReChord al tuo server Jellyfin per sfogliare e riprodurre direttamente i tuoi file audio originali.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Disconnetti</string>
+    <string name="jellyfin_test_failed">Impossibile connettersi: %1$s</string>
 </resources>

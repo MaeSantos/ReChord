@@ -2048,4 +2048,12 @@
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Presisi</string>
     <string name="usb_group_direct_tuning">Penyetelan Direct USB</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Musik di server Jellyfin Anda</string>
+    <string name="jellyfin_not_configured">Hubungkan server di Sumber</string>
+    <string name="jellyfin_empty">Tidak ada file audio ditemukan di server Jellyfin. Periksa server di Sumber.</string>
+    <string name="jellyfin_description">Hubungkan ReChord ke server Jellyfin Anda untuk menelusuri dan memutar file audio asli secara langsung.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Putuskan</string>
+    <string name="jellyfin_test_failed">Gagal terhubung: %1$s</string>
 </resources>
