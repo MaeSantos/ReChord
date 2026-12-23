@@ -63,6 +63,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.permits
+import com.music.bitchord.data.jellyfin.JellyfinRepository
 import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.webdav.WebDavRepository
 import com.music.bitchord.data.settings.AudioQuality
@@ -116,6 +117,8 @@ fun SourcesScreen(
     onEditWebDav: () -> Unit,
     /** As [onEditWebDav], for the SMB share editor. */
     onEditSmb: () -> Unit,
+    /** As [onEditWebDav], for the Jellyfin server editor. */
+    onEditJellyfin: () -> Unit,
     /** Opens the full-window warning before JioSaavn is opted into. */
     onConfirmJioSaavn: () -> Unit,
     modifier: Modifier = Modifier,
@@ -135,6 +138,11 @@ fun SourcesScreen(
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
     val smbUsername by AppSettings.smbUsername.collectAsStateWithLifecycle()
     val smbPassword by AppSettings.smbPassword.collectAsStateWithLifecycle()
+    val jellyfinUrl by AppSettings.jellyfinUrl.collectAsStateWithLifecycle()
+    val jellyfinUsername by AppSettings.jellyfinUsername.collectAsStateWithLifecycle()
+    val jellyfinUserId by AppSettings.jellyfinUserId.collectAsStateWithLifecycle()
+    val jellyfinToken by AppSettings.jellyfinToken.collectAsStateWithLifecycle()
+    val jellyfinScope = rememberCoroutineScope()
 
     /** Last known reachability per source, filled in as the probes come back. */
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
@@ -347,6 +355,30 @@ fun SourcesScreen(
                 )
             },
             onDisconnect = { AppSettings.clearSmb() },
+        )
+
+        RemoteLibrarySection(
+            icon = SfIcons.Cloud,
+            title = stringResource(R.string.jellyfin),
+            description = stringResource(R.string.jellyfin_description),
+            subtitle = if (jellyfinUrl.isBlank() || jellyfinUserId.isBlank() || jellyfinToken.isBlank()) {
+                stringResource(R.string.jellyfin_not_configured)
+            } else if (jellyfinUsername.isNotBlank()) {
+                "$jellyfinUrl · $jellyfinUsername"
+            } else {
+                jellyfinUrl
+            },
+            listSubtitle = stringResource(R.string.jellyfin_subtitle),
+            disconnectTitle = stringResource(R.string.jellyfin_disconnect),
+            configured = jellyfinUrl.isNotBlank() && jellyfinUserId.isNotBlank() && jellyfinToken.isNotBlank(),
+            testFailedRes = R.string.jellyfin_test_failed,
+            onEdit = onEditJellyfin,
+            onTest = {
+                JellyfinRepository.checkSavedConnection()
+            },
+            onDisconnect = {
+                jellyfinScope.launch { JellyfinRepository.disconnect() }
+            },
         )
 
         if (!localOnly) SettingsGroup(

@@ -177,6 +177,7 @@ internal class AppChromeModals {
     var showListenBrainzLogin by mutableStateOf(false)
     var showWebDavEditor by mutableStateOf(false)
     var showSmbEditor by mutableStateOf(false)
+    var showJellyfinEditor by mutableStateOf(false)
     var showDiscordLogin by mutableStateOf(false)
     var showSpotifyLogin by mutableStateOf(false)
     var discordDialog by mutableStateOf<DiscordDialog?>(null)
@@ -547,6 +548,8 @@ internal fun LocalDetailSyncEffects(
     viewModel: MainViewModel,
 ) {
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
+    val jellyfinUrl by AppSettings.jellyfinUrl.collectAsStateWithLifecycle()
+    val jellyfinUserId by AppSettings.jellyfinUserId.collectAsStateWithLifecycle()
     val openImportedPlaylist = topDetail?.browseId?.let { id ->
         localPlaylists.firstOrNull { it.browseId == id }
     }
@@ -581,6 +584,11 @@ internal fun LocalDetailSyncEffects(
     LaunchedEffect(smbHost) {
         if (topDetail?.browseId == SmbConfig.BROWSE_ID) {
             viewModel.reloadLocalDetail(SmbConfig.BROWSE_ID)
+        }
+    }
+    LaunchedEffect(jellyfinUrl, jellyfinUserId) {
+        if (topDetail?.browseId == com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID) {
+            viewModel.reloadLocalDetail(com.music.bitchord.data.jellyfin.JellyfinConfig.BROWSE_ID)
         }
     }
 }

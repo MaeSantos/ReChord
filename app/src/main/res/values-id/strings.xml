@@ -1995,4 +1995,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music tidak dapat memperbarui sampul ini. Akun Anda mungkin perlu diverifikasi.</string>
     <string name="artwork_crop_hint">Seret untuk memposisikan · Cubit untuk memperbesar</string>
     <string name="artwork_reset_crop">Atur ulang potongan</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Musik di server Jellyfin Anda</string>
+    <string name="jellyfin_not_configured">Hubungkan server di Sumber</string>
+    <string name="jellyfin_empty">Tidak ada file audio ditemukan di server Jellyfin. Periksa server di Sumber.</string>
+    <string name="jellyfin_description">Hubungkan ReChord ke server Jellyfin Anda untuk menelusuri dan memutar file audio asli secara langsung.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Putuskan</string>
+    <string name="jellyfin_test_failed">Gagal terhubung: %1$s</string>
 </resources>

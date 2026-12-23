@@ -26,6 +26,7 @@ fun String.isYouTubeVideoId(): Boolean =
         !startsWith("file://") &&
         !startsWith("smb:") &&
         !startsWith("webdav:") &&
+        !startsWith("jellyfin:") &&
         !startsWith("local:")
 
 /**

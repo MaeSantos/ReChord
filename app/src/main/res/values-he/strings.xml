@@ -2033,4 +2033,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music לא הצליח לעדכן את העטיפה. ייתכן שהחשבון שלך דורש אימות.</string>
     <string name="artwork_crop_hint">גרור להזזה · צבוט להתקרבות</string>
     <string name="artwork_reset_crop">אפס חיתוך</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">מוזיקה בשרת Jellyfin שלך</string>
+    <string name="jellyfin_not_configured">חבר שרת תחת מקורות</string>
+    <string name="jellyfin_empty">לא נמצאו קובצי שמע בשרת Jellyfin. בדוק את השרת תחת מקורות.</string>
+    <string name="jellyfin_description">חבר את ReChord לשרת Jellyfin שלך כדי לעיין ולהזרים קובצי שמע מקוריים ישירות.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">התנתק</string>
+    <string name="jellyfin_test_failed">לא ניתן להתחבר: %1$s</string>
 </resources>

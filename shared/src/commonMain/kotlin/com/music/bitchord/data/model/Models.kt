@@ -191,7 +191,7 @@ data class Song(
 
     /**
      * True when this song plays directly from device storage, a saved download,
-     * SMB, or WebDAV rather than an online streaming resolver.
+     * SMB, WebDAV, or Jellyfin rather than an online streaming resolver.
      */
     val isDirectFilePlayback: Boolean
         get() = !localUri.isNullOrBlank() ||
@@ -200,7 +200,8 @@ data class Song(
             videoId.startsWith("file://") ||
             videoId.startsWith("/") ||
             videoId.startsWith("smb:") ||
-            videoId.startsWith("webdav:")
+            videoId.startsWith("webdav:") ||
+            videoId.startsWith("jellyfin:")
 
     /** Backward-compatibility constructor for callers passing legacy [fromAutoplay]. */
     constructor(

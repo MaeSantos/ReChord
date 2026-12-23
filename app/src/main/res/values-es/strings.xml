@@ -2000,4 +2000,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music no pudo actualizar esta portada. Es posible que tu cuenta necesite verificación.</string>
     <string name="artwork_crop_hint">Arrastra para mover · Pellizca para ampliar</string>
     <string name="artwork_reset_crop">Restablecer recorte</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Música en tu servidor Jellyfin</string>
+    <string name="jellyfin_not_configured">Conecta un servidor en Fuentes</string>
+    <string name="jellyfin_empty">No se encontraron archivos de audio en el servidor Jellyfin. Revisa el servidor en Fuentes.</string>
+    <string name="jellyfin_description">Conecta ReChord a tu servidor Jellyfin para explorar y reproducir tus archivos de audio originales directamente.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">Desconectar</string>
+    <string name="jellyfin_test_failed">No se pudo conectar: %1$s</string>
 </resources>

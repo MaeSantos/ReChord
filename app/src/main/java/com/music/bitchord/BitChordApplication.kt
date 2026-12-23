@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.ui.player.AndroidPlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.canvas.CanvasCache
+import com.music.bitchord.data.jellyfin.JellyfinCoilAuth
 import com.music.bitchord.data.smb.SmbCoverFetcher
 import com.music.bitchord.data.webdav.WebDavCoilAuth
 import com.music.bitchord.data.canvas.SpotifyToken
@@ -258,6 +259,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                         .build(),
                 )
             }
+            .addNetworkInterceptor(com.music.bitchord.data.Http.jellyfinRedirectGuard)
             .build()
     }
 
@@ -341,6 +343,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // the header is attached per request instead. See WebDavCoilAuth.
             .components {
                 add(WebDavCoilAuth())
+                add(JellyfinCoilAuth())
                 // A larger YouTube cover than the video has 404s; this
                 // falls back to the size every video has.
                 add(YouTubeThumbnailFallback())

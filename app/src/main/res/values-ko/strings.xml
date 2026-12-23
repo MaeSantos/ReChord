@@ -1875,4 +1875,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music에서 이 커버를 업데이트할 수 없습니다. 계정 인증이 필요할 수 있습니다.</string>
     <string name="artwork_crop_hint">드래그하여 위치 이동 · 핀치하여 확대/축소</string>
     <string name="artwork_reset_crop">자르기 초기화</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">Jellyfin 서버의 음악</string>
+    <string name="jellyfin_not_configured">소스에서 서버 연결</string>
+    <string name="jellyfin_empty">Jellyfin 서버에서 오디오 파일을 찾을 수 없습니다. 소스에서 서버를 확인하세요.</string>
+    <string name="jellyfin_description">ReChord를 Jellyfin 서버에 연결해 원본 오디오 파일을 직접 탐색하고 스트리밍하세요.</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">연결 해제</string>
+    <string name="jellyfin_test_failed">연결할 수 없습니다: %1$s</string>
 </resources>

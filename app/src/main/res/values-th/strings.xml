@@ -2001,4 +2001,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music ไม่สามารถอัปเดตปกนี้ได้ บัญชีของคุณอาจต้องได้รับการยืนยัน</string>
     <string name="artwork_crop_hint">ลากเพื่อปรับตำแหน่ง · จีบนิ้วเพื่อซูม</string>
     <string name="artwork_reset_crop">รีเซ็ตการครอบตัด</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">เพลงบนเซิร์ฟเวอร์ Jellyfin ของคุณ</string>
+    <string name="jellyfin_not_configured">เชื่อมต่อเซิร์ฟเวอร์ในแหล่งที่มา</string>
+    <string name="jellyfin_empty">ไม่พบไฟล์เสียงบนเซิร์ฟเวอร์ Jellyfin โปรดตรวจสอบเซิร์ฟเวอร์ในแหล่งที่มา</string>
+    <string name="jellyfin_description">เชื่อมต่อ ReChord กับเซิร์ฟเวอร์ Jellyfin เพื่อเรียกดูและสตรีมไฟล์เสียงต้นฉบับโดยตรง</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">ยกเลิกการเชื่อมต่อ</string>
+    <string name="jellyfin_test_failed">ไม่สามารถเชื่อมต่อได้: %1$s</string>
 </resources>

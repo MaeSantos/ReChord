@@ -2028,4 +2028,12 @@
     <string name="playlist_cover_upload_refused">YouTube Music इस कवर को अपडेट नहीं कर सका। हो सकता है कि आपके खाते का सत्यापन आवश्यक हो।</string>
     <string name="artwork_crop_hint">स्थिति बदलने के लिए खींचें · ज़ूम करने के लिए पिंच करें</string>
     <string name="artwork_reset_crop">क्रॉप रीसेट करें</string>
+    <string name="jellyfin">Jellyfin</string>
+    <string name="jellyfin_subtitle">आपके Jellyfin सर्वर पर संगीत</string>
+    <string name="jellyfin_not_configured">स्रोत में सर्वर कनेक्ट करें</string>
+    <string name="jellyfin_empty">Jellyfin सर्वर पर कोई ऑडियो फ़ाइल नहीं मिली। स्रोत में सर्वर जांचें।</string>
+    <string name="jellyfin_description">अपनी मूल ऑडियो फ़ाइलों को सीधे ब्राउज़ और स्ट्रीम करने के लिए ReChord को अपने Jellyfin सर्वर से कनेक्ट करें।</string>
+    <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
+    <string name="jellyfin_disconnect">डिस्कनेक्ट करें</string>
+    <string name="jellyfin_test_failed">कनेक्ट नहीं हो सका: %1$s</string>
 </resources>
