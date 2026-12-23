@@ -223,7 +223,7 @@ object LocalGroups {
                     dir == target || dir.startsWith(prefix)
                 }.sortedForFolder()
             }
-            GENRE -> folderSongs.filter { it.genreKey() == group.name }.sortedByTitle()
+            GENRE -> folderSongs.filter { it.matchesGenreKey(group.name) }.sortedByTitle()
             YEAR -> folderSongs.filter { it.yearKey() == group.name }.sortedByTitle()
             else -> {
                 val protectedNames = LocalArtistSplitter.protectedNamesFromLibrary(folderSongs)
@@ -435,7 +435,10 @@ object LocalGroups {
                 val title = if (group.name == UNKNOWN_GENRE_KEY) {
                     "Unknown Genre"
                 } else {
-                    songs.firstNotNullOfOrNull { it.localGenre?.trim()?.takeIf(String::isNotEmpty) } ?: group.name
+                    songs.firstNotNullOfOrNull { song ->
+                        LocalGenreSplitter.split(song.localGenre)
+                            .firstOrNull { it.lowercase(Locale.ROOT) == group.name }
+                    } ?: group.name
                 }
                 genreGroup(group.folderId, group.name, title, songs)
             }
@@ -600,13 +603,29 @@ object LocalGroups {
         folderId: String,
         songs: List<Song>,
         unknownLabel: String = "Unknown Genre",
-    ): List<LocalGroup> =
-        songs.groupBy { it.genreKey() }
-            .map { (key, group) ->
-                val title = if (key == UNKNOWN_GENRE_KEY) unknownLabel else group.firstNotNullOfOrNull { it.localGenre?.trim()?.takeIf(String::isNotEmpty) } ?: unknownLabel
-                genreGroup(folderId, key, title, group)
+    ): List<LocalGroup> {
+        val grouped = LinkedHashMap<String, MutableList<Song>>()
+        val displayByKey = HashMap<String, String>()
+        for (song in songs) {
+            val splitGenres = LocalGenreSplitter.split(song.localGenre)
+            if (splitGenres.isEmpty()) {
+                grouped.getOrPut(UNKNOWN_GENRE_KEY) { ArrayList() }.add(song)
+                displayByKey.putIfAbsent(UNKNOWN_GENRE_KEY, unknownLabel)
+            } else {
+                for (genre in splitGenres) {
+                    val key = genre.lowercase(Locale.ROOT)
+                    grouped.getOrPut(key) { ArrayList() }.add(song)
+                    displayByKey.putIfAbsent(key, genre)
+                }
             }
-            .sortedWith(compareBy<LocalGroup> { it.browseId.endsWith(":$UNKNOWN_GENRE_KEY") }.thenBy { it.title.lowercase(Locale.ROOT) })
+        }
+        return grouped.map { (key, group) ->
+            genreGroup(folderId, key, displayByKey[key] ?: unknownLabel, group)
+        }.sortedWith(
+            compareBy<LocalGroup> { it.browseId.endsWith(":$UNKNOWN_GENRE_KEY") }
+                .thenBy { it.title.lowercase(Locale.ROOT) },
+        )
+    }
 
     fun yearsOf(
         folderId: String,
@@ -644,8 +663,11 @@ object LocalGroups {
     private const val UNKNOWN_GENRE_KEY = "__unknown_genre__"
     private const val UNKNOWN_YEAR_KEY = "__unknown_year__"
 
-    private fun Song.genreKey(): String =
-        localGenre?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT) ?: UNKNOWN_GENRE_KEY
+    private fun Song.matchesGenreKey(targetKey: String): Boolean {
+        val splitGenres = LocalGenreSplitter.split(localGenre)
+        if (splitGenres.isEmpty()) return targetKey == UNKNOWN_GENRE_KEY
+        return splitGenres.any { it.lowercase(Locale.ROOT) == targetKey }
+    }
 
     private fun Song.yearKey(): String =
         localYear?.takeIf { it > 0 }?.toString() ?: UNKNOWN_YEAR_KEY
@@ -1126,7 +1148,8 @@ fun Song.matchesSearch(term: SearchTerm): Boolean =
         term.matches(albumName) ||
         term.matches(localAlbumArtist) ||
         // An untagged file is still found by the name it has on disk.
-        term.matches(localPath?.substringAfterLast('/'))
+        term.matches(localPath?.substringAfterLast('/')) ||
+        LocalGenreSplitter.split(localGenre).any { term.matches(it) }
 
 /**
  * What was typed into a search box, with its accent-free form, so "beyonce"
