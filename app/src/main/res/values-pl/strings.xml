@@ -2151,10 +2151,7 @@
     <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
     <string name="qobuz_account_title">Qobuz</string>
     <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
-    <string name="qobuz_method_email">Email</string>
     <string name="qobuz_method_token">Auth Token</string>
-    <string name="qobuz_email_label">Email or username</string>
-    <string name="qobuz_password_label">Password</string>
     <string name="qobuz_token_label">User auth token</string>
     <string name="qobuz_show_advanced">Advanced app credentials</string>
     <string name="qobuz_hide_advanced">Hide advanced credentials</string>

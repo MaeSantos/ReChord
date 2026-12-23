@@ -11,7 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,63 +79,6 @@ class QobuzClient(
         val extracted = bundleExtractor(userAuthToken ?: tokenProvider())
         saveAppCredentials(extracted)
         return extracted
-    }
-
-    /**
-     * Direct Email/Username + Password login via `POST /api.json/0.2/user/login`.
-     * Works for existing Qobuz accounts even in regions where `play.qobuz.com`
-     * shows a geo-block banner (once app credentials are available).
-     */
-    suspend fun loginWithPassword(
-        emailOrUsername: String,
-        password: String,
-        customAppId: String? = null,
-        customAppSecret: String? = null,
-    ): QobuzLoginResponse = withContext(Dispatchers.IO) {
-        val creds = ensureAppCredentials(
-            customAppId = customAppId,
-            customAppSecret = customAppSecret,
-        )
-        val trimmedUser = emailOrUsername.trim()
-        val passwordMd5 = QobuzBundleExtractor.md5Hex(password)
-        val formBuilder = FormBody.Builder()
-            .add(if (trimmedUser.contains('@')) "email" else "username", trimmedUser)
-            .add("password", passwordMd5)
-            .add("app_id", creds.appId)
-
-        val request = Request.Builder()
-            .url("$API_BASE/user/login")
-            .header("X-App-Id", creds.appId)
-            .header("User-Agent", USER_AGENT)
-            .post(formBuilder.build())
-            .build()
-
-        httpClient.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            when (response.code) {
-                200 -> {
-                    val parsed = json.decodeFromString(QobuzLoginResponse.serializer(), body)
-                    val clean = normalizeAuthToken(parsed.userAuthToken)
-                        ?: throw QobuzAuthException("Qobuz did not return a valid session token")
-                    parsed.copy(userAuthToken = clean)
-                }
-                else -> {
-                    val apiMessage = parseApiErrorMessage(body)
-                    TrackLog.w(TAG, "Qobuz user/login failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
-                    when {
-                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
-                            apiMessage ?: "Qobuz blocked sign-in from this region. Turn on a VPN to a Qobuz-supported country and try again.",
-                        )
-                        isWrongCredentialsResponse(response.code, apiMessage) -> throw QobuzAuthException(
-                            "Incorrect Qobuz email or password.",
-                        )
-                        else -> throw QobuzAuthException(
-                            apiMessage ?: "Qobuz login failed (HTTP ${response.code})",
-                        )
-                    }
-                }
-            }
-        }
     }
 
     /**
@@ -422,20 +364,6 @@ class QobuzClient(
                 combined.contains("country not supported") ||
                 combined.contains("geo-block") ||
                 combined.contains("geoblock")
-        }
-
-        internal fun isWrongCredentialsResponse(code: Int, apiMessage: String?): Boolean {
-            if (code == 401) return true
-            val lower = apiMessage?.lowercase(Locale.ROOT).orEmpty()
-            return (code == 400 || code == 403) && (
-                lower.contains("password") ||
-                    lower.contains("credential") ||
-                    lower.contains("email") ||
-                    lower.contains("login") ||
-                    lower.contains("username") ||
-                    lower.contains("unauthorized") ||
-                    lower.contains("authentication")
-                )
         }
     }
 }

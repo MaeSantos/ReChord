@@ -51,12 +51,6 @@ data class QobuzAppCredentials(
 )
 
 @Serializable
-data class QobuzLoginResponse(
-    @SerialName("user_auth_token") val userAuthToken: String = "",
-    val user: QobuzUser? = null,
-)
-
-@Serializable
 data class QobuzUser(
     val id: Long = 0L,
     val login: String? = null,

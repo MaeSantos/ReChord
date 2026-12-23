@@ -92,17 +92,15 @@ class QobuzIntegrationTest {
     }
 
     @Test
-    fun `API error classifier separates wrong password from geo-blocks`() {
+    fun `API error classifier detects geo-blocks without false positives`() {
         val wrongPwdBody = """{"status":"error","code":401,"message":"Invalid username or password"}"""
         val msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(wrongPwdBody)
         assertEquals("Invalid username or password", msg)
         assertFalse(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(401, wrongPwdBody, msg))
-        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isWrongCredentialsResponse(401, msg))
 
         val bad400 = """{"status":"error","code":400,"message":"Invalid password"}"""
         val bad400Msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(bad400)
         assertFalse(com.music.bitchord.data.sources.qobuz.QobuzClient.isGeoBlockedResponse(400, bad400, bad400Msg))
-        assertTrue(com.music.bitchord.data.sources.qobuz.QobuzClient.isWrongCredentialsResponse(400, bad400Msg))
 
         val generic403 = """{"status":"error","code":403,"message":"Forbidden"}"""
         val generic403Msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(generic403)

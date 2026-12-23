@@ -867,6 +867,8 @@ private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
                                     appId = capturedAppId,
                                 )
                                 SourceRegistry.onQobuzAuthChanged(signedIn = true)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (e: com.music.bitchord.data.sources.qobuz.QobuzAuthException) {
                                 com.music.bitchord.data.TrackLog.w("BitChord", "Qobuz web login token rejected: ${e.message}")
                             } catch (e: Exception) {
