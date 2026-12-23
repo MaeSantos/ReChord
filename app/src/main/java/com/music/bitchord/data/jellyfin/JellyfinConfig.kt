@@ -62,6 +62,18 @@ object JellyfinConfig {
 
     fun hostOf(url: String): String? = hostPortOf(url)?.first
 
+    /** Normalized `scheme://host:port` origin for binding session tokens safely. */
+    fun originOf(url: String): String? {
+        val normalized = normalizeUrl(url)
+        val isHttps = when {
+            normalized.startsWith("https://", ignoreCase = true) -> true
+            normalized.startsWith("http://", ignoreCase = true) -> false
+            else -> return null
+        }
+        val (host, port) = hostPortOf(normalized) ?: return null
+        return "${if (isHttps) "https" else "http"}://$host:$port"
+    }
+
     fun hasValidServerUrl(url: String): Boolean {
         val normalized = normalizeUrl(url)
         if (!normalized.startsWith("http://", ignoreCase = true) &&
@@ -221,14 +233,16 @@ object JellyfinConfig {
         URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
 }
 
-/** Publishes the saved server's host, port, token, and user ID to [JellyfinAuth]. */
+/** Publishes the saved server's scheme, host, port, token, and user ID to [JellyfinAuth]. */
 fun JellyfinAuth.updateFromUrl(url: String, token: String?, userId: String?) {
-    val hostPort = if (JellyfinConfig.hasValidServerUrl(url)) JellyfinConfig.hostPortOf(url) else null
+    val normalized = JellyfinConfig.normalizeUrl(url)
+    val hostPort = if (JellyfinConfig.hasValidServerUrl(normalized)) JellyfinConfig.hostPortOf(normalized) else null
+    val isHttps = normalized.startsWith("https://", ignoreCase = true)
     val cleanToken = token?.takeIf { it.isNotBlank() }
     val cleanUserId = userId?.takeIf { it.isNotBlank() }
     if (hostPort == null || cleanToken == null || cleanUserId == null) {
-        update(host = null, port = null, token = null, userId = null)
+        update(host = null, port = null, isHttps = true, token = null, userId = null)
     } else {
-        update(host = hostPort.first, port = hostPort.second, token = cleanToken, userId = cleanUserId)
+        update(host = hostPort.first, port = hostPort.second, isHttps = isHttps, token = cleanToken, userId = cleanUserId)
     }
 }

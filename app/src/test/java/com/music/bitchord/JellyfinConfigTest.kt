@@ -36,14 +36,18 @@ class JellyfinConfigTest {
     }
 
     @Test
-    fun jellyfinAuth_scopesByHostAndPort() {
-        JellyfinAuth.updateFromUrl("http://192.168.1.5:8096", token = "secret-tok", userId = "user-1")
-        assertTrue(JellyfinAuth.shouldAuthorize("192.168.1.5", 8096))
-        assertFalse(JellyfinAuth.shouldAuthorize("192.168.1.5", 8097))
-        assertFalse(JellyfinAuth.shouldAuthorize("other.example.com", 8096))
+    fun jellyfinAuth_scopesBySchemeHostAndPort() {
+        JellyfinAuth.updateFromUrl("https://nas.example.com:8096", token = "secret-tok", userId = "user-1")
+        assertTrue(JellyfinAuth.shouldAuthorize("nas.example.com", 8096, requestIsHttps = true))
+        assertFalse(JellyfinAuth.shouldAuthorize("nas.example.com", 8096, requestIsHttps = false))
+        assertFalse(JellyfinAuth.shouldAuthorize("nas.example.com", 8097, requestIsHttps = true))
+        assertFalse(JellyfinAuth.shouldAuthorize("other.example.com", 8096, requestIsHttps = true))
+
+        assertEquals("https://nas.example.com:8096", JellyfinConfig.originOf("https://nas.example.com:8096/jf"))
+        assertEquals("http://nas.example.com:8096", JellyfinConfig.originOf("http://nas.example.com:8096/jf"))
 
         JellyfinAuth.updateFromUrl("", token = null, userId = null)
-        assertFalse(JellyfinAuth.shouldAuthorize("192.168.1.5", 8096))
+        assertFalse(JellyfinAuth.shouldAuthorize("nas.example.com", 8096, requestIsHttps = true))
     }
 
     @Test

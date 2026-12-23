@@ -1,5 +1,7 @@
 package com.music.bitchord.playback
 
+import com.music.bitchord.data.model.isYouTubeVideoId
+
 import android.content.Context
 import android.media.MediaDataSource
 import android.net.ConnectivityManager
@@ -1601,7 +1603,7 @@ object AudioCache {
         // read-ahead for those is a separate job, and their servers are
         // typically a good deal closer than googlevideo anyway.
         //
-        val videoIds = mediaIds.filter { SourceRegistry.parseTrackKey(it) == null }
+        val videoIds = mediaIds.filter { SourceRegistry.parseTrackKey(it) == null && it.isYouTubeVideoId() }
             // A track already on disk needs no reading ahead, and read-ahead
             // speaks only to googlevideo: warming one would spend mobile data
             // fetching a second copy of a file the listener deliberately saved,
@@ -1795,7 +1797,9 @@ object AudioCache {
         val id = upcoming.mediaId
         // A source-backed row resolves through its own source when opened, and
         // a downloaded or reverted track never reads this entry at all.
-        if (SourceRegistry.parseTrackKey(id) != null || id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
+        if (SourceRegistry.parseTrackKey(id) != null ||
+            !id.isYouTubeVideoId() ||
+            id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
             StreamChoice.substitutesRefused(id)) {
             directJob = null
             return

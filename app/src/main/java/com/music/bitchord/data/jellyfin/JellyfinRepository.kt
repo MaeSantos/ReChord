@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Jellyfin library exposed as [Song] rows, shaped like the on-device, WebDAV,
@@ -16,6 +19,7 @@ import kotlinx.coroutines.async
 object JellyfinRepository {
 
     private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessionMutex = Mutex()
 
     fun isConfigured(): Boolean = JellyfinConfig.isConfigured(
         url = AppSettings.jellyfinUrl.value,
@@ -77,34 +81,38 @@ object JellyfinRepository {
         url: String,
         username: String,
         password: String,
-    ): Result<Unit> = sessionScope.async {
-        val cleanUrl = JellyfinConfig.normalizeUrl(url)
-        val cleanUser = username.trim()
-        val deviceId = AppSettings.jellyfinDeviceId.value
-        val session = JellyfinClient.authenticateByName(cleanUrl, cleanUser, password, deviceId)
-            .getOrElse { return@async Result.failure(it) }
-        val previousUrl = AppSettings.jellyfinUrl.value
-        val previousToken = AppSettings.jellyfinToken.value
-        AppSettings.saveJellyfinSession(
-            url = cleanUrl,
-            username = session.userName,
-            userId = session.userId,
-            token = session.accessToken,
-        )
-        if (previousUrl.isNotBlank() && previousToken.isNotBlank() && previousToken != session.accessToken) {
-            JellyfinClient.logout(previousUrl, previousToken, deviceId)
+    ): Result<Unit> = sessionMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val cleanUrl = JellyfinConfig.normalizeUrl(url)
+            val cleanUser = username.trim()
+            val deviceId = AppSettings.jellyfinDeviceId.value
+            val session = JellyfinClient.authenticateByName(cleanUrl, cleanUser, password, deviceId)
+                .getOrElse { return@withContext Result.failure(it) }
+            val previousUrl = AppSettings.jellyfinUrl.value
+            val previousToken = AppSettings.jellyfinToken.value
+            AppSettings.saveJellyfinSession(
+                url = cleanUrl,
+                username = session.userName,
+                userId = session.userId,
+                token = session.accessToken,
+            )
+            if (previousUrl.isNotBlank() && previousToken.isNotBlank() && previousToken != session.accessToken) {
+                JellyfinClient.logout(previousUrl, previousToken, deviceId)
+            }
+            Result.success(Unit)
         }
-        Result.success(Unit)
-    }.await()
+    }
 
     suspend fun disconnect() {
         sessionScope.async {
-            val url = AppSettings.jellyfinUrl.value
-            val token = AppSettings.jellyfinToken.value
-            val deviceId = AppSettings.jellyfinDeviceId.value
-            AppSettings.clearJellyfin()
-            if (url.isNotBlank() && token.isNotBlank()) {
-                JellyfinClient.logout(url, token, deviceId)
+            sessionMutex.withLock {
+                val url = AppSettings.jellyfinUrl.value
+                val token = AppSettings.jellyfinToken.value
+                val deviceId = AppSettings.jellyfinDeviceId.value
+                AppSettings.clearJellyfin()
+                if (url.isNotBlank() && token.isNotBlank()) {
+                    JellyfinClient.logout(url, token, deviceId)
+                }
             }
         }.await()
     }

@@ -4163,12 +4163,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         if (!compactPortrait && !lyricsOpen && !queueOpen && !queueDragging &&
                             collapseAtRest && controlDeckIsMeasured
                         ) {
-                            // The title/artist credits moved into the deck, so the
-                            // space they used to reserve under the artwork is no longer
-                            // slack for the transport gaps: keep it in the cover.
-                            val spreadSlack = (slack - portraitExpandedHeaderHeight).coerceAtLeast(0.dp)
                             val target = with(density) {
-                                val half = spreadSlack
+                                val half = slack
                                     .coerceAtMost(CONTROL_GAP_SPREAD_MAX * 2)
                                     .toPx()
                                     .div(2f)
@@ -4209,7 +4205,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             val expandedTopHeight = spotifyCanvasExpandedTopHeight
                                 .takeIf { it > 0.dp }
                                 ?: maxHeight
-                            val expandedTitleTop = (expandedTopHeight - portraitExpandedHeaderHeight).coerceAtLeast(0.dp)
+                            val expandedTitleTop = expandedTopHeight
                             val collapsedTitleTop = (
                                 expandedTopHeight + spotifyCanvasDeckHeight - portraitHeaderHeight
                             ).coerceAtLeast(0.dp)
@@ -4264,7 +4260,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             shortPortrait = compactPortrait && heroMode && canvas == null && !videoPresentation &&
                                 !spotifyCanvasPresentation,
                         )
-                        val bannerSettled = (!lyricsOpen && !(queueOpen && !queueControlsOpen) &&
+                        val bannerSettled = (!lyricsOpen && !queueOpen && !queueDragging && collapseAtRest &&
                             (!spotifyCanvasPresentation || playerDeckSettledOpen)) || heroHeight == 0.dp
                         if (bannerSettled && shortBannerBottom != heroHeight) {
                             SideEffect { heroHeight = shortBannerBottom }
@@ -4938,7 +4934,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         // the title stays at the bottom, so this row still carries it.
                         WhileShown({
                             collapsePastHalf ||
-                                (spotifyCanvasPresentation && !spotifyCanvasControlsOpen)
+                                (spotifyCanvasPresentation && (!spotifyCanvasControlsOpen || !playerDeckSettledOpen))
                         }) {
                         Row(
                             modifier = Modifier
@@ -5595,7 +5591,7 @@ private fun DefaultDeckCreditsSection(call: DefaultDeckCreditsCall) = with(call)
                         if (!hideSongStatus) {
                             PlaybackOriginCaption(
                                 text = playbackOriginText(song, playedBy),
-                                onClick = openPlaybackOrigin,
+                                onClick = { if (showActions()) openPlaybackOrigin() },
                                 textAlign = TextAlign.Start,
                                 contentPadding = PaddingValues(top = 2.dp),
                                 modifier = Modifier.fillMaxWidth(),
@@ -5653,7 +5649,7 @@ private fun DefaultDeckCreditsRow(
                             null
                         },
                         onOverflowChange = { titleOverflowing = it },
-                        modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
+                        modifier = Modifier.opensPage(song.albumId) { if (showActions()) onOpenAlbum(it) },
                     )
                     ArtistCreditsMarquee(
                         text = song.artist,
@@ -5668,7 +5664,7 @@ private fun DefaultDeckCreditsRow(
                         color = artistColor,
                         enabled = scrolling,
                         startDelayMillis = if (titleOverflowing) MARQUEE_ARTIST_STAGGER_MS else 0L,
-                        onOpenArtist = onOpenArtist,
+                        onOpenArtist = { id, name -> if (showActions()) onOpenArtist(id, name) },
                     )
                 }
             }

@@ -94,7 +94,8 @@ internal class SessionArtworkLoader(
             if (scheme == "http" || scheme == "https") {
                 val host = uri.host ?: return false
                 val port = if (uri.port in 1..65535) uri.port else JellyfinConfig.defaultPort(scheme)
-                return WebDavAuth.shouldAuthorize(host) || JellyfinAuth.shouldAuthorize(host, port)
+                val isHttps = scheme.equals("https", ignoreCase = true)
+                return WebDavAuth.shouldAuthorize(host) || JellyfinAuth.shouldAuthorize(host, port, isHttps)
             }
             return false
         }

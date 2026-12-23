@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import com.music.bitchord.R
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -404,6 +405,9 @@ fun ServerEditorHost(
     var statusIsGood by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     val values = states.map { it.value }
+    BackHandler {
+        if (!testing) onDismiss()
+    }
     ServerEditorAlert(
         hazeState = hazeState,
         title = title,

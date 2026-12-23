@@ -1706,8 +1706,7 @@ object AppSettings {
         jellyfinUrl.value = prefs.getString(KEY_JELLYFIN_URL, "").orEmpty()
         jellyfinUsername.value = prefs.getString(KEY_JELLYFIN_USERNAME, "").orEmpty()
         jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
-        val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.hostPortOf(jellyfinUrl.value)
-            ?.let { "${it.first}:${it.second}" }
+        val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.originOf(jellyfinUrl.value)
         val savedTokenOrigin = authStore.jellyfinTokenOrigin
         val tokenMatchesOrigin = currentOrigin != null &&
             savedTokenOrigin != null &&
@@ -3553,8 +3552,7 @@ object AppSettings {
             .apply()
         authStore.jellyfinToken = token.ifEmpty { null }
         authStore.jellyfinTokenOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
-            .hostPortOf(normalizedUrl)
-            ?.let { "${it.first}:${it.second}" }
+            .originOf(normalizedUrl)
         publishJellyfinAuth()
     }
 

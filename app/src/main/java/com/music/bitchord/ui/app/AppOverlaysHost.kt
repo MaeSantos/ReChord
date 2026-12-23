@@ -681,7 +681,6 @@ private fun AppServerAndUploadDialogs(shell: AppShellState) {
     }
 
     if (modals.showJellyfinEditor) {
-        BackHandler { modals.showJellyfinEditor = false }
         ServerEditorHost(
             hazeState = shell.hazeState,
             title = stringResource(R.string.jellyfin),

@@ -139,6 +139,7 @@ object Http {
             val token = com.music.bitchord.data.jellyfin.JellyfinAuth.tokenFor(
                 request.url.host,
                 request.url.port,
+                request.url.isHttps,
             )
             if (!token.isNullOrBlank()) {
                 return@Interceptor chain.proceed(

@@ -38,7 +38,8 @@ class JellyfinCoilAuth : Interceptor {
             val parsed = runCatching { URI(url) }.getOrNull() ?: return null
             val host = parsed.host ?: return null
             val port = if (parsed.port in 1..65535) parsed.port else JellyfinConfig.defaultPort(parsed.scheme)
-            return JellyfinAuth.tokenFor(host, port)
+            val isHttps = parsed.scheme.equals("https", ignoreCase = true)
+            return JellyfinAuth.tokenFor(host, port, isHttps)
         }
     }
 }
