@@ -55,9 +55,9 @@ the same signing key. So the watch app takes the phone app's ids:
 
 A watch build only finds a phone build of the same flavor **and** signed with
 the same key. CI signs its phone APKs with keys a local checkout does not have,
-so the watch app for those phones has to come from CI too. Preview APKs carry
-theirs: install it from the phone app's Wear OS settings. Release APKs are built
-without one (`-Pbitchord.bundleWear=false`).
+so the watch app for those phones has to come from CI too. Preview and release
+APKs carry theirs: install it from the phone app's Wear OS settings. A build with
+`-Pbitchord.bundleWear=false` leaves it out and hides that entry.
 
 ## Build and install
 
