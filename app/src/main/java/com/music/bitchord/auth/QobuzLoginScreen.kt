@@ -86,6 +86,13 @@ internal fun isQobuzGeoBlockedUrl(url: String?): Boolean {
         lower.contains("geo-block")
 }
 
+private fun isQobuzApiRequest(uri: Uri?): Boolean {
+    if (uri?.scheme != "https") return false
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+    val path = uri.path?.lowercase(Locale.ROOT).orEmpty()
+    return (host == "qobuz.com" || host.endsWith(".qobuz.com")) && path.contains("/api.json/")
+}
+
 /**
  * Signs the login WebView out of Qobuz without touching YouTube Music, Spotify,
  * or Discord cookies in the shared WebView jar.
@@ -210,15 +217,17 @@ fun QobuzLoginScreen(
                             view: WebView,
                             request: WebResourceRequest,
                         ): WebResourceResponse? {
-                            if (!delivered.get()) {
+                            if (!delivered.get() && isQobuzApiRequest(request.url)) {
                                 val headers = request.requestHeaders
-                                val token = headers.entries.firstOrNull {
+                                val rawToken = headers.entries.firstOrNull {
                                     it.key.equals("X-User-Auth-Token", ignoreCase = true)
-                                }?.value?.trim()?.takeIf { it.isNotEmpty() }
+                                }?.value ?: request.url.getQueryParameter("user_auth_token")
+                                val token = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(rawToken)
                                 if (token != null && delivered.compareAndSet(false, true)) {
                                     val appId = headers.entries.firstOrNull {
                                         it.key.equals("X-App-Id", ignoreCase = true)
                                     }?.value?.trim()?.takeIf { it.isNotEmpty() }
+                                        ?: request.url.getQueryParameter("app_id")?.trim()?.takeIf { it.isNotEmpty() }
                                     post { onConnected(token, appId) }
                                 }
                             }
@@ -233,12 +242,39 @@ fun QobuzLoginScreen(
                             if (url != null && url.contains("qobuz.com", ignoreCase = true)) {
                                 view.evaluateJavascript(VIEWPORT_DESKTOP_JS, null)
                             }
-                            // Detect country-unavailable copy or 1024px desktop gate on play.qobuz.com
+                            // Detect country-unavailable copy, 1024px desktop gate, or captured API token on play.qobuz.com
                             if (!delivered.get() && url != null && url.contains("qobuz.com", ignoreCase = true)) {
                                 view.evaluateJavascript(
                                     """
                                     (function(){
                                       try {
+                                        if (!window.__rechordQobuzHooked) {
+                                          window.__rechordQobuzHooked = true;
+                                          var origFetch = window.fetch;
+                                          if (origFetch) {
+                                            window.fetch = function(input, init) {
+                                              try {
+                                                var h = init && init.headers;
+                                                if (h) {
+                                                  var tok = h['X-User-Auth-Token'] || h['x-user-auth-token'] || (h.get && h.get('X-User-Auth-Token'));
+                                                  var aid = h['X-App-Id'] || h['x-app-id'] || (h.get && h.get('X-App-Id'));
+                                                  if (tok) window.__rechordQobuzToken = tok;
+                                                  if (aid) window.__rechordQobuzAppId = aid;
+                                                }
+                                              } catch (e) {}
+                                              return origFetch.apply(this, arguments);
+                                            };
+                                          }
+                                          var origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+                                          XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+                                            try {
+                                              var k = String(name || '').toLowerCase();
+                                              if (k === 'x-user-auth-token' && value) window.__rechordQobuzToken = value;
+                                              if (k === 'x-app-id' && value) window.__rechordQobuzAppId = value;
+                                            } catch (e) {}
+                                            return origSetHeader.apply(this, arguments);
+                                          };
+                                        }
                                         var txt = (document.body && document.body.innerText || '').toLowerCase();
                                         if (txt.indexOf('not available in your country') !== -1 ||
                                             txt.indexOf('unavailable in your country') !== -1 ||
@@ -248,11 +284,12 @@ fun QobuzLoginScreen(
                                         if (txt.indexOf('1024 pixels wide') !== -1) {
                                           return 'too_narrow';
                                         }
-                                        var token = window.localStorage && (
+                                        var token = window.__rechordQobuzToken || (window.localStorage && (
                                           localStorage.getItem('user_auth_token') ||
                                           localStorage.getItem('qobuz_token')
-                                        );
-                                        if (token) return 'token:' + token;
+                                        ));
+                                        var appId = window.__rechordQobuzAppId || '';
+                                        if (token) return 'token:' + appId + '|' + token;
                                       } catch (e) {}
                                       return '';
                                     })()
@@ -267,9 +304,12 @@ fun QobuzLoginScreen(
                                             view.loadUrl(QOBUZ_LOGIN_URL)
                                         }
                                         cleaned.startsWith("token:") -> {
-                                            val token = cleaned.removePrefix("token:").trim()
-                                            if (token.isNotEmpty() && delivered.compareAndSet(false, true)) {
-                                                onConnected(token, null)
+                                            val payload = cleaned.removePrefix("token:")
+                                            val appId = payload.substringBefore('|', "").trim().takeIf { it.isNotEmpty() }
+                                            val rawToken = payload.substringAfter('|', payload)
+                                            val token = com.music.bitchord.data.sources.qobuz.QobuzClient.normalizeAuthToken(rawToken)
+                                            if (token != null && delivered.compareAndSet(false, true)) {
+                                                onConnected(token, appId)
                                             }
                                         }
                                     }

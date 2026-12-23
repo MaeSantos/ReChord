@@ -116,13 +116,13 @@ class QobuzClient(
             when (response.code) {
                 200 -> {
                     val parsed = json.decodeFromString(QobuzLoginResponse.serializer(), body)
-                    if (parsed.userAuthToken.isBlank()) {
-                        throw QobuzAuthException("Qobuz did not return a session token")
-                    }
-                    parsed
+                    val clean = normalizeAuthToken(parsed.userAuthToken)
+                        ?: throw QobuzAuthException("Qobuz did not return a valid session token")
+                    parsed.copy(userAuthToken = clean)
                 }
                 else -> {
                     val apiMessage = parseApiErrorMessage(body)
+                    TrackLog.w(TAG, "Qobuz user/login failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
                     when {
                         isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
                             apiMessage ?: "Qobuz blocked sign-in from this region. Turn on a VPN to a Qobuz-supported country and try again.",
@@ -147,19 +147,31 @@ class QobuzClient(
         userAuthToken: String,
         customAppId: String? = null,
         customAppSecret: String? = null,
+        userId: String? = null,
     ): QobuzUser = withContext(Dispatchers.IO) {
-        val creds = ensureAppCredentials(
-            customAppId = customAppId,
-            customAppSecret = customAppSecret,
-            userAuthToken = userAuthToken,
-        )
-        val url = "$API_BASE/user/get".toHttpUrl().newBuilder()
-            .addQueryParameter("app_id", creds.appId)
-            .build()
+        val cleanToken = normalizeAuthToken(userAuthToken)
+            ?: throw QobuzAuthException("Invalid Qobuz auth token")
+        val resolvedAppId = customAppId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: runCatching {
+                ensureAppCredentials(
+                    customAppId = customAppId,
+                    customAppSecret = customAppSecret,
+                    userAuthToken = cleanToken,
+                ).appId
+            }.getOrNull()
+            ?: appCredentialsProvider()?.appId
+            ?: throw IllegalStateException("Could not determine Qobuz app ID. Try signing in again.")
+
+        val urlBuilder = "$API_BASE/user/get".toHttpUrl().newBuilder()
+            .addQueryParameter("app_id", resolvedAppId)
+            .addQueryParameter("user_auth_token", cleanToken)
+        if (!userId.isNullOrBlank()) {
+            urlBuilder.addQueryParameter("user_id", userId.trim())
+        }
         val request = Request.Builder()
-            .url(url)
-            .header("X-App-Id", creds.appId)
-            .header("X-User-Auth-Token", userAuthToken.trim())
+            .url(urlBuilder.build())
+            .header("X-App-Id", resolvedAppId)
+            .header("X-User-Auth-Token", cleanToken)
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
@@ -168,15 +180,20 @@ class QobuzClient(
             val body = response.body?.string().orEmpty()
             when (response.code) {
                 200 -> json.decodeFromString(QobuzUser.serializer(), body)
-                401 -> throw QobuzAuthException("Qobuz session expired or token is invalid")
                 else -> {
                     val apiMessage = parseApiErrorMessage(body)
-                    if (isGeoBlockedResponse(response.code, body, apiMessage)) {
-                        throw QobuzGeoBlockedException(
+                    TrackLog.w(TAG, "Qobuz user/get failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                    when {
+                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
                             apiMessage ?: "Qobuz is unavailable in this region (HTTP ${response.code}). A VPN may be required.",
                         )
+                        response.code == 401 -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz session expired or token is invalid (HTTP 401)",
+                        )
+                        else -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz account check failed (HTTP ${response.code})",
+                        )
                     }
-                    throw QobuzAuthException(apiMessage ?: "Qobuz account check failed (HTTP ${response.code})")
                 }
             }
         }
@@ -200,7 +217,7 @@ class QobuzClient(
     }
 
     private suspend fun executeSearch(query: String, limit: Int): List<QobuzTrack> = withContext(Dispatchers.IO) {
-        val token = tokenProvider() ?: throw QobuzAuthException("Not signed in to Qobuz")
+        val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
         val creds = ensureAppCredentials(userAuthToken = token)
         val url = "$API_BASE/track/search".toHttpUrl().newBuilder()
             .addQueryParameter("query", query)
@@ -221,9 +238,19 @@ class QobuzClient(
                     val parsed = json.decodeFromString(QobuzTrackSearchResponse.serializer(), body)
                     parsed.tracks?.items.orEmpty()
                 }
-                401 -> throw QobuzAuthException("Qobuz session expired")
-                403, 451 -> throw QobuzGeoBlockedException("Qobuz unavailable in this region")
-                else -> throw IOException("Qobuz search failed (HTTP ${response.code})")
+                else -> {
+                    val apiMessage = parseApiErrorMessage(body)
+                    TrackLog.w(TAG, "Qobuz track/search failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                    when {
+                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                            apiMessage ?: "Qobuz unavailable in this region",
+                        )
+                        response.code == 401 -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz session expired (HTTP 401)",
+                        )
+                        else -> throw IOException(apiMessage ?: "Qobuz search failed (HTTP ${response.code})")
+                    }
+                }
             }
         }
     }
@@ -255,7 +282,7 @@ class QobuzClient(
         trackId: String,
         requestedTier: QobuzQualityTier,
     ): QobuzFileUrlResponse? = withContext(Dispatchers.IO) {
-        val token = tokenProvider() ?: throw QobuzAuthException("Not signed in to Qobuz")
+        val token = normalizeAuthToken(tokenProvider()) ?: throw QobuzAuthException("Not signed in to Qobuz")
         var creds = ensureAppCredentials(userAuthToken = token)
         var refreshedBundle = false
 
@@ -309,11 +336,20 @@ class QobuzClient(
             return when (response.code) {
                 200 -> json.decodeFromString(QobuzFileUrlResponse.serializer(), body)
                 400 -> throw QobuzInvalidSignatureException("Qobuz rejected request signature (HTTP 400)")
-                401 -> throw QobuzAuthException("Qobuz session expired")
-                402 -> null // Track requires purchase / not included in subscription
-                403, 451 -> throw QobuzGeoBlockedException("Qobuz stream blocked in this region")
-                404 -> null
-                else -> throw IOException("Qobuz stream failed (HTTP ${response.code})")
+                402, 404 -> null
+                else -> {
+                    val apiMessage = parseApiErrorMessage(body)
+                    TrackLog.w(TAG, "Qobuz track/getFileUrl failed: HTTP ${response.code} ${apiMessage.orEmpty()}".trim())
+                    when {
+                        isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
+                            apiMessage ?: "Qobuz stream blocked in this region",
+                        )
+                        response.code == 401 -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz session expired (HTTP 401)",
+                        )
+                        else -> throw IOException(apiMessage ?: "Qobuz stream failed (HTTP ${response.code})")
+                    }
+                }
             }
         }
     }
@@ -344,6 +380,28 @@ class QobuzClient(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /**
+         * Sanitizes tokens captured from WebView/JS or pasted manually: strips
+         * whitespace and surrounding/escaped JSON quotes, and rejects empty or
+         * placeholder values (`"null"`, `"undefined"`).
+         */
+        internal fun normalizeAuthToken(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            var cleaned = raw.trim()
+            repeat(2) {
+                cleaned = cleaned
+                    .replace("\\\"", "\"")
+                    .removeSurrounding("\"")
+                    .removeSurrounding("'")
+                    .trim()
+            }
+            if (cleaned.isEmpty()) return null
+            if (cleaned.equals("null", ignoreCase = true) || cleaned.equals("undefined", ignoreCase = true)) {
+                return null
+            }
+            return cleaned
+        }
 
         internal fun parseApiErrorMessage(body: String): String? {
             if (body.isBlank()) return null

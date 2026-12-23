@@ -46,7 +46,16 @@ class QobuzSource(
             return@withContext SourceHealth.Rejected("Not signed in")
         }
         try {
-            val user = client.verifySession(token)
+            val user = client.verifySession(
+                userAuthToken = token,
+                userId = QobuzAuth.state.value.userId,
+            )
+            QobuzAuth.updateProfile(
+                userId = user.id.takeIf { it > 0L }?.toString(),
+                displayName = user.bestName,
+                subscriptionLabel = user.subscriptionLabel,
+                canStream = user.canStreamFullTracks,
+            )
             if (!user.canStreamFullTracks) {
                 return@withContext SourceHealth.Rejected(
                     "Signed in (${user.bestName}) · No active streaming subscription (30s previews skipped)",

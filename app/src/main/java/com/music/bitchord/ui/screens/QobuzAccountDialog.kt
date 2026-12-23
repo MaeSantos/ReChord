@@ -370,8 +370,10 @@ internal fun QobuzAccountDialog(
                                         customAppSecret = manualAppSecret,
                                     )
                                     val user = resp.user
+                                    val cleanLoginToken = QobuzClient.normalizeAuthToken(resp.userAuthToken)
+                                        ?: throw IllegalStateException("Qobuz returned an invalid session token.")
                                     QobuzAuth.saveSession(
-                                        userAuthToken = resp.userAuthToken,
+                                        userAuthToken = cleanLoginToken,
                                         userId = user?.id?.takeIf { it > 0L }?.toString(),
                                         displayName = user?.bestName ?: email.trim(),
                                         subscriptionLabel = user?.subscriptionLabel,
@@ -380,7 +382,8 @@ internal fun QobuzAccountDialog(
                                         appSecret = manualAppSecret,
                                     )
                                 } else {
-                                    val cleanToken = authToken.trim()
+                                    val cleanToken = QobuzClient.normalizeAuthToken(authToken)
+                                        ?: throw IllegalStateException("Please enter a valid Qobuz auth token.")
                                     val user = client.verifySession(
                                         userAuthToken = cleanToken,
                                         customAppId = manualAppId,
@@ -399,7 +402,7 @@ internal fun QobuzAccountDialog(
                                 SourceRegistry.onQobuzAuthChanged(signedIn = true)
                                 onDismiss()
                             } catch (e: QobuzGeoBlockedException) {
-                                errorMessage = geoBlockedHint
+                                errorMessage = e.message?.takeIf { it.isNotBlank() } ?: geoBlockedHint
                             } catch (e: Exception) {
                                 errorMessage = e.message ?: "Could not sign in to Qobuz"
                             } finally {

@@ -848,20 +848,35 @@ private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
                 }
                 QobuzLoginScreen(
                     modifier = Modifier.navigationBarsPadding(),
-                    onConnected = { token, capturedAppId ->
+                    onConnected = { rawToken, capturedAppId ->
                         modals.showQobuzLogin = false
+                        val token = QobuzClient.normalizeAuthToken(rawToken) ?: return@QobuzLoginScreen
                         qobuzScope.launch {
                             val client = QobuzClient()
                             try {
-                                val user = runCatching {
-                                    client.verifySession(userAuthToken = token, customAppId = capturedAppId)
-                                }.getOrNull()
+                                val user = client.verifySession(
+                                    userAuthToken = token,
+                                    customAppId = capturedAppId,
+                                )
                                 QobuzAuth.saveSession(
                                     userAuthToken = token,
-                                    userId = user?.id?.takeIf { it > 0L }?.toString(),
-                                    displayName = user?.bestName,
-                                    subscriptionLabel = user?.subscriptionLabel,
-                                    canStream = user?.canStreamFullTracks ?: true,
+                                    userId = user.id.takeIf { it > 0L }?.toString(),
+                                    displayName = user.bestName,
+                                    subscriptionLabel = user.subscriptionLabel,
+                                    canStream = user.canStreamFullTracks,
+                                    appId = capturedAppId,
+                                )
+                                SourceRegistry.onQobuzAuthChanged(signedIn = true)
+                            } catch (e: com.music.bitchord.data.sources.qobuz.QobuzAuthException) {
+                                com.music.bitchord.data.TrackLog.w("BitChord", "Qobuz web login token rejected: ${e.message}")
+                            } catch (e: Exception) {
+                                com.music.bitchord.data.TrackLog.w("BitChord", "Qobuz web login verify deferred: ${e.message}")
+                                QobuzAuth.saveSession(
+                                    userAuthToken = token,
+                                    userId = null,
+                                    displayName = null,
+                                    subscriptionLabel = null,
+                                    canStream = true,
                                     appId = capturedAppId,
                                 )
                                 SourceRegistry.onQobuzAuthChanged(signedIn = true)

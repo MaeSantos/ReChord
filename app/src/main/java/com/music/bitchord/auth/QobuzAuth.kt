@@ -85,6 +85,25 @@ object QobuzAuth {
         refreshFromStore(authStore, bumpRevision = false)
     }
 
+    /** Refreshes non-secret profile metadata after a health check without triggering a re-probe loop. */
+    fun updateProfile(
+        userId: String?,
+        displayName: String?,
+        subscriptionLabel: String?,
+        canStream: Boolean,
+    ) {
+        val authStore = store ?: return
+        val token = authStore.qobuzUserAuthToken ?: return
+        authStore.saveQobuzSession(
+            userAuthToken = token,
+            userId = userId ?: authStore.qobuzUserId,
+            displayName = displayName ?: authStore.qobuzDisplayName,
+            subscriptionLabel = subscriptionLabel ?: authStore.qobuzSubscriptionLabel,
+            canStream = canStream,
+        )
+        refreshFromStore(authStore, bumpRevision = false)
+    }
+
     fun signOut(clearAppCredentials: Boolean = false) {
         store?.clearQobuzSession(clearAppCredentials = clearAppCredentials)
         runCatching { clearQobuzWebSession() }

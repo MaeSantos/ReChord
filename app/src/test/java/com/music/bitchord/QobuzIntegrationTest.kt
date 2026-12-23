@@ -113,6 +113,21 @@ class QobuzIntegrationTest {
     }
 
     @Test
+    fun `normalizeAuthToken strips quotes and rejects placeholders`() {
+        val normalize = com.music.bitchord.data.sources.qobuz.QobuzClient::normalizeAuthToken
+        assertEquals("abc123token", normalize("abc123token"))
+        assertEquals("abc123token", normalize("  \"abc123token\"  "))
+        assertEquals("abc123token", normalize("\"\\\"abc123token\\\"\""))
+        assertEquals("abc123token", normalize("'abc123token'"))
+        assertEquals(null, normalize(null))
+        assertEquals(null, normalize(""))
+        assertEquals(null, normalize("   "))
+        assertEquals(null, normalize("null"))
+        assertEquals(null, normalize("\"null\""))
+        assertEquals(null, normalize("undefined"))
+    }
+
+    @Test
     fun `QobuzTrack merges title and version without duplicating`() {
         val remaster = QobuzTrack(
             id = 1L,
