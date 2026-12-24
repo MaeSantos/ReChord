@@ -117,6 +117,74 @@ class MediaVolumeTest {
     }
 
     @Test
+    fun listenerCanAdjustGuardedLoudnessToUnityAndBackDown() {
+        val guard = MediaVolumeGuard { current, target -> target.toFloat() / current }
+        guard.engage(current = 150, defaultIndex = 90)
+        assertEquals(0.6f, guard.gain)
+        assertFalse(guard.setTarget(current = 150, nextTarget = 120))
+        assertEquals(120, guard.targetIndex)
+        assertEquals(0.8f, guard.gain)
+        // Raising to unity hits gain=1f (bit-exact) while staying engaged so dragging back down works.
+        assertTrue(guard.setTarget(current = 150, nextTarget = 150))
+        assertTrue(guard.engaged)
+        assertEquals(150, guard.targetIndex)
+        assertEquals(1f, guard.gain)
+        // Unrelated system settings callbacks reporting the same clamped index must not drop the guard.
+        assertFalse(guard.onVolume(150))
+        assertTrue(guard.engaged)
+        assertFalse(guard.setTarget(current = 150, nextTarget = 105))
+        assertEquals(105, guard.targetIndex)
+        assertEquals(0.7f, guard.gain)
+        // An actual Android volume move below the clamped level releases the guard cleanly.
+        assertTrue(guard.setTarget(current = 150, nextTarget = 150))
+        assertTrue(guard.onVolume(149))
+        assertFalse(guard.engaged)
+        assertEquals(1f, guard.gain)
+    }
+
+    @Test
+    fun rearmIfSettledOnlyRearmsMatchingAttachment() {
+        val phone = Phone(150)
+        request.arm("dac")
+        assertEquals(MediaVolumeRequest.Outcome.Applied, attempt(phone, 90))
+        assertFalse(request.pending)
+        request.rearmIfSettled("dac-other")
+        assertFalse(request.pending)
+        request.rearmIfSettled("dac")
+        assertTrue(request.pending)
+    }
+
+    @Test
+    fun settleMarksAttachmentHandledSoArmDoesNotSpin() {
+        request.arm("fixed-dac")
+        assertTrue(request.pending)
+        request.settle("fixed-dac")
+        assertFalse(request.pending)
+        assertTrue(request.isSettled("fixed-dac"))
+        request.arm("fixed-dac")
+        assertFalse(request.pending)
+    }
+
+    @Test
+    fun guardedKeyStepAlwaysAdvancesOn15StepAnd150StepStreams() {
+        // 15-step Android stream starting at 9/15 (60%) must advance every press to 15/15 (100%).
+        var idx = 9
+        repeat(6) {
+            val next = BitPerfectOutput.nextGuardedStepIndex(idx, direction = +1, max = 15)
+            assertTrue("Expected step up from $idx to advance", next > idx)
+            idx = next
+        }
+        assertEquals(15, idx)
+        assertEquals(15, BitPerfectOutput.nextGuardedStepIndex(15, direction = +1, max = 15))
+        assertEquals(14, BitPerfectOutput.nextGuardedStepIndex(15, direction = -1, max = 15))
+
+        // 150-step Android stream steps by 8 (~5%) and clamps at bounds.
+        assertEquals(98, BitPerfectOutput.nextGuardedStepIndex(90, direction = +1, max = 150))
+        assertEquals(82, BitPerfectOutput.nextGuardedStepIndex(90, direction = -1, max = 150))
+        assertEquals(0, BitPerfectOutput.nextGuardedStepIndex(0, direction = -1, max = 150))
+    }
+
+    @Test
     fun theReductionFollowsAndroidsDecibelsElseTheAppsCurve() {
         assertEquals(0.1f, MediaVolumeGuard.gainFor(150, 90, 150, currentDb = 0f, targetDb = -20f), 1e-6f)
         val curve = MediaVolumeGuard.gainFor(150, 90, 150, currentDb = null, targetDb = null)

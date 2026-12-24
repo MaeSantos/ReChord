@@ -514,6 +514,7 @@ private class CastAwareVolume(
             CastController.state.value.casting -> CastController.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
+            BitPerfectOutput.adjustGuardedMediaLevel(level) -> Unit
             else -> system.set(level)
         }
     }
