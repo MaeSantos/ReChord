@@ -12,7 +12,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * UI validation and OkHttp network enforcement share one source of truth.
  */
 internal fun cleartextPermitted(url: String): Boolean {
-    val host = url.trim().toHttpUrlOrNull()?.host ?: return true
+    val trimmed = url.trim()
+    val host = trimmed.toHttpUrlOrNull()?.host
+        ?: return !trimmed.startsWith("http://", ignoreCase = true)
     val osPermitted = runCatching {
         NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
     }.getOrDefault(true)

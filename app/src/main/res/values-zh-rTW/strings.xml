@@ -2089,4 +2089,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">正在載入 Qobuz 登入頁面…</string>
+    <string name="qobuz_web_slow_hint">仍在載入 Qobuz… 若無法開啟，請檢查網路連線或切換 VPN 後重試。</string>
+    <string name="qobuz_web_load_failed">無法載入 Qobuz 登入頁面（%1$s）。請檢查網路連線或 VPN 後重試。</string>
+    <string name="qobuz_webview_unavailable">此裝置無法使用 Android WebView。請關閉此畫面並改用驗證權杖登入。</string>
 </resources>

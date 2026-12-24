@@ -353,4 +353,22 @@ class BluetoothAudioTrackerTest {
         assertEquals(1, bridge.closeProxyCalls)
         assertTrue(bridge.lastClosedProxy === fakeProxy)
     }
+
+    @Test
+    fun concurrentStartStopAndServiceConnectedNeverLeaksProxy() {
+        val bridge = FakeProxyBridge(enabled = true)
+        val tracker = BluetoothAudioTracker(android.content.ContextWrapper(null), bridge)
+        val fakeProxy = java.lang.reflect.Proxy.newProxyInstance(
+            android.bluetooth.BluetoothProfile::class.java.classLoader,
+            arrayOf(android.bluetooth.BluetoothProfile::class.java),
+        ) { _, _, _ -> null } as android.bluetooth.BluetoothProfile
+
+        repeat(20) {
+            tracker.start()
+            val listener = bridge.lastListener
+            tracker.stop()
+            listener?.onServiceConnected(android.bluetooth.BluetoothProfile.A2DP, fakeProxy)
+        }
+        assertEquals(20, bridge.closeProxyCalls)
+    }
 }

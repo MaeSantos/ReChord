@@ -2127,4 +2127,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">טוען את מסך ההתחברות של Qobuz…</string>
+    <string name="qobuz_web_slow_hint">עדיין טוען את Qobuz… אם הדף לא נפתח, בדוק את החיבור או החלף מצב VPN ונסה שוב.</string>
+    <string name="qobuz_web_load_failed">לא ניתן היה לטעון את ההתחברות ל-Qobuz (%1$s). בדוק את החיבור או ה-VPN ונסה שוב.</string>
+    <string name="qobuz_webview_unavailable">Android WebView אינו זמין במכשיר זה. סגור מסך זה והתחבר באמצעות אסימון אימות במקום זאת.</string>
 </resources>

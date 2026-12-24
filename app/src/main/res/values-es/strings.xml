@@ -2094,4 +2094,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Cargando inicio de sesión de Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Qobuz sigue cargando… Si no abre, revisa tu conexión o activa/desactiva tu VPN e inténtalo de nuevo.</string>
+    <string name="qobuz_web_load_failed">No se pudo cargar el inicio de sesión de Qobuz (%1$s). Revisa tu conexión o VPN e inténtalo de nuevo.</string>
+    <string name="qobuz_webview_unavailable">Android WebView no está disponible en este dispositivo. Cierra esta pantalla e inicia sesión con un token de autenticación.</string>
 </resources>

@@ -848,7 +848,9 @@ private fun AppThirdPartyWebAuthOverlays(shell: AppShellState) {
                     )
                 }
                 QobuzLoginScreen(
-                    modifier = Modifier.navigationBarsPadding(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .navigationBarsPadding(),
                     onConnected = { rawToken, capturedAppId ->
                         modals.showQobuzLogin = false
                         val token = QobuzClient.normalizeAuthToken(rawToken) ?: return@QobuzLoginScreen

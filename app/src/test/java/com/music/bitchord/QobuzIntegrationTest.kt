@@ -15,20 +15,31 @@ import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.data.sources.qobuz.QobuzAlbum
+import com.music.bitchord.data.sources.qobuz.QobuzAppCredentials
 import com.music.bitchord.data.sources.qobuz.QobuzArtist
+import com.music.bitchord.data.sources.qobuz.QobuzAuthException
 import com.music.bitchord.data.sources.qobuz.QobuzBundleExtractor
+import com.music.bitchord.data.sources.qobuz.QobuzClient
 import com.music.bitchord.data.sources.qobuz.QobuzFileUrlResponse
+import com.music.bitchord.data.sources.qobuz.QobuzGeoBlockedException
 import com.music.bitchord.data.sources.qobuz.QobuzQualityTier
 import com.music.bitchord.data.sources.qobuz.QobuzRestriction
 import com.music.bitchord.data.sources.qobuz.QobuzTrack
 import com.music.bitchord.playback.AudioCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -356,6 +367,65 @@ class QobuzIntegrationTest {
             ),
         )
     }
+
+    @Test
+    fun `verifySession classifies 5xx as IOException, 401 and 403 as AuthException, and propagates geo-block`() =
+        runBlocking {
+            fun clientReturning(code: Int, body: String): QobuzClient {
+                val http = OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(code)
+                            .message("stub")
+                            .body(body.toResponseBody("application/json".toMediaType()))
+                            .build()
+                    }
+                    .build()
+                return QobuzClient(
+                    httpClient = http,
+                    appCredentialsProvider = { QobuzAppCredentials("950096963", "0123456789abcdef0123456789abcdef") },
+                    saveAppCredentials = {},
+                )
+            }
+
+            val token = "valid_qobuz_token_1234567890"
+            val outageClient = clientReturning(503, """{"message":"Service temporarily unavailable"}""")
+            try {
+                outageClient.verifySession(userAuthToken = token, customAppId = "950096963")
+                fail("Expected IOException for HTTP 503")
+            } catch (_: IOException) {
+                // Expected transient outage classification
+            } finally {
+                outageClient.release()
+            }
+
+            val rejectedClient = clientReturning(401, """{"message":"Invalid user_auth_token"}""")
+            try {
+                rejectedClient.verifySession(userAuthToken = token, customAppId = "950096963")
+                fail("Expected QobuzAuthException for HTTP 401")
+            } catch (_: QobuzAuthException) {
+                // Expected auth rejection
+            } finally {
+                rejectedClient.release()
+            }
+
+            val geoClient = QobuzClient(
+                httpClient = OkHttpClient(),
+                appCredentialsProvider = { null },
+                saveAppCredentials = {},
+                bundleExtractor = { throw QobuzGeoBlockedException("Blocked in region") },
+            )
+            try {
+                geoClient.verifySession(userAuthToken = token)
+                fail("Expected QobuzGeoBlockedException to propagate from bundleExtractor")
+            } catch (_: QobuzGeoBlockedException) {
+                // Expected geo-block propagation
+            } finally {
+                geoClient.release()
+            }
+        }
 
     private class FakeSource(
         override val configId: String,

@@ -449,14 +449,14 @@ class AuthStore(context: Context) {
             putBoolean(KEY_QOBUZ_CAN_STREAM, canStream)
             if (!appId.isNullOrBlank()) putString(KEY_QOBUZ_APP_ID, appId.trim())
             if (!appSecret.isNullOrBlank()) putString(KEY_QOBUZ_APP_SECRET, appSecret.trim())
-        }.commit()
+        }.apply()
     }
 
     fun saveQobuzAppCredentials(appId: String, appSecret: String) {
         prefs.edit()
             .putString(KEY_QOBUZ_APP_ID, appId.trim())
             .putString(KEY_QOBUZ_APP_SECRET, appSecret.trim())
-            .commit()
+            .apply()
     }
 
     fun clearQobuzSession(clearAppCredentials: Boolean = false) {
@@ -470,7 +470,7 @@ class AuthStore(context: Context) {
                 remove(KEY_QOBUZ_APP_ID)
                 remove(KEY_QOBUZ_APP_SECRET)
             }
-        }.commit()
+        }.apply()
     }
 
     companion object {

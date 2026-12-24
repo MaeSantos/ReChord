@@ -527,6 +527,12 @@ internal fun SessionQueue.applyPreparedInitialRestore(
             PartyPersonalQueueStash.clear()
             persistedQueueStart = 0
             onCommit(prepared.items, prepared.index, prepared.positionMs)
+            if (AppSettings.appMode.value == AppMode.LOCAL_ONLY) {
+                purgeOnlineTracksForLocalOnlyMode()
+                if (exoPlayer.mediaItemCount == 0) {
+                    onEmpty()
+                }
+            }
             return true
         }
         is PreparedInitialRestore.Bounded -> {

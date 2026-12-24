@@ -2079,4 +2079,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Qobuz oturum açma yükleniyor…</string>
+    <string name="qobuz_web_slow_hint">Qobuz hâlâ yükleniyor… Açılmazsa bağlantınızı kontrol edin veya VPN\'i açıp kapatarak tekrar deneyin.</string>
+    <string name="qobuz_web_load_failed">Qobuz oturum açma yüklenemedi (%1$s). Bağlantınızı veya VPN\'inizi kontrol edip tekrar deneyin.</string>
+    <string name="qobuz_webview_unavailable">Bu cihazda Android WebView kullanılamıyor. Bu ekranı kapatın ve bunun yerine Auth Token ile oturum açın.</string>
 </resources>

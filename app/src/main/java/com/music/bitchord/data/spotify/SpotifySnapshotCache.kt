@@ -379,7 +379,11 @@ object SpotifySnapshotCache {
                             )
                         }
                     }
-                    writeMenuToDisk(dir, account, fetched, refreshedAt)
+                    runCatching {
+                        writeMenuToDisk(dir, account, fetched, refreshedAt)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to persist Spotify menu snapshot", err)
+                    }
                 }.onFailure { err ->
                     Log.w(TAG, "Spotify menu sync failed; keeping existing cache", err)
                     synchronized(menuLock) {

@@ -2029,4 +2029,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Đang tải trang đăng nhập Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Vẫn đang tải Qobuz… Nếu không mở được, hãy kiểm tra kết nối hoặc bật/tắt VPN rồi thử lại.</string>
+    <string name="qobuz_web_load_failed">Không thể tải trang đăng nhập Qobuz (%1$s). Hãy kiểm tra kết nối hoặc VPN rồi thử lại.</string>
+    <string name="qobuz_webview_unavailable">Android WebView không khả dụng trên thiết bị này. Hãy đóng màn hình này và đăng nhập bằng Auth Token.</string>
 </resources>

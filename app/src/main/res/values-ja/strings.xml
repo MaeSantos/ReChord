@@ -2090,4 +2090,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Qobuz サインインを読み込み中…</string>
+    <string name="qobuz_web_slow_hint">Qobuz を読み込み中です… 開かない場合は通信環境や VPN のオン／オフを確認して再試行してください。</string>
+    <string name="qobuz_web_load_failed">Qobuz サインインを読み込めませんでした（%1$s）。通信環境または VPN を確認して再試行してください。</string>
+    <string name="qobuz_webview_unavailable">この端末では Android WebView を利用できません。この画面を閉じて認証トークンでサインインしてください。</string>
 </resources>

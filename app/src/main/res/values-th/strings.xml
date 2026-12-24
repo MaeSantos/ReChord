@@ -2095,4 +2095,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">กำลังโหลดหน้าลงชื่อเข้าใช้ Qobuz…</string>
+    <string name="qobuz_web_slow_hint">ยังโหลด Qobuz อยู่… หากไม่เปิด โปรดตรวจสอบการเชื่อมต่อหรือสลับเปิด/ปิด VPN แล้วลองอีกครั้ง</string>
+    <string name="qobuz_web_load_failed">ไม่สามารถโหลดหน้าลงชื่อเข้าใช้ Qobuz ได้ (%1$s) โปรดตรวจสอบการเชื่อมต่อหรือ VPN แล้วลองอีกครั้ง</string>
+    <string name="qobuz_webview_unavailable">อุปกรณ์นี้ไม่สามารถใช้งาน Android WebView ได้ โปรดปิดหน้านี้แล้วลงชื่อเข้าใช้ด้วย Auth Token แทน</string>
 </resources>

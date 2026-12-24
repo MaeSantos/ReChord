@@ -2174,4 +2174,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Загрузка входа в Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Qobuz всё ещё загружается… Если страница не открывается, проверьте подключение или переключите VPN и повторите попытку.</string>
+    <string name="qobuz_web_load_failed">Не удалось загрузить страницу входа Qobuz (%1$s). Проверьте подключение или VPN и повторите попытку.</string>
+    <string name="qobuz_webview_unavailable">Android WebView недоступен на этом устройстве. Закройте этот экран и войдите с помощью токена авторизации.</string>
 </resources>

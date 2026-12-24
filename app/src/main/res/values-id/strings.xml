@@ -2089,4 +2089,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Memuat halaman masuk Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Masih memuat Qobuz… Jika tidak terbuka, periksa koneksi atau ubah VPN Anda lalu coba lagi.</string>
+    <string name="qobuz_web_load_failed">Tidak dapat memuat halaman masuk Qobuz (%1$s). Periksa koneksi atau VPN Anda lalu coba lagi.</string>
+    <string name="qobuz_webview_unavailable">Android WebView tidak tersedia di perangkat ini. Tutup layar ini dan masuk menggunakan Auth Token.</string>
 </resources>

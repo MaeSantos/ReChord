@@ -2,6 +2,7 @@ package com.music.bitchord
 
 import com.music.bitchord.data.CleartextGuard
 import com.music.bitchord.data.sources.addon.cleartextAddonRefusal
+import com.music.bitchord.data.sources.cleartextPermitted
 import com.music.bitchord.data.sources.isPrivateOrTailscaleHost
 import com.music.bitchord.data.webdav.WebDavConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -79,5 +80,12 @@ class CleartextSourceTest {
         } finally {
             CleartextGuard.allowAllCleartext = prev
         }
+    }
+
+    @Test
+    fun `cleartextPermitted fails closed on malformed http URLs`() {
+        assertFalse(cleartextPermitted("http://bad host:8096"))
+        assertFalse(cleartextPermitted("http://[fe80::1%eth0]:8096"))
+        assertTrue(cleartextPermitted("https://bad host"))
     }
 }

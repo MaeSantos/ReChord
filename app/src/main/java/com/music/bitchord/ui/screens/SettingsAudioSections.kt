@@ -986,11 +986,11 @@ internal fun SettingsUsbDacAudioSection(
                 DisposableEffect(context) {
                     val audio = context.getSystemService(AudioManager::class.java)
                     val cb = object : AudioDeviceCallback() {
-                        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
                             outputDevicesRevision++
                         }
 
-                        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
                             outputDevicesRevision++
                         }
                     }

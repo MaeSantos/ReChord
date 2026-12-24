@@ -2180,4 +2180,8 @@
 
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Ładowanie logowania Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Nadal trwa ładowanie Qobuz… Jeśli strona się nie otwiera, sprawdź połączenie lub przełącz VPN i spróbuj ponownie.</string>
+    <string name="qobuz_web_load_failed">Nie udało się załadować logowania Qobuz (%1$s). Sprawdź połączenie lub VPN i spróbuj ponownie.</string>
+    <string name="qobuz_webview_unavailable">Android WebView jest niedostępny na tym urządzeniu. Zamknij ten ekran i zaloguj się za pomocą tokena uwierzytelniania.</string>
 </resources>

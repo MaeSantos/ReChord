@@ -237,8 +237,8 @@ fun SourcesScreen(
                 .filter { !it.kind.isUserAdded && it.kind != SourceKind.JIOSAAVN && it.kind.rank > SourceKind.USER_ADDED }
                 .sortedBy { it.kind.rank }
 
-            val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
-                { position, config, handle ->
+            val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?, Boolean) -> Unit =
+                { position, config, handle, reserveHandleSpace ->
                     SourceRow(
                         position = position,
                         config = config,
@@ -281,12 +281,14 @@ fun SourcesScreen(
                             })
                         },
                         handle = handle,
+                        reserveHandleSpace = reserveHandleSpace,
                     )
                 }
 
+            val addonsHaveHandles = addons.size > 1
             fixedBefore.forEachIndexed { index, config ->
                 if (index > 0) RowDivider()
-                row(index + 1, config, null)
+                row(index + 1, config, null, addonsHaveHandles)
             }
             if (fixedBefore.isNotEmpty() && (addons.isNotEmpty() || fixedAfter.isNotEmpty())) {
                 RowDivider()
@@ -296,7 +298,7 @@ fun SourcesScreen(
                 addons = addons,
                 onReorder = { SourceRegistry.reorderAddons(it.map(SourceConfig::id)) },
                 row = { index, config, handle ->
-                    row(fixedBefore.size + index, config, handle)
+                    row(fixedBefore.size + index, config, handle, false)
                 },
             )
 
@@ -305,7 +307,7 @@ fun SourcesScreen(
             // the drag to measure against.
             fixedAfter.forEachIndexed { index, config ->
                 if (index > 0) RowDivider()
-                row(fixedBefore.size + addons.size + index + 1, config, null)
+                row(fixedBefore.size + addons.size + index + 1, config, null, addonsHaveHandles)
             }
 
             RowDivider()
@@ -748,6 +750,12 @@ private fun SourceRow(
      * rank is fixed by its kind.
      */
     handle: (@Composable () -> Unit)? = null,
+    /**
+     * Reserves the trailing drag-handle width (4.dp gap + 20.dp grip) so fixed
+     * toggle rows like Qobuz align vertically with reorderable addon switches
+     * without rendering a drag handle.
+     */
+    reserveHandleSpace: Boolean = false,
 ) {
     // Dimmed for the same reason an off source is: it is not in the walk. The
     // switch stays where the user left it, so the row reads "on, but not
@@ -917,6 +925,8 @@ private fun SourceRow(
         if (handle != null) {
             Spacer(Modifier.width(4.dp))
             handle()
+        } else if (reserveHandleSpace && onToggle != null) {
+            Spacer(Modifier.width(24.dp))
         }
     }
 }

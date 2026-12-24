@@ -94,14 +94,20 @@ class QobuzClient(
         val cleanToken = normalizeAuthToken(userAuthToken)
             ?: throw QobuzAuthException("Invalid Qobuz auth token")
         val resolvedAppId = customAppId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: runCatching {
+            ?: try {
                 ensureAppCredentials(
                     customAppId = customAppId,
                     customAppSecret = customAppSecret,
                     userAuthToken = cleanToken,
                 ).appId
-            }.getOrNull()
-            ?: appCredentialsProvider()?.appId
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: QobuzGeoBlockedException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "Qobuz app credential extraction failed during verify: ${e.message}")
+                appCredentialsProvider()?.appId
+            }
             ?: throw IllegalStateException("Could not determine Qobuz app ID. Try signing in again.")
 
         val urlBuilder = "$API_BASE/user/get".toHttpUrl().newBuilder()
@@ -129,10 +135,10 @@ class QobuzClient(
                         isGeoBlockedResponse(response.code, body, apiMessage) -> throw QobuzGeoBlockedException(
                             apiMessage ?: "Qobuz is unavailable in this region (HTTP ${response.code}). A VPN may be required.",
                         )
-                        response.code == 401 -> throw QobuzAuthException(
-                            apiMessage ?: "Qobuz session expired or token is invalid (HTTP 401)",
+                        response.code == 401 || response.code == 403 -> throw QobuzAuthException(
+                            apiMessage ?: "Qobuz session expired or token is invalid (HTTP ${response.code})",
                         )
-                        else -> throw QobuzAuthException(
+                        else -> throw IOException(
                             apiMessage ?: "Qobuz account check failed (HTTP ${response.code})",
                         )
                     }
