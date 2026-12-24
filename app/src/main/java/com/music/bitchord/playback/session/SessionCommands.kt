@@ -2,6 +2,7 @@ package com.music.bitchord.playback.session
 
 import android.os.Bundle
 import androidx.media3.session.SessionCommand
+import com.music.bitchord.playback.ACTION_AWAIT_INITIAL_RESTORE
 import com.music.bitchord.playback.ACTION_BEGIN_RADIO_QUEUE
 import com.music.bitchord.playback.ACTION_CLEAR_BOUNDED_CONTEXT
 import com.music.bitchord.playback.ACTION_COMMIT_RADIO_QUEUE
@@ -32,6 +33,7 @@ internal object SessionCommands {
     /** Commands exposed as the secondary buttons on the media notification. */
     val boundedContextCommand = SessionCommand(ACTION_START_BOUNDED_CONTEXT, Bundle.EMPTY)
     val clearBoundedContextCommand = SessionCommand(ACTION_CLEAR_BOUNDED_CONTEXT, Bundle.EMPTY)
+    val awaitInitialRestoreCommand = SessionCommand(ACTION_AWAIT_INITIAL_RESTORE, Bundle.EMPTY)
     val favoriteCommand = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
     val autoplayCommand = SessionCommand(ACTION_TOGGLE_AUTOPLAY, Bundle.EMPTY)
     val pruneArtistAutoplayCommand = SessionCommand(ACTION_PRUNE_ARTIST_AUTOPLAY, Bundle.EMPTY)

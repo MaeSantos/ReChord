@@ -123,8 +123,7 @@ import com.music.bitchord.playback.queue.SessionQueue
 import com.music.bitchord.playback.queue.saveQueueSnapshot
 import com.music.bitchord.playback.queue.saveQueueSnapshotImmediately
 import com.music.bitchord.playback.queue.savePlaybackState
-import com.music.bitchord.playback.queue.restoreLastQueue
-import com.music.bitchord.playback.queue.restoreBoundedQueueOrLast
+import com.music.bitchord.playback.queue.startInitialRestore
 import com.music.bitchord.playback.queue.invalidateQueueUndo
 import com.music.bitchord.playback.queue.checkQueueUndoValidity
 import com.music.bitchord.playback.queue.isQueueUndoRestoring
@@ -500,6 +499,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val queue: SessionQueue by lazy { SessionQueue(this, scope, queueHost) }
+    private var isApplyingInitialRestore = false
+    private var serviceDestroyed = false
 
     private val queueHost: SessionQueue.Host = object : SessionQueue.Host {
         override val player: ExoPlayer?
@@ -1112,6 +1113,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (isApplyingInitialRestore) return
             queue.invalidateQueueUndo()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -1253,6 +1255,7 @@ class PlaybackService : MediaLibraryService() {
          * timeline has changed.
          */
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (isApplyingInitialRestore) return
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -1557,31 +1560,9 @@ class PlaybackService : MediaLibraryService() {
         observeSettings()
         presence.observe()
         progress.watchSleepTimer()
-        val restored = if (PartyPersonalQueueStash.hasStash()) {
-            val stashed = PartyPersonalQueueStash.load()
-            PartyPersonalQueueStash.clear()
-            if (stashed != null && stashed.songs.isNotEmpty()) {
-                queue.persistedQueueStart = 0
-                exoPlayer.setMediaItems(stashed.songs.map { it.toMediaItem() }, stashed.index, stashed.positionMs)
-                true
-            } else {
-                queue.restoreLastQueue(exoPlayer)
-            }
-        } else {
-            queue.restoreBoundedQueueOrLast(exoPlayer)
-        }
-        if (restored) {
-            dsp.setupLoudness(exoPlayer.currentMediaItem?.mediaId)
-            readAhead.prepareDirectCurrent(exoPlayer)
-            publishWidgetState()
-        } else {
-            MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
-            MediaWidget.refresh(this)
-        }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
         exoPlayer.addListener(playbackListener)
-        if (restored) readAhead.convertVideosAround(exoPlayer)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(
@@ -1645,10 +1626,28 @@ class PlaybackService : MediaLibraryService() {
             .build()
         buttons.refreshCustomLayouts()
 
-        // Last, so a receiver that outlived the app is adopted by a service
-        // whose queue is already restored.
+        // Restore the last queue off the main thread, then attach Cast once
+        // settled so an outlived receiver adopts a service with its queue ready.
         CastController.ensureStarted(this)
-        CastController.attach(castPlayback)
+        queue.startInitialRestore(
+            exoPlayer = exoPlayer,
+            onCommit = { items, index, positionMs ->
+                isApplyingInitialRestore = true
+                try { exoPlayer.setMediaItems(items, index, positionMs) } finally { isApplyingInitialRestore = false }
+                dsp.setupLoudness(exoPlayer.currentMediaItem?.mediaId)
+                readAhead.prepareDirectCurrent(exoPlayer)
+                readAhead.convertVideosAround(exoPlayer)
+                publishWidgetState()
+                buttons.refreshCustomLayouts()
+                WearBridge.republish(this, exoPlayer)
+                queue.loadAutoplayForCurrentTrack()
+            },
+            onEmpty = {
+                MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
+                MediaWidget.refresh(this)
+            },
+            onFinished = { if (!serviceDestroyed) CastController.attach(castPlayback) },
+        )
     }
 
     /**
@@ -2392,8 +2391,10 @@ class PlaybackService : MediaLibraryService() {
         outputTriggers.close()
         outputRouter.useSystemOutput = false
         partySync?.stop()
+        serviceDestroyed = true
         partySync = null
         player?.let { queue.saveQueueSnapshotImmediately(it) }
+        queue.cancelInitialRestore()
         // And to leave the widgets showing a play button. Nothing else reports a
         // swipe-away, so a widget left on the home screen would sit there with a
         // pause glyph on a service that no longer exists.

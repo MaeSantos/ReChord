@@ -137,6 +137,25 @@ fun rememberMediaController(): MediaController? {
     return controller
 }
 
+/**
+ * Suspends until cold-start off-main queue restoration finishes committing so
+ * early queue mutations (Add to Queue / Play Next) append to the restored queue
+ * instead of replacing it. No-op once the controller already sees items.
+ */
+suspend fun MediaController.awaitInitialRestore() {
+    if (mediaItemCount > 0) return
+    try {
+        sendCustomCommand(
+            SessionCommand(ACTION_AWAIT_INITIAL_RESTORE, Bundle.EMPTY),
+            Bundle.EMPTY,
+        ).await()
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (_: Throwable) {
+        Unit
+    }
+}
+
 /** Routes the player-screen AutoPlay button through the playback service. */
 fun MediaController.toggleAutoplay() {
     sendCustomCommand(
@@ -591,7 +610,7 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
                         timeline.getWindow(i, window)
                         val item = window.mediaItem
                         val entryId = item.mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID)
-                            ?: mediaItemEntryIds[item]
+                            ?: if (!bundlePersistsExtras) mediaItemEntryIds[item] else null
                         if (item.mediaId != queueSnapshot[i].videoId ||
                             (entryId != null && entryId != queueSnapshot[i].queueEntryId) ||
                             item.queueTier != queueSnapshot[i].queueTier
@@ -702,6 +721,20 @@ fun MediaItem.toSong() = Song(
     clipEndMs = mediaMetadata.extras?.takeIf { it.containsKey(EXTRA_CLIP_END_MS) }?.getLong(EXTRA_CLIP_END_MS),
 )
 
+/**
+ * True on real Android runtimes (and Robolectric) where [Bundle] persists extras.
+ * False in plain JVM unit tests with `returnDefaultValues = true` stub [Bundle]s,
+ * which fall back to the weak side-tables below so queue metadata stays testable
+ * without incurring synchronized [java.util.WeakHashMap] locks or [MediaItem.equals]
+ * hash-collision scans in production.
+ */
+internal val bundlePersistsExtras: Boolean by lazy {
+    runCatching {
+        Bundle().apply { putString("__rechord_bundle_probe__", "1") }
+            .getString("__rechord_bundle_probe__") == "1"
+    }.getOrDefault(false)
+}
+
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
 internal val mediaItemEntryIds = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, String>())
 internal val mediaItemCanonicalIndices = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, Int>())
@@ -724,12 +757,15 @@ val MediaItem.queueTier: QueueTier
                 null
             }
         }
-        return tierFromExtras ?: mediaItemTiers[this] ?: QueueTier.CONTEXT
+        return tierFromExtras
+            ?: (if (!bundlePersistsExtras) mediaItemTiers[this] else null)
+            ?: QueueTier.CONTEXT
     }
 
 /** @see Song.queueEntryId */
 val MediaItem.queueEntryId: String?
-    get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID) ?: mediaItemEntryIds[this]
+    get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID)
+        ?: if (!bundlePersistsExtras) mediaItemEntryIds[this] else null
 
 /** Public metadata keys for queue categorization and immutable queue entry identity. */
 const val EXTRA_QUEUE_TIER = "bitchord.queueTier"
@@ -748,7 +784,7 @@ val MediaItem.canonicalIndex: Int?
             val idx = extras.getInt(EXTRA_CANONICAL_INDEX, -1)
             if (idx >= 0) return idx
         }
-        return mediaItemCanonicalIndices[this]
+        return if (!bundlePersistsExtras) mediaItemCanonicalIndices[this] else null
     }
 
 /**
@@ -1090,8 +1126,10 @@ fun Song.toMediaItem(): MediaItem {
     )
     .build()
     .also { item ->
-        queueEntryId?.let { mediaItemEntryIds[item] = it }
-        mediaItemTiers[item] = queueTier
+        if (!bundlePersistsExtras) {
+            queueEntryId?.let { mediaItemEntryIds[item] = it }
+            mediaItemTiers[item] = queueTier
+        }
     }
 }
 
@@ -1225,10 +1263,7 @@ suspend fun MediaController.playSongs(
             if (cIndex != null) QueueShuffle.withQueueMetadata(item, newCanonicalIndex = cIndex) else item
         }
 
-        val canonicalMediaItems = contextEntries.mapIndexed { idx, s ->
-            QueueShuffle.withQueueMetadata(s.toMediaItem(), newCanonicalIndex = idx)
-        }
-        QueueShuffle.setCanonicalContext(canonicalMediaItems)
+        QueueShuffle.setCanonicalContext(contextEntries)
 
         mediaItems
     }

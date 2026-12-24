@@ -283,7 +283,7 @@ class AudioFidelityTest {
                 verified = true,
                 bypass = true,
                 verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
-            ).copy(transportDescription = "Direct Hi-Res PCM"),
+            ).copy(transportDescription = "Direct PCM"),
         )
         assertEquals(100, directPcm.score)
         assertEquals("Original Quality", directPcm.grade)

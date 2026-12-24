@@ -95,10 +95,10 @@ enum class OutputPcmMode(val label: String) {
  */
 /** Preferred output driver for wired headphone / DAP built-in jacks. */
 enum class WiredHiResDriver {
-    /** Automatically uses AAudio Exclusive or Direct Hi-Res PCM when supported. */
+    /** Automatically uses AAudio Exclusive or Direct PCM when supported. */
     AUTO,
 
-    /** Android 10+: skips AAudio Exclusive and opens Direct Hi-Res PCM directly (LG Quad DAC / FiiO DAPs). */
+    /** Android 10+: skips AAudio Exclusive and opens Direct PCM directly (LG Quad DAC / FiiO DAPs). */
     DIRECT_PCM,
 
     /** Skips exclusive/direct and uses standard AudioTrack with full 32-bit float precision. */

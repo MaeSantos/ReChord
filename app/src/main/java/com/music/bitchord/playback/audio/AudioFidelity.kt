@@ -260,7 +260,7 @@ object AudioFidelity {
             when (inputs.transportDescription) {
                 "Android 14+ USB" -> VerificationTier.PLATFORM_REQUESTED
                 "AAudio exclusive" -> VerificationTier.EXCLUSIVE_REQUESTED
-                "Direct Hi-Res PCM" -> VerificationTier.DIRECT_REQUESTED
+                "Direct PCM" -> VerificationTier.DIRECT_REQUESTED
                 else -> VerificationTier.VERIFIED
             }
         } else {

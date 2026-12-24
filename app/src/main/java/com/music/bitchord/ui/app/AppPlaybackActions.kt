@@ -52,6 +52,7 @@ import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.QueueSource
+import com.music.bitchord.playback.awaitInitialRestore
 import com.music.bitchord.playback.beginRadioQueue
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.commitRadioQueue
@@ -463,6 +464,7 @@ internal class AppPlaybackActions(
         scope.launch {
             if (refusedByHost()) return@launch
             val c = controller
+            if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
             if (c == null || c.mediaItemCount == 0) {
                 play(listOf(song), 0)
                 return@launch
@@ -492,6 +494,7 @@ internal class AppPlaybackActions(
         scope.launch {
             if (refusedByHost()) return@launch
             val c = controller
+            if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
             if (c == null || c.mediaItemCount == 0) {
                 play(listOf(song), 0)
                 return@launch
@@ -574,6 +577,7 @@ internal class AppPlaybackActions(
             scope.launch {
                 if (refusedByHost()) return@launch
                 val c = controller
+                if (c != null && c.mediaItemCount == 0) c.awaitInitialRestore()
                 if (c == null || c.mediaItemCount == 0) {
                     play(songs, 0)
                 } else {

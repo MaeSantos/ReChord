@@ -96,7 +96,7 @@ internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Bo
     ANDROID_MIXER("Android 14+ USB", releasesWhenIdle = true),
     USB_DIRECT("Direct USB", releasesWhenIdle = true),
     AAUDIO_EXCLUSIVE("AAudio exclusive", releasesWhenIdle = true),
-    DIRECT_PCM("Direct Hi-Res PCM", releasesWhenIdle = false),
+    DIRECT_PCM("Direct PCM", releasesWhenIdle = false),
 }
 
 internal class BitPerfectTransportException(

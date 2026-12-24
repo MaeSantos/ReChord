@@ -891,7 +891,7 @@ fun AudioPipelineDialog(
                         bitPerfect.driver ?: when {
                             bitPerfect.dacOutputVerified -> "Direct USB"
                             bitPerfect.androidMixerOutputVerified -> "Android 14+ USB"
-                            else -> "Direct Hi-Res PCM"
+                            else -> "Direct PCM"
                         },
                     )
                     val volume = when (bitPerfect.selectedVolumeMode) {

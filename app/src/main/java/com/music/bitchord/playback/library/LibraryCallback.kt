@@ -40,6 +40,7 @@ import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.playback.ACTION_AWAIT_INITIAL_RESTORE
 import com.music.bitchord.playback.ACTION_BEGIN_RADIO_QUEUE
 import com.music.bitchord.playback.ACTION_CLEAR_BOUNDED_CONTEXT
 import com.music.bitchord.playback.ACTION_COMMIT_RADIO_QUEUE
@@ -126,6 +127,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import com.music.bitchord.playback.session.SessionCommands
 
 /**
@@ -207,6 +209,7 @@ internal class LibraryCallback(
             .add(SessionCommands.favoriteCommand)
             .add(SessionCommands.boundedContextCommand)
             .add(SessionCommands.clearBoundedContextCommand)
+            .add(SessionCommands.awaitInitialRestoreCommand)
             .add(SessionCommands.autoplayCommand)
             .add(SessionCommands.pruneArtistAutoplayCommand)
             .add(SessionCommands.refreshAutoplayModeCommand)
@@ -328,6 +331,13 @@ internal class LibraryCallback(
             }
             ACTION_START_BOUNDED_CONTEXT -> queue.startBoundedContext(args)
             ACTION_CLEAR_BOUNDED_CONTEXT -> queue.clearBoundedContext()
+            ACTION_AWAIT_INITIAL_RESTORE -> return scope.future {
+                queue.awaitInitialRestore()
+                // Yield one main-looper turn so MediaSession flushes the restored
+                // Timeline/PlayerInfo ahead of this SessionResult over Binder.
+                yield()
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            }
             ACTION_TOGGLE_AUTOPLAY -> queue.toggleAutoplayFromNotification()
             ACTION_PRUNE_ARTIST_AUTOPLAY -> {
                 val artistKey = args.getString(EXTRA_PRUNE_ARTIST_KEY).orEmpty()
@@ -753,24 +763,32 @@ internal class LibraryCallback(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future(Dispatchers.IO) {
+        // Wait for cold-start off-main queue restoration before checking whether
+        // the player already holds a queue, so resumption never overwrites it.
+        queue.awaitInitialRestore()
         // 1. If player currently holds items in its queue, resume from it
-        val activePlayer = player
-        if (activePlayer != null && activePlayer.mediaItemCount > 0) {
-            // A head unit gets the same bounded window used for queue
-            // restoration, not a multi-megabyte Binder payload of thousands
-            // of fully-described MediaItems.
-            val count = activePlayer.mediaItemCount
-            val currentIndex = safeCurrentIndex(activePlayer.currentMediaItemIndex, count)
-            val window = LastPlayed.window(count, currentIndex)
-            val currentItems = window.map { activePlayer.getMediaItemAt(it) }
-            val startIndex = currentIndex - window.first
-            val startPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
-            return@future MediaSession.MediaItemsWithStartPosition(
-                ImmutableList.copyOf(currentItems),
-                startIndex,
-                startPositionMs,
-            )
+        val resumedFromActive = withContext(Dispatchers.Main.immediate) {
+            val activePlayer = player
+            if (activePlayer != null && activePlayer.mediaItemCount > 0) {
+                // A head unit gets the same bounded window used for queue
+                // restoration, not a multi-megabyte Binder payload of thousands
+                // of fully-described MediaItems.
+                val count = activePlayer.mediaItemCount
+                val currentIndex = safeCurrentIndex(activePlayer.currentMediaItemIndex, count)
+                val window = LastPlayed.window(count, currentIndex)
+                val currentItems = window.map { activePlayer.getMediaItemAt(it) }
+                val startIndex = currentIndex - window.first
+                val startPositionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                MediaSession.MediaItemsWithStartPosition(
+                    ImmutableList.copyOf(currentItems),
+                    startIndex,
+                    startPositionMs,
+                )
+            } else {
+                null
+            }
         }
+        if (resumedFromActive != null) return@future resumedFromActive
 
         // 2. Fallback to local downloaded songs (offline-ready). Capped, as is
         // the device library below: this answers a headset's play button
@@ -928,11 +946,21 @@ internal class LibraryCallback(
             require(!songs[index].isUnresolvedSpotify) { "Selected track is unavailable" }
             val castIndex = (0 until index).count { !songs[it].isUnresolvedSpotify }
             val items = songs.filterNot { it.isUnresolvedSpotify }.map { it.toMediaItem() }
+            if (items.isNotEmpty()) {
+                withContext(Dispatchers.Main.immediate) {
+                    queue.cancelInitialRestore(clearStashedPersonalQueue = true)
+                }
+            }
             return@future MediaSession.MediaItemsWithStartPosition(
                 ImmutableList.copyOf(items), castIndex, startPositionMs.coerceAtLeast(0L),
             )
         }
         val resolved = resolveMediaItems(mediaItems)
+        if (resolved.isNotEmpty()) {
+            withContext(Dispatchers.Main.immediate) {
+                queue.cancelInitialRestore(clearStashedPersonalQueue = true)
+            }
+        }
         val validIndex = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
         MediaSession.MediaItemsWithStartPosition(
             ImmutableList.copyOf(resolved),
@@ -946,6 +974,9 @@ internal class LibraryCallback(
         controller: MediaSession.ControllerInfo,
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> = scope.future(Dispatchers.IO) {
+        // Wait for cold-start restore instead of cancelling it so appending items
+        // preserves the restored queue and a failed resolve never wipes saved state.
+        queue.awaitInitialRestore()
         resolveMediaItems(mediaItems)
     }
 

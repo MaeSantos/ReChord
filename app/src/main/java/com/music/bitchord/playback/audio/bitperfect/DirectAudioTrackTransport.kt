@@ -247,7 +247,7 @@ internal class DirectAudioTrackTransport private constructor(
                 )
                 Log.i(
                     TAG,
-                    "Opened Direct Hi-Res PCM on ${device.productName}: ${rate}Hz/" +
+                    "Opened Direct PCM on ${device.productName}: ${rate}Hz/" +
                         if (isFloat) "32-bit float (24-bit)" else "$bits-bit",
                 )
                 track = null

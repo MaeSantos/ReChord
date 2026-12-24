@@ -220,22 +220,18 @@ internal fun SessionQueue.prepareBoundedContext(
         repeatAll = repeatAll,
     )
 
-    // Off the main thread: this is the one step here that scales with the
-    // whole list, and [toMediaItem] stats every downloaded track. Shuffle
-    // toggled before it lands reads the player's own rows, then this replaces them.
+    // Off the main thread for large collections; builds only lightweight string
+    // index maps (no MediaItem allocation, no File.canRead(), no SHA-256).
+    cancelInitialRestore(clearStashedPersonalQueue = true)
     boundedCanonicalJob?.cancel()
     QueueShuffle.clearCanonicalContext()
-    boundedCanonicalJob = scope.launch(Dispatchers.Default) {
-        val canonicalItems = registered.songs.mapIndexed { index, song ->
-            val canonical = song.copy(queueEntryId = "context:$contextToken:$index")
-            QueueShuffle.withQueueMetadata(
-                canonical.toMediaItem(),
-                newEntryId = canonical.queueEntryId,
-                newCanonicalIndex = index,
-                newTier = QueueTier.CONTEXT,
-            )
+    if (registered.songs.size <= 2_000) {
+        QueueShuffle.setCanonicalContext(registered.songs, contextToken)
+    } else {
+        boundedCanonicalJob = scope.launch(Dispatchers.Default) {
+            val built = QueueShuffle.buildCanonicalContext(registered.songs, contextToken)
+            if (isActive) QueueShuffle.applyCanonicalContext(built)
         }
-        if (isActive) QueueShuffle.setCanonicalContext(canonicalItems)
     }
 
     val items = boundedMediaItems(plan, window)
@@ -259,6 +255,7 @@ internal fun SessionQueue.resetAutoplayRadio() {
 }
 
 internal fun SessionQueue.clearBoundedContext() {
+    cancelInitialRestore(clearStashedPersonalQueue = true)
     resetAutoplayRadio()
     boundedEditState = BoundedQueueEdits.invalidateContext(boundedEditState)
     boundedContextRequest?.handoffToken?.let(BoundedContextRequests::discard)
@@ -484,18 +481,16 @@ internal fun SessionQueue.rebuildBoundedContextAfterParty() {
         return
     }
     if (window.currentCanonicalIndex != anchor) window.jumpTo(anchor)
-    // Shuffle toggled in the party cleared this; the projection needs it back.
-    QueueShuffle.setCanonicalContext(
-        snapshot.songs.mapIndexed { index, song ->
-            val canonical = song.copy(queueEntryId = "context:${snapshot.contextToken}:$index")
-            QueueShuffle.withQueueMetadata(
-                canonical.toMediaItem(),
-                newEntryId = canonical.queueEntryId,
-                newCanonicalIndex = index,
-                newTier = QueueTier.CONTEXT,
-            )
-        },
-    )
+    // Shuffle toggled in the party cleared this; rebuild lightweight index maps directly.
+    boundedCanonicalJob?.cancel()
+    if (snapshot.songs.size <= 2_000) {
+        QueueShuffle.setCanonicalContext(snapshot.songs, snapshot.contextToken)
+    } else {
+        boundedCanonicalJob = scope.launch(Dispatchers.Default) {
+            val built = QueueShuffle.buildCanonicalContext(snapshot.songs, snapshot.contextToken)
+            if (isActive) QueueShuffle.applyCanonicalContext(built)
+        }
+    }
     boundedEditState = BoundedQueueEdits.requestRefresh(boundedEditState)
     if (crossfade?.isTransitioning() != true) applyDeferredBoundedQueueEdit()
 }
@@ -515,8 +510,15 @@ internal fun SessionQueue.boundedMediaItems(plan: BoundedContextPlan, window: Qu
     return history + listOf(current) + user + context + append + autoplay
 }
 
-internal fun SessionQueue.boundedMediaItem(song: Song, canonicalIndex: Int, cycleId: Long): MediaItem {
-    val token = boundedContextToken
+internal fun SessionQueue.boundedMediaItem(song: Song, canonicalIndex: Int, cycleId: Long): MediaItem =
+    buildBoundedMediaItem(boundedContextToken, song, canonicalIndex, cycleId)
+
+internal fun buildBoundedMediaItem(
+    token: String?,
+    song: Song,
+    canonicalIndex: Int,
+    cycleId: Long,
+): MediaItem {
     val deterministicId = if (token != null && cycleId == 0L && canonicalIndex >= 0) {
         "context:$token:$canonicalIndex"
     } else if (token != null && canonicalIndex >= 0) {
