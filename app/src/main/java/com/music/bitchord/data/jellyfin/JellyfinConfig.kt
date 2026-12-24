@@ -74,6 +74,19 @@ object JellyfinConfig {
         return "${if (isHttps) "https" else "http"}://$host:$port"
     }
 
+    /**
+     * Whether [savedOrigin] authorizes [url]. Matches exact `scheme://host:port`
+     * origins and legacy scheme-less `"host:port"` entries saved before v1.32.0.
+     */
+    fun matchesSavedOrigin(url: String, savedOrigin: String?): Boolean {
+        val current = originOf(url) ?: return false
+        val saved = savedOrigin?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (saved.equals(current, ignoreCase = true)) return true
+        if ("://" in saved) return false
+        val legacy = hostPortOf(url)?.let { "${it.first}:${it.second}" } ?: return false
+        return saved.equals(legacy, ignoreCase = true)
+    }
+
     fun hasValidServerUrl(url: String): Boolean {
         val normalized = normalizeUrl(url)
         if (!normalized.startsWith("http://", ignoreCase = true) &&
