@@ -398,10 +398,12 @@ internal class DirectAudioTrackTransport private constructor(
         private fun isDirectSupported(format: AudioFormat): Boolean =
             runCatching { queryDirectSupport(format) }.getOrDefault(false)
 
+        internal fun isDirectSupportFlagGranted(supportFlags: Int): Boolean =
+            (supportFlags and AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED) != 0
+
         private fun queryDirectSupport(format: AudioFormat): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                AudioManager.getDirectPlaybackSupport(format, ATTRIBUTES) !=
-                    AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED
+                isDirectSupportFlagGranted(AudioManager.getDirectPlaybackSupport(format, ATTRIBUTES))
             } else {
                 @Suppress("DEPRECATION")
                 AudioTrack.isDirectPlaybackSupported(format, ATTRIBUTES)

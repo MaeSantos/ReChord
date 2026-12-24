@@ -82,7 +82,11 @@ internal class UsbdacDirectTransport private constructor(
     private val dsdBitRate: Int?,
     private val options: UsbdacSessionOptions,
     private val keepAliveSpeaker: AudioDeviceInfo?,
+    private val sessionWorkerTids: IntArray = intArrayOf(),
+    streamWorkerTids: IntArray = intArrayOf(),
 ) : BitPerfectTransport {
+
+    private val workerTids: IntArray = (sessionWorkerTids + streamWorkerTids).filter { it > 0 }.distinct().toIntArray()
 
     val softwareVolume: Boolean =
         softwareVolumePreference && dsdMode == DsdTransportMode.NONE && session.volume?.available != true
@@ -336,8 +340,9 @@ internal class UsbdacDirectTransport private constructor(
         playing = true
         runCatching { output.play() }
             .onSuccess {
+                UsbdacWakeLock.acquire(generation)
                 UsbdacSilentKeepAlive.start(generation, keepAliveSpeaker)
-                UsbdacHintSession.start(generation, Process.myTid())
+                UsbdacHintSession.start(generation, Process.myTid(), workerTids)
             }
             .onFailure { error ->
                 playing = false
@@ -348,6 +353,7 @@ internal class UsbdacDirectTransport private constructor(
     override fun pause() {
         if (closed || parked) return
         playing = false
+        UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.pause(generation)
         UsbdacHintSession.stop(generation)
         runCatching { output.pause() }.onFailure { error ->
@@ -358,6 +364,7 @@ internal class UsbdacDirectTransport private constructor(
     override fun flush() {
         if (closed || parked) return
         playing = false
+        UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.pause(generation)
         UsbdacHintSession.stop(generation)
         acceptedFrames = 0L
@@ -433,6 +440,9 @@ internal class UsbdacDirectTransport private constructor(
         var stats: DacStreamStats? = null
         if (now - lastStatsAtMs >= STATS_POLL_MS) {
             lastStatsAtMs = now
+            if (playing) {
+                UsbdacWakeLock.refresh(generation, now)
+            }
             stats = runCatching { stream.stats() }.getOrNull()
             if (stats != null) {
                 recordDiagnosticsFromStats(stats)
@@ -493,7 +503,9 @@ internal class UsbdacDirectTransport private constructor(
         if (closed || detached || failure != null || session.state.value == DacState.LOST) return false
         parked = true
         playing = false
-        UsbdacSilentKeepAlive.pause(generation)
+        // Keep UsbdacWakeLock and UsbdacSilentKeepAlive continuously active across
+        // park() -> retune() so screen-off track/rate changes never let Doze or App
+        // Freezer stall the process; close() or failed retune() releases both.
         UsbdacHintSession.stop(generation)
         eventJob.cancel()
         closeStreamOnly()
@@ -530,6 +542,7 @@ internal class UsbdacDirectTransport private constructor(
                 keepAliveSpeaker = keepAliveSpeaker,
                 preNegotiatedFormat = null,
                 preferWiderContainer = false,
+                sessionWorkerTids = sessionWorkerTids,
                 restoreLateHardwareVolume = if (!hadHwVolBefore && savedLevel != null) {
                     { restoreHardwareVolumeIfAvailable(session, usbDeviceId, savedLevel) }
                 } else {
@@ -537,6 +550,9 @@ internal class UsbdacDirectTransport private constructor(
                 },
             )
         } catch (error: Throwable) {
+            UsbdacWakeLock.release(generation)
+            UsbdacSilentKeepAlive.release(generation)
+            UsbdacHintSession.stop(generation)
             eventScope.cancel()
             throw error
         }
@@ -553,6 +569,7 @@ internal class UsbdacDirectTransport private constructor(
         closed = true
         parked = false
         playing = false
+        UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.release(generation)
         UsbdacHintSession.stop(generation)
         eventJob.cancel()
@@ -728,8 +745,17 @@ internal class UsbdacDirectTransport private constructor(
         const val RATE_NOT_OFFERED = "rate_not_offered"
         const val RETUNE_FAILED = "usb_retune_failed"
 
-        internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean =
-            count >= 3L && (lastReported == 0L || count - lastReported >= 5L)
+        internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean {
+            if (count < 3L) return false
+            if (lastReported <= 0L) return true
+            val step = when {
+                lastReported < 20L -> 20L
+                lastReported < 200L -> 100L
+                lastReported < 1_000L -> 500L
+                else -> 2_000L
+            }
+            return count - lastReported >= step
+        }
 
         internal fun isSupportedPcmEncoding(encoding: StreamEncoding): Boolean =
             encoding == StreamEncoding.PCM || encoding == StreamEncoding.PCM_FLOAT32
@@ -788,7 +814,12 @@ internal class UsbdacDirectTransport private constructor(
             val sessionOptions = options.copy(
                 requireHardwareVolume = !(allowFixedVolume || effectiveSoftwareVol),
             )
+            val beforeSessionTasks = UsbdacHintSession.snapshotTaskIds()
             var session = UsbdacSessionHost.openSession(context, device, sessionOptions)
+            var sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
+                beforeSessionTasks,
+                UsbdacHintSession.snapshotTaskIds(),
+            )
             val usbIds = "${UsbdacTelemetry.hex4(device.vendorId)}:${UsbdacTelemetry.hex4(device.productId)}"
             var preNegotiatedFormat: StreamFormat? = null
             try {
@@ -835,6 +866,7 @@ internal class UsbdacDirectTransport private constructor(
                             initialError.message == RATE_NOT_OFFERED
                         if (unsupportedExact) {
                             runCatching { session.close(HandBack.RESTORE_ORIGINAL) }
+                            val beforeFallbackTasks = UsbdacHintSession.snapshotTaskIds()
                             val fallbackPrep = tryOpenUac3LegacyFallback(
                                 context = context,
                                 device = device,
@@ -845,6 +877,10 @@ internal class UsbdacDirectTransport private constructor(
                             )
                             if (fallbackPrep != null) {
                                 session = fallbackPrep.session
+                                sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
+                                    beforeFallbackTasks,
+                                    UsbdacHintSession.snapshotTaskIds(),
+                                )
                                 preNegotiatedFormat = fallbackPrep.format
                                 AppDiagnostics.recordUsb(
                                     "USB UAC3 legacy-config fallback opened: usb=$usbIds ${UsbdacTelemetry.setupSummary(session.capabilities.uacVersion, fallbackPrep.format)}",
@@ -860,7 +896,12 @@ internal class UsbdacDirectTransport private constructor(
                                     )
                                 }
                                 // Reopen original session so convert=true or clean FORMAT_REJECTED runs normally.
+                                val beforeReopenTasks = UsbdacHintSession.snapshotTaskIds()
                                 session = UsbdacSessionHost.openSession(context, device, sessionOptions)
+                                sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
+                                    beforeReopenTasks,
+                                    UsbdacHintSession.snapshotTaskIds(),
+                                )
                             }
                         } else if (initialError != null && !convert) {
                             throw initialError
@@ -892,6 +933,7 @@ internal class UsbdacDirectTransport private constructor(
                     keepAliveSpeaker = keepAliveSpeaker,
                     preNegotiatedFormat = preNegotiatedFormat,
                     preferWiderContainer = preferWiderContainer,
+                    sessionWorkerTids = sessionWorkerTids,
                     restoreLateHardwareVolume = if (!restoredBeforeStream) {
                         { restoreHardwareVolumeIfAvailable(session, device.deviceId, savedLevel) }
                     } else {
@@ -967,6 +1009,7 @@ internal class UsbdacDirectTransport private constructor(
             keepAliveSpeaker: AudioDeviceInfo?,
             preNegotiatedFormat: StreamFormat?,
             preferWiderContainer: Boolean = false,
+            sessionWorkerTids: IntArray = intArrayOf(),
             restoreLateHardwareVolume: (() -> Boolean)?,
         ): UsbdacDirectTransport {
             val resolvedFormat = preNegotiatedFormat ?: negotiateBestFormat(
@@ -979,11 +1022,16 @@ internal class UsbdacDirectTransport private constructor(
                 dsdMode = requestedDsdMode,
                 preferWiderContainer = preferWiderContainer,
             )
+            val beforeStreamTasks = UsbdacHintSession.snapshotTaskIds()
             val stream = try {
                 session.openStream(resolvedFormat)
             } catch (error: DacException) {
                 throw UsbdacSessionHost.mapException(error, claimed = true)
             }
+            val streamWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
+                beforeStreamTasks,
+                UsbdacHintSession.snapshotTaskIds(),
+            )
             val output: PcmOutput = if (requestedDsdMode == DsdTransportMode.DOP) {
                 DsdDopOutput(
                     target = stream,
@@ -1014,6 +1062,8 @@ internal class UsbdacDirectTransport private constructor(
                 dsdBitRate = dsdBitRate,
                 options = options,
                 keepAliveSpeaker = keepAliveSpeaker,
+                sessionWorkerTids = sessionWorkerTids,
+                streamWorkerTids = streamWorkerTids,
             )
         }
 

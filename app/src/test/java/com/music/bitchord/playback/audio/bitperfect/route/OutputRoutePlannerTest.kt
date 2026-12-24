@@ -2,6 +2,7 @@ package com.music.bitchord.playback.audio.bitperfect.route
 
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.BuiltInDacMode
@@ -841,5 +842,22 @@ class OutputRoutePlannerTest {
         AudioRouting.clearBuiltInOutputSelection()
         assertEquals(12, AudioRouting.selectedId.value)
         AudioRouting.forget()
+    }
+
+    @Test fun directSupportFlagRequiresBitstreamNotOffloadOnly() {
+        assertFalse(DirectAudioTrackTransport.isDirectSupportFlagGranted(AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED))
+        assertFalse(DirectAudioTrackTransport.isDirectSupportFlagGranted(AudioManager.DIRECT_PLAYBACK_OFFLOAD_SUPPORTED))
+        assertFalse(DirectAudioTrackTransport.isDirectSupportFlagGranted(AudioManager.DIRECT_PLAYBACK_OFFLOAD_GAPLESS_SUPPORTED))
+        assertFalse(
+            DirectAudioTrackTransport.isDirectSupportFlagGranted(
+                AudioManager.DIRECT_PLAYBACK_OFFLOAD_SUPPORTED or AudioManager.DIRECT_PLAYBACK_OFFLOAD_GAPLESS_SUPPORTED,
+            ),
+        )
+        assertTrue(DirectAudioTrackTransport.isDirectSupportFlagGranted(AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED))
+        assertTrue(
+            DirectAudioTrackTransport.isDirectSupportFlagGranted(
+                AudioManager.DIRECT_PLAYBACK_OFFLOAD_SUPPORTED or AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED,
+            ),
+        )
     }
 }

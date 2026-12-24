@@ -27,6 +27,7 @@ import dev.usbdac.StartupVolume
 import dev.usbdac.StreamEncoding
 import dev.usbdac.SyncType
 import dev.usbdac.UacVersion
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -116,17 +117,67 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun silentKeepAliveTriggersProactivelyOnAndroid14PlusAndRespectsStopGrace() {
+    fun silentKeepAliveTriggersProactivelyAcrossAllAndroidVersionsAndRespectsStopGrace() {
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 26, manufacturer = "LG"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 29, manufacturer = "Sony"))
+        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "Google"))
         assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 34, manufacturer = "Google"))
         assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 37, manufacturer = "Samsung"))
-        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "vivo"))
-        assertTrue(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "iQOO"))
-        assertFalse(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 33, manufacturer = "Google"))
+        assertFalse(UsbdacSilentKeepAlive.shouldStartProactively(sdkInt = 25, manufacturer = "Google"))
+        assertTrue(UsbdacSilentKeepAlive.KEEP_ALIVE_GAIN > 0f && UsbdacSilentKeepAlive.KEEP_ALIVE_GAIN < 0.001f)
 
         assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = true, lastStoppedAtMs = 0L, nowMs = 1_000L))
         assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 0L, nowMs = 1_000L))
         assertTrue(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_499L))
         assertFalse(UsbdacSilentKeepAlive.isActiveOrRecentlyStopped(active = false, lastStoppedAtMs = 1_000L, nowMs = 1_500L))
+    }
+
+    @Test
+    fun wakeLockGenerationAndRefreshRulesHoldAcrossRetunesWithoutLeaking() {
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 0L, requestGeneration = 1L))
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 5L, requestGeneration = 5L))
+        assertTrue(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 5L, requestGeneration = 6L))
+        assertFalse(UsbdacWakeLock.isGenerationAllowed(ownerGeneration = 6L, requestGeneration = 5L))
+
+        assertFalse(UsbdacWakeLock.shouldRefresh(held = false, lastAcquiredAtMs = 1_000L, nowMs = 400_000L))
+        assertFalse(
+            UsbdacWakeLock.shouldRefresh(
+                held = true,
+                lastAcquiredAtMs = 1_000L,
+                nowMs = 1_000L + UsbdacWakeLock.REFRESH_INTERVAL_MS - 1L,
+            ),
+        )
+        assertTrue(
+            UsbdacWakeLock.shouldRefresh(
+                held = true,
+                lastAcquiredAtMs = 1_000L,
+                nowMs = 1_000L + UsbdacWakeLock.REFRESH_INTERVAL_MS,
+            ),
+        )
+        assertTrue(UsbdacWakeLock.WAKE_LOCK_TIMEOUT_MS > UsbdacWakeLock.REFRESH_INTERVAL_MS)
+    }
+
+    @Test
+    fun hintSessionDiscoversNativeWorkerTidsAndDeduplicatesSessionTids() {
+        val discovered = UsbdacHintSession.discoverNativeWorkerTids(
+            before = setOf(10, 11),
+            after = setOf(10, 11, 12, 13, 14, 15, 16),
+            currentTid = 12,
+            commLookup = { tid ->
+                when (tid) {
+                    13 -> "Binder:1234_2"
+                    14 -> "usbdac-iso"
+                    15 -> "ReChord-usb-kee"
+                    16 -> "pool-3-thread-1"
+                    else -> null
+                }
+            },
+        )
+        assertArrayEquals(intArrayOf(14), discovered)
+        assertArrayEquals(
+            intArrayOf(100, 14, 18),
+            UsbdacHintSession.collectSessionTids(feederTid = 100, extraTids = intArrayOf(0, -1, 100, 14, 14, 18)),
+        )
     }
 
     @Test
@@ -316,13 +367,18 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun underrunDiagnosticsTriggersAtThreeThenEveryFive() {
+    fun underrunDiagnosticsUsesSteppedBackoffToPreventLogFlooding() {
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(0, 0))
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(2, 0))
         assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(3, 0))
-        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(4, 3))
-        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(7, 3))
-        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(8, 3))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(22, 3))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(23, 3))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(122, 23))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(123, 23))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(722, 223))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(723, 223))
+        assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(3_222, 1_223))
+        assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(3_223, 1_223))
     }
 
     @Test
