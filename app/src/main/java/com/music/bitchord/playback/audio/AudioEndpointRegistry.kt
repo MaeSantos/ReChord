@@ -29,18 +29,23 @@ import com.music.bitchord.playback.AudioRouting
 internal object AudioPathPlanner {
 
     /**
-     * True when Android Auto projection is active (car mode AND a remote-submix
-     * capture output) and should keep the standard mixer path. Requiring both
-     * avoids false positives during normal-mode screen recording / Live Caption
-     * and preserves USB DAC / wired Hi-Res playback on standalone Android car
-     * head units or car launchers without remote submix.
+     * True when Android Auto projection is active (car UI mode paired with an
+     * Android Auto companion controller, a remote-submix capture output, or a
+     * wired USB Accessory connection) and should keep the standard 16-bit mixer
+     * path. Gating on [Configuration.UI_MODE_TYPE_CAR] guarantees a lingering
+     * background `gearhead` controller never locks out home USB DACs after
+     * leaving the car, and preserves USB DAC playback on standalone car head
+     * units without phone projection.
      */
     fun isCarProjectionRoute(
         uiModeType: Int,
         outputDeviceTypes: Collection<Int>,
+        autoCompanionConnected: Boolean = false,
     ): Boolean =
         uiModeType == Configuration.UI_MODE_TYPE_CAR &&
-            AudioDeviceInfo.TYPE_REMOTE_SUBMIX in outputDeviceTypes
+            (autoCompanionConnected ||
+                AudioDeviceInfo.TYPE_REMOTE_SUBMIX in outputDeviceTypes ||
+                AudioDeviceInfo.TYPE_USB_ACCESSORY in outputDeviceTypes)
 
     /**
      * Resolves the effective [BitPerfectMode] for the active hardware and user settings.
@@ -64,8 +69,11 @@ internal object AudioPathPlanner {
         sdkInt: Int = Build.VERSION.SDK_INT,
         newestOutputKind: AudioRouting.Kind? = null,
         isCarProjection: Boolean = false,
+        remoteSpeakerActive: Boolean = false,
     ): BitPerfectMode {
-        if (configuredMode == BitPerfectMode.OFF || isCarProjection) return BitPerfectMode.OFF
+        if (configuredMode == BitPerfectMode.OFF || isCarProjection || remoteSpeakerActive) {
+            return BitPerfectMode.OFF
+        }
         val usbDriver = if (configuredMode == BitPerfectMode.USB_ANDROID && sdkInt >= 34) {
             BitPerfectMode.USB_ANDROID
         } else {

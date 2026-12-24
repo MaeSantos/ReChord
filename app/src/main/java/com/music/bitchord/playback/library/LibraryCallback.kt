@@ -149,6 +149,10 @@ internal class LibraryCallback(
         /** The controllers shown the car's buttons. */
         val carControllers: MutableSet<MediaSession.ControllerInfo>
 
+        /** Android Auto phone-projection companion controllers (`gearhead`). */
+        val autoCompanionControllers: MutableSet<MediaSession.ControllerInfo>
+
+        fun onAutoProjectionChanged(connected: Boolean)
         fun canLike(item: MediaItem?): Boolean
         fun refreshCustomLayouts()
         fun startStationFromSession()
@@ -169,6 +173,8 @@ internal class LibraryCallback(
         get() = host.castPlayback
     private val carControllers: MutableSet<MediaSession.ControllerInfo>
         get() = host.carControllers
+    private val autoCompanionControllers: MutableSet<MediaSession.ControllerInfo>
+        get() = host.autoCompanionControllers
 
 
     override fun onConnect(
@@ -230,14 +236,24 @@ internal class LibraryCallback(
     }
 
     override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
-        if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) {
+        val isAutoCompanion = session.isAutoCompanionController(controller) ||
+            controller.packageName == ANDROID_AUTO_PACKAGE
+        if (isAutoCompanion || session.isAutomotiveController(controller)) {
             carControllers += controller
             host.refreshCustomLayouts()
+        }
+        if (isAutoCompanion) {
+            val wasEmpty = autoCompanionControllers.isEmpty()
+            autoCompanionControllers += controller
+            if (wasEmpty) host.onAutoProjectionChanged(true)
         }
     }
 
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
         if (carControllers.remove(controller)) host.refreshCustomLayouts()
+        if (autoCompanionControllers.remove(controller) && autoCompanionControllers.isEmpty()) {
+            host.onAutoProjectionChanged(false)
+        }
     }
 
     override fun onCustomCommand(
@@ -1125,5 +1141,9 @@ internal class LibraryCallback(
         if (!changed) return base
         val patchedMeta = base.mediaMetadata.buildUpon().setExtras(merged).build()
         return base.buildUpon().setMediaMetadata(patchedMeta).build()
+    }
+
+    private companion object {
+        const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
     }
 }

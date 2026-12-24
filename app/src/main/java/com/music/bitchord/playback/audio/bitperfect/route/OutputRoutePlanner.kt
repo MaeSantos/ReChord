@@ -61,6 +61,7 @@ internal object OutputRoutePlanner {
             hasBluetoothOutput = device.hasBluetooth,
             sdkInt = device.sdkInt,
             isCarProjection = device.isCarProjection,
+            remoteSpeakerActive = device.remoteSpeakerActive,
         )
         val steps = Steps(blocked)
         if (format.channels in 1..2 && format.sampleRate > 0 && format.sourceBits > 0) {

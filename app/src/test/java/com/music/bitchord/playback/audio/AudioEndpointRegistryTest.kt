@@ -260,4 +260,64 @@ class AudioEndpointRegistryTest {
         assertEquals(BitPerfectMode.OFF, plan.mode)
         assertTrue(plan.candidates.isEmpty())
     }
+
+    @Test
+    fun carProjectionCoversWiredUsbAccessoryAndCompanionControllerWithoutLockingHomeDacs() {
+        // Wired Android Auto (UI_MODE_TYPE_CAR + TYPE_USB_ACCESSORY) disables bit-perfect.
+        assertTrue(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY),
+            ),
+        )
+        // Wireless Android Auto before REMOTE_SUBMIX appears: UI_MODE_TYPE_CAR + companion controller.
+        assertTrue(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_CAR,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                autoCompanionConnected = true,
+            ),
+        )
+        // Lingering background gearhead controller AFTER leaving the car (UI_MODE_TYPE_NORMAL)
+        // must NOT lock out home USB DACs.
+        assertFalse(
+            AudioPathPlanner.isCarProjectionRoute(
+                uiModeType = android.content.res.Configuration.UI_MODE_TYPE_NORMAL,
+                outputDeviceTypes = listOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE),
+                autoCompanionConnected = true,
+            ),
+        )
+        // TYPE_USB_ACCESSORY is never classified as Kind.USB (only real UAC USB DACs are).
+        assertEquals(null, AudioRouting.kindOf(android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY))
+    }
+
+    @Test
+    fun remoteSpeakerActiveIsolatesCastAndWearOsFromExclusiveRoutePlanner() {
+        val plan = com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner.plan(
+            com.music.bitchord.playback.audio.bitperfect.route.RoutingInputs(
+                settings = com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot(
+                    mode = BitPerfectMode.USB_DIRECT,
+                    wiredDriver = WiredHiResDriver.AUTO,
+                    convert = true,
+                ),
+                device = com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot(
+                    sdkInt = 34,
+                    usbDirect = com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot(
+                        attachment = "usb:1",
+                        permitted = true,
+                        formatSupported = true,
+                        volumeMode = com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode.HARDWARE,
+                    ),
+                    wired = com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot(
+                        attachment = "wired:1",
+                        directDepths = mapOf(44_100 to setOf(24)),
+                    ),
+                    remoteSpeakerActive = true,
+                ),
+                format = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(44_100, 2, 16),
+            ),
+        )
+        assertEquals(BitPerfectMode.OFF, plan.mode)
+        assertTrue(plan.candidates.isEmpty())
+    }
 }

@@ -535,7 +535,10 @@ class PlaybackService : MediaLibraryService() {
             get() = this@PlaybackService.castPlayback
         override val carControllers: MutableSet<MediaSession.ControllerInfo>
             get() = buttons.carControllers
+        override val autoCompanionControllers: MutableSet<MediaSession.ControllerInfo>
+            get() = buttons.autoCompanionControllers
 
+        override fun onAutoProjectionChanged(connected: Boolean) = outputTriggers.onAutoProjectionChanged(connected)
         override fun canLike(item: MediaItem?) = buttons.canLike(item)
 
         override fun refreshCustomLayouts() = buttons.refreshCustomLayouts()
@@ -1525,6 +1528,7 @@ class PlaybackService : MediaLibraryService() {
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
         // The watch, when it is the speaker, reads tracks through this same chain.
         WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))
+        AudioRouting.setAutoCompanionConnected(false); AudioRouting.setRemoteSpeakerActive(false)
 
         configuredFloatOutput = outputRouter.floatOutput()
         configuredBitPerfectMode = AppSettings.bitPerfectMode.value
@@ -1695,6 +1699,7 @@ class PlaybackService : MediaLibraryService() {
         onPlayIntent = { playing -> playerRebuilder.onPlayIntent(playing) },
         stoppedByOutput = ::stoppedByOutput,
         onStationPivot = { queue.clearBoundedContext() },
+        onRemoteSpeakerActiveChanged = { outputTriggers.onRemoteSpeakerActiveChanged(it) },
     ) { lyrics.subtitle }
 
     /**
@@ -2358,6 +2363,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig); outputTriggers.onCarUiModeChanged()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (com.music.bitchord.shouldTrimUiMemory(level)) {
@@ -2411,6 +2420,7 @@ class PlaybackService : MediaLibraryService() {
         crossfade = null
         mediaSession?.release()
         mediaSession = null
+        buttons.autoCompanionControllers.clear(); AudioRouting.setAutoCompanionConnected(false); AudioRouting.setRemoteSpeakerActive(false); AudioRouting.refreshCarMode(this); com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.syncAttachPrompt(this)
         player?.removeListener(playbackListener)
         player?.removeAnalyticsListener(formatListener)
         player?.let(::releaseBufferedPlayer)

@@ -184,6 +184,7 @@ object AudioRouting {
      * output, and some players stall when a lone USB DAC is forced.
      */
     fun takeover(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? {
+        if (isCarMode || remoteSpeakerActive) return null
         val external = infos.filter { kindOf(it.type).let { kind -> kind != null && kind != Kind.PHONE } }
         if (external.map(::keyOf).distinct().size < 2) return null
         _newest.value?.let { return deviceFor(infos, it) }
@@ -308,14 +309,28 @@ object AudioRouting {
     /** Updated on startup, device changes, and [BitPerfectOutput.isCarProjection] so all classifiers agree. */
     @Volatile internal var isCarMode: Boolean = false
 
+    /** True while an Android Auto companion controller (`gearhead`) is bound to [PlaybackService]. */
+    @Volatile internal var autoCompanionConnected: Boolean = false
+
+    /** True while Chromecast or Wear OS Watch Speaker owns playback. */
+    @Volatile internal var remoteSpeakerActive: Boolean = false
+
+    internal fun setAutoCompanionConnected(connected: Boolean): Boolean {
+        if (autoCompanionConnected == connected) return false
+        autoCompanionConnected = connected
+        return true
+    }
+
+    internal fun setRemoteSpeakerActive(active: Boolean): Boolean {
+        if (remoteSpeakerActive == active) return false
+        remoteSpeakerActive = active
+        return true
+    }
+
     internal fun refreshCarMode(
         context: Context,
         audioManager: AudioManager? = context.getSystemService(AudioManager::class.java),
     ): Boolean {
-        if (DeviceProfiles.isAutomotive) {
-            isCarMode = true
-            return true
-        }
         val uiMode = runCatching {
             context.getSystemService(UiModeManager::class.java)?.currentModeType
         }.getOrNull() ?: Configuration.UI_MODE_TYPE_NORMAL
@@ -325,6 +340,7 @@ object AudioRouting {
         return AudioPathPlanner.isCarProjectionRoute(
             uiModeType = uiMode,
             outputDeviceTypes = outTypes,
+            autoCompanionConnected = autoCompanionConnected,
         ).also { isCarMode = it }
     }
 
@@ -413,7 +429,9 @@ object AudioRouting {
             "tablet=${if (DeviceProfiles.isTablet) "yes" else "no"}, " +
             "tv=${if (DeviceProfiles.isTv) "yes" else "no"}, " +
             "auto=${if (DeviceProfiles.isAutomotive) "yes" else "no"}, " +
-            "car=${if (isCarMode) "yes" else "no"}"
+            "car=${if (isCarMode) "yes" else "no"}, " +
+            "aaController=${if (autoCompanionConnected) "yes" else "no"}, " +
+            "remoteSpeaker=${if (remoteSpeakerActive) "yes" else "no"}"
     }
 
     private fun sinkTypeToken(type: Int): String = when (type) {
@@ -485,8 +503,7 @@ object AudioRouting {
         type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Kind.PHONE
         isExplicitWiredType(type) -> Kind.WIRED
         type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-            type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-            type == AudioDeviceInfo.TYPE_USB_ACCESSORY -> Kind.USB
+            type == AudioDeviceInfo.TYPE_USB_HEADSET -> Kind.USB
         // Compile-time constants, so naming the newer ones costs nothing on an
         // older device — see [bitchord-minsdk-api-landmines]; the sinks they
         // name simply never appear there.

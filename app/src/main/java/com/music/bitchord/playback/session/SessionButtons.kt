@@ -250,4 +250,7 @@ internal class SessionButtons(host: SessionButtonsHost) : SessionButtonsHost by 
 
     /** Android Auto / Automotive controllers currently connected to the session. */
     val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
+
+    /** Android Auto phone-projection companion controllers (`gearhead`) currently connected. */
+    val autoCompanionControllers = mutableSetOf<MediaSession.ControllerInfo>()
 }

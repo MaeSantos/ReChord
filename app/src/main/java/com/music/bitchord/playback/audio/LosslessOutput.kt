@@ -198,7 +198,6 @@ object LosslessOutput {
     private val USB = setOf(
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_USB_DEVICE,
-        AudioDeviceInfo.TYPE_USB_ACCESSORY,
     )
     private val HDMI = setOf(
         AudioDeviceInfo.TYPE_HDMI,

@@ -34,6 +34,7 @@ internal data class DeviceSnapshot(
     val wired: WiredSnapshot? = null,
     val newestKind: AudioRouting.Kind? = null,
     val isCarProjection: Boolean = false,
+    val remoteSpeakerActive: Boolean = false,
 )
 
 /** A USB audio device as ReChord's own driver sees it. */

@@ -269,6 +269,12 @@ internal object BitPerfectOutput {
         }
     }
 
+    /** Detaches and closes any parked USB DAC claim (used when entering Android Auto, Cast, or Wear OS). */
+    fun releaseParked() {
+        val held = synchronized(this) { detachParkedLocked() }
+        closeParkedAsync(held)
+    }
+
     /** Fed by the session player; read by the sinks. Releases parked USB claims immediately on focus loss. */
     val focus = FocusHandoff(onTaken = {
         val held = synchronized(this) { detachParkedLocked() }
@@ -504,6 +510,7 @@ internal object BitPerfectOutput {
         wiredHiResDriver: com.music.bitchord.data.settings.WiredHiResDriver = AppSettings.wiredHiResDriver.value,
         newestOutputKind: AudioRouting.Kind? = null,
         isCarProjection: Boolean = false,
+        remoteSpeakerActive: Boolean = false,
     ): BitPerfectMode = com.music.bitchord.playback.audio.AudioPathPlanner.resolveEffectiveBitPerfectMode(
         configuredMode = configuredMode,
         wiredHiResDriver = wiredHiResDriver,
@@ -515,6 +522,7 @@ internal object BitPerfectOutput {
         hasBluetoothOutput = hasBluetoothOutput,
         sdkInt = sdkInt,
         isCarProjection = isCarProjection,
+        remoteSpeakerActive = remoteSpeakerActive,
     )
 
     private fun effectiveConfiguredMode(): BitPerfectMode = AppSettings.effectiveBitPerfectMode()
@@ -522,7 +530,7 @@ internal object BitPerfectOutput {
     private fun resolveEffectiveMode(context: Context, audio: AudioManager?): BitPerfectMode {
         val carProjection = isCarProjection(context, audio)
         val configuredMode = effectiveConfiguredMode()
-        if (configuredMode == BitPerfectMode.OFF) return BitPerfectMode.OFF
+        if (configuredMode == BitPerfectMode.OFF || AudioRouting.remoteSpeakerActive) return BitPerfectMode.OFF
         val hasDirect = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
         val hasAndroidUsb = Build.VERSION.SDK_INT >= 34 && audio?.let(MixerTransport::usbDevice) != null
         val hasWired = audio?.let(ExclusiveTransport::wiredHiResDevice) != null
@@ -535,6 +543,7 @@ internal object BitPerfectOutput {
             hasWiredHiResDevice = hasWired,
             hasBluetoothOutput = hasBluetoothOutput(audio),
             isCarProjection = carProjection,
+            remoteSpeakerActive = AudioRouting.remoteSpeakerActive,
         )
     }
 
@@ -648,8 +657,9 @@ internal object BitPerfectOutput {
         systemOutputHold: Boolean,
         lastChannels: Int?,
         lastPlanSkips: List<SkipReason>,
+        remoteSpeakerActive: Boolean = false,
     ): DirectUsbBlockReason? {
-        if (configuredMode == BitPerfectMode.OFF) return null
+        if (configuredMode == BitPerfectMode.OFF || remoteSpeakerActive) return null
         if (dolbyAtmos) return DirectUsbBlockReason.DOLBY_ATMOS
         if (statusActive) {
             if (configuredMode != BitPerfectMode.USB_DIRECT || activeDriver == BitPerfectDriver.USB_DIRECT.label) {
@@ -757,6 +767,7 @@ internal object BitPerfectOutput {
             systemOutputHold = systemOutputOnly,
             lastChannels = lastPlannedChannels,
             lastPlanSkips = lastDirectPlanSkips,
+            remoteSpeakerActive = AudioRouting.remoteSpeakerActive,
         )
     }
 
@@ -1258,6 +1269,7 @@ internal object BitPerfectOutput {
                     wiredSnapshot(context, it, settings, format, mode == BitPerfectMode.DAP_EXCLUSIVE)
                 },
                 isCarProjection = isCarProjection(context, audio),
+                remoteSpeakerActive = AudioRouting.remoteSpeakerActive,
             ),
             format = format,
         )

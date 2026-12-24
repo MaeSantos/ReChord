@@ -807,6 +807,12 @@ class OutputRoutePlannerTest {
         guard.onRouteKind(AudioRouting.Kind.WIRED)
         guard.onRouteKind(AudioRouting.Kind.PHONE)
         assertEquals(1, paused)
+
+        // Android Auto reports Kind.OTHER (clearing heardExternal), so BECOMING_NOISY
+        // with wasCar=true must still pause playback when car projection drops.
+        guard.onRouteKind(AudioRouting.Kind.OTHER)
+        guard.onBecomingNoisy { true }
+        assertEquals(2, paused)
     }
 
     @Test fun clearBuiltInOutputSelectionDropsPhoneAndBuiltInDapWhileKeepingExternalPicks() {

@@ -50,10 +50,11 @@ internal class OutputTriggers(
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var handledCarMode: Boolean = AudioRouting.isCarMode
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
-            AudioRouting.refreshCarMode(context, audioManager)
+            syncCarMode()
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
             val addedUsb = addedDevices.any {
@@ -69,7 +70,7 @@ internal class OutputTriggers(
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
-            AudioRouting.refreshCarMode(context, audioManager)
+            syncCarMode()
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
             // Also drops a pick whose device has gone.
@@ -104,12 +105,13 @@ internal class OutputTriggers(
                     BitPerfectOutput.directHandbackRecent ||
                     AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT
                 )
+            val wasCar = handledCarMode || AudioRouting.isCarMode
             bluetoothLoss.onBecomingNoisy(usbClaimInFlight = usbClaimInFlight) {
                 val activeKind = router.routeKind(router.activeDevice())
                 if (usbClaimInFlight && activeKind == AudioRouting.Kind.USB) {
                     false
                 } else {
-                    BluetoothLossGuard.isExternal(activeKind)
+                    wasCar || BluetoothLossGuard.isExternal(activeKind)
                 }
             }
         }
@@ -250,9 +252,10 @@ internal class OutputTriggers(
             // or off the exclusive output when its sink is configured again.
             AppSettings.bitPerfectMode.collect { mode ->
                 BitPerfectOutput.refreshReady(context)
-                val direct = mode == BitPerfectMode.USB_DIRECT && !AppSettings.dolbyAtmos.value
-                UsbDirectDevices.setAttachPromptEnabled(context, direct)
-                if (direct) UsbDirectDevices.requestPermission(context)
+                UsbDirectDevices.syncAttachPrompt(context)
+                if (mode == BitPerfectMode.USB_DIRECT && !AppSettings.dolbyAtmos.value) {
+                    UsbDirectDevices.requestPermission(context)
+                }
             }
         }
         scope.launch {
@@ -266,9 +269,10 @@ internal class OutputTriggers(
         scope.launch {
             AppSettings.dolbyAtmos.drop(1).collect { enabled ->
                 BitPerfectOutput.refreshReady(context)
-                val direct = !enabled && AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT
-                UsbDirectDevices.setAttachPromptEnabled(context, direct)
-                if (direct) UsbDirectDevices.requestPermission(context)
+                UsbDirectDevices.syncAttachPrompt(context)
+                if (!enabled && AppSettings.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) {
+                    UsbDirectDevices.requestPermission(context)
+                }
                 listener.request(rebuild = true)
             }
         }
@@ -311,6 +315,47 @@ internal class OutputTriggers(
                     listener.request(rebuild = true)
                 }
             }
+        }
+    }
+
+    /** Called when an Android Auto companion controller (`gearhead`) connects or disconnects. */
+    fun onAutoProjectionChanged(connected: Boolean) {
+        AudioRouting.setAutoCompanionConnected(connected)
+        syncCarMode()
+    }
+
+    /** Called from [PlaybackService.onConfigurationChanged] to track `UI_MODE_TYPE_CAR` transitions live. */
+    fun onCarUiModeChanged() = syncCarMode()
+
+    private fun syncCarMode() {
+        val nowCar = AudioRouting.refreshCarMode(context, audioManager)
+        if (nowCar == handledCarMode) return
+        handledCarMode = nowCar
+        if (nowCar) {
+            bluetoothLoss.resetExternal()
+            BitPerfectOutput.releaseParked()
+        } else if (!BluetoothLossGuard.isExternal(router.routeKind(router.activeDevice()))) {
+            bluetoothLoss.onBecomingNoisy { true }
+        }
+        UsbDirectDevices.syncAttachPrompt(context)
+        BitPerfectOutput.refreshReady(context)
+        if (!nowCar && AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
+            UsbDirectDevices.schedulePermissionRequest(context)
+        }
+        listener.request(rebuild = AppSettings.effectiveBitPerfectMode() != BitPerfectMode.OFF)
+    }
+
+    /** Called when Chromecast or Wear OS Watch Speaker becomes active or hands back to the phone. */
+    fun onRemoteSpeakerActiveChanged(active: Boolean) {
+        if (!AudioRouting.setRemoteSpeakerActive(active)) return
+        if (active) BitPerfectOutput.releaseParked()
+        UsbDirectDevices.syncAttachPrompt(context)
+        BitPerfectOutput.refreshReady(context)
+        if (!active) {
+            if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
+                UsbDirectDevices.schedulePermissionRequest(context)
+            }
+            listener.request(rebuild = AppSettings.effectiveBitPerfectMode() != BitPerfectMode.OFF)
         }
     }
 

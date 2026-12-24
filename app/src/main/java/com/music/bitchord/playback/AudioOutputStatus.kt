@@ -241,11 +241,10 @@ object AudioOutputStatus {
         systemMixerRateHz: Int? = null,
     ) {
         val allOutputs = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
-        val device = preferred ?: allOutputs.firstOrNull { it.isSink }
+        val device = if (routeKind == AudioRouting.Kind.OTHER) preferred else (preferred ?: allOutputs.firstOrNull { it.isSink })
         val isUsbDevice = device?.type in setOf(
             AudioDeviceInfo.TYPE_USB_DEVICE,
             AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_ACCESSORY,
         )
         val computedRouteKind = routeKind
             ?: device?.let { AudioRouting.kindOf(it, allOutputs) }
@@ -284,6 +283,7 @@ object AudioOutputStatus {
         }
 
         val baseSnapshot = current.value.copy(
+            negotiationResult = if (routeKind == AudioRouting.Kind.OTHER && preferred == null) null else current.value.negotiationResult,
             requestedPcmMode = requestedPcmMode,
             deviceName = device?.productName?.toString()?.ifBlank { null } ?: "System default",
             activeDeviceId = device?.id,

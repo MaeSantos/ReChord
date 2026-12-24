@@ -217,6 +217,30 @@ class OutputDiagnosticsTest {
                 skips = listOf(SkipReason.UNSUPPORTED),
             ),
         )
+        // Active remote speaker (Cast / Wear OS Watch Speaker) suppresses Direct USB waiting banners.
+        assertNull(
+            BitPerfectOutput.resolveBlockReason(
+                configuredMode = BitPerfectMode.USB_DIRECT,
+                dolbyAtmos = false,
+                effectiveMode = BitPerfectMode.OFF,
+                statusActive = false,
+                activeDriver = null,
+                nativeAvailable = true,
+                isCarProjection = false,
+                selectedOutputKind = null,
+                newestOutputKind = AudioRouting.Kind.USB,
+                hasUsbDirectDevice = true,
+                hasAndroidUsbDevice = true,
+                hasWiredHiResDevice = false,
+                wiredHiResDriver = WiredHiResDriver.AUTO,
+                directPermitted = false,
+                volumeApprovalNeeded = false,
+                systemOutputHold = false,
+                lastChannels = 2,
+                lastPlanSkips = listOf(SkipReason.PERMISSION_NEEDED),
+                remoteSpeakerActive = true,
+            ),
+        )
     }
 
     @Test
