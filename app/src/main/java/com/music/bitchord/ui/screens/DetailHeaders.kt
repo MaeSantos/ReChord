@@ -384,6 +384,7 @@ internal class DetailHeaderBundle(
     val artHeight: Dp,
     val appleArt: AppleArtistArt?,
     val signature: ArtistSignature?,
+    val appleChecked: Boolean,
     val sleeveSize: Dp,
     val fullBleed: Boolean,
     val fullBleedMaxHeight: Dp = Dp.Unspecified,
@@ -412,6 +413,7 @@ internal fun DetailHeaderSlot(bundle: DetailHeaderBundle) {
             artHeight = bundle.artHeight,
             appleArt = bundle.appleArt,
             signature = bundle.signature,
+            appleChecked = bundle.appleChecked,
         )
     } else {
         ReleaseHeader(
@@ -1117,6 +1119,13 @@ private fun ReleaseHeader(
 }
 
 
+/** Apple's title logo wins; the signature is used only after Apple has answered with none. */
+internal fun artistHeaderArtUrl(
+    appleArt: AppleArtistArt?,
+    signature: ArtistSignature?,
+    appleChecked: Boolean,
+): String? = appleArt?.logoUrl ?: signature?.imageUrl?.takeIf { appleChecked }
+
 /**
  * An artist: their name across the foot of the photo [PageBackground] is
  * drawing behind this.
@@ -1133,13 +1142,12 @@ private fun ArtistHeader(
     artHeight: Dp,
     appleArt: AppleArtistArt?,
     signature: ArtistSignature?,
+    appleChecked: Boolean,
 ) {
     Box(Modifier.fillMaxWidth()) {
         Spacer(Modifier.fillMaxWidth().height(artHeight + HEADER_DROP - ARTIST_HEADER_LIFT))
         val logoUrl = appleArt?.logoUrl
-        // Secondary provider: drawn only when Apple has no title logo.
-        val signatureUrl = signature?.imageUrl.takeIf { logoUrl == null }
-        val imageUrl = logoUrl ?: signatureUrl
+        val imageUrl = artistHeaderArtUrl(appleArt, signature, appleChecked)
         // Signature vectors are dark ink on transparency — over a dark artist
         // photo they vanish, so they are tinted white like the web UI's
         // inverted plate. Scanned photos (jpeg/png) keep their own pixels:

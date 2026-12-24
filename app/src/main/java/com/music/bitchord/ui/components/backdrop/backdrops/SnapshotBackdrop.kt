@@ -65,6 +65,9 @@ class SnapshotBackdrop internal constructor() : Backdrop {
     /** Whether a still is in — for a panel that would rather not open on none. */
     val hasStill: Boolean get() = image != null
 
+    /** A capture has been requested for a frame that has not drawn it yet. */
+    internal val hasPendingCapture: Boolean get() = requests != handled
+
     /** Lets the still go; until the next [capture] this draws nothing. */
     fun release() {
         image = null

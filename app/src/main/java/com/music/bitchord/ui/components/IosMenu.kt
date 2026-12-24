@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,8 +131,11 @@ private val LightMenu = IosMenuColors(
 )
 
 /** The panel colours for the theme in force. */
+internal val LocalIosMenuColors = staticCompositionLocalOf<IosMenuColors?> { null }
+
 @Composable
 fun iosMenuColors(): IosMenuColors {
+    LocalIosMenuColors.current?.let { return it }
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     return when {
         MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
@@ -457,7 +462,10 @@ fun <T : Any> IosMenuPopover(
         }.getOrDefault(false)
     }
     val reduceMotion = appReduceAnimation || systemAnimationsOff
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
+    val stillBackdrop = backdrop as? SnapshotBackdrop
+    var snapshotFrost by remember { mutableStateOf(stillBackdrop == null) }
     val progress = remember { Animatable(0f) }
     LaunchedEffect(open) {
         if (open) {
@@ -472,11 +480,18 @@ fun <T : Any> IosMenuPopover(
             if (progress.value == 0f) {
                 withFrameNanos { }
                 withFrameNanos { }
-                (backdrop as? SnapshotBackdrop)?.takeIf {
-                    isGlassSupported() && !AppSettings.reduceDynamicBlur.value
-                }?.let { still ->
-                    withTimeoutOrNull(STILL_WAIT_MS) { snapshotFlow { still.hasStill }.first { it } }
+            }
+            if (stillBackdrop != null) {
+                val wantsStill = isGlassSupported() && !reduceDynamicBlur
+                snapshotFrost = when {
+                    !wantsStill || stillBackdrop.hasStill -> true
+                    progress.value == 0f -> withTimeoutOrNull(STILL_WAIT_MS) {
+                        snapshotFlow { stillBackdrop.hasStill }.first { it }
+                    } ?: false
+                    else -> false
                 }
+            } else {
+                snapshotFrost = true
             }
             progress.animateTo(
                 1f,
@@ -500,6 +515,12 @@ fun <T : Any> IosMenuPopover(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
+    val menuColors = iosMenuColors()
+    val showFrost = stillBackdrop == null ||
+        !isGlassSupported() || reduceDynamicBlur ||
+        (snapshotFrost && stillBackdrop.hasStill)
+    val panelBackdrop = if (showFrost) backdrop else null
+    val panelHaze = if (showFrost) hazeState else null
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -538,9 +559,10 @@ fun <T : Any> IosMenuPopover(
                     // Taps between rows land on the panel, not the scrim under it.
                     .pointerInput(Unit) {}
                     .iosMenuPanel(
+                        colors = menuColors,
                         translucent = true,
-                        backdrop = backdrop,
-                        hazeState = hazeState,
+                        backdrop = panelBackdrop,
+                        hazeState = panelHaze,
                         castsShadow = false,
                     ),
                 propagateMinConstraints = true,
@@ -565,7 +587,9 @@ fun <T : Any> IosMenuPopover(
                         )
                         .padding(vertical = 8.dp),
                 ) {
-                    content(menuItem)
+                    CompositionLocalProvider(LocalIosMenuColors provides menuColors) {
+                        content(menuItem)
+                    }
                 }
             }
         },

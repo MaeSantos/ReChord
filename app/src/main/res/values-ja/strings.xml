@@ -45,6 +45,7 @@
     <string name="remove_from_library">ライブラリから削除</string>
     <string name="download_all">すべてダウンロード</string>
     <string name="top_songs">よく聴いた曲</string>
+    <string name="all_songs">すべての曲</string>
     <string name="suggested">おすすめ</string>
     <string name="song_count">%1$d曲</string>
     <plurals name="song_count_plural">

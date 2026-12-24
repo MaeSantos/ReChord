@@ -46,6 +46,7 @@
     <string name="remove_from_library">Aus Bibliothek entfernen</string>
     <string name="download_all">Alle herunterladen</string>
     <string name="top_songs">Meistgehörte Songs</string>
+    <string name="all_songs">Alle Songs</string>
     <string name="suggested">Vorschläge</string>
     <string name="song_count">%1$d Song</string>
     <plurals name="song_count_plural">

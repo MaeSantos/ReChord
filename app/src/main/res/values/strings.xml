@@ -76,6 +76,7 @@
     <string name="unsubscribe">Unsubscribe</string>
     <string name="download_all">Download all</string>
     <string name="top_songs">Top songs</string>
+    <string name="all_songs">All songs</string>
     <string name="suggested">Suggested</string>
     <string name="song_count">%1$d song</string>
     <plurals name="song_count_plural">

@@ -49,6 +49,7 @@
     <string name="remove_from_library">Usuń z biblioteki</string>
     <string name="download_all">Pobierz wszystko</string>
     <string name="top_songs">Top piosenek</string>
+    <string name="all_songs">Wszystkie piosenki</string>
     <string name="suggested">Proponowane</string>
     <string name="song_count">%1$d piosenka</string>
     <plurals name="song_count_plural">

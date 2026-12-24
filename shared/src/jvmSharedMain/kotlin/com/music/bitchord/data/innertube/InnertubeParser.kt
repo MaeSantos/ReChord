@@ -428,6 +428,46 @@ object InnertubeParser {
     }
 
     /**
+     * Carousel shelves attached to a browse page (for example an album's
+     * "Other versions" shelf). Uses [collectRenderers] so both single-column
+     * and two-column browse responses are covered.
+     */
+    fun parseBrowseSections(root: JsonElement): List<HomeShelf> {
+        val shelves = mutableListOf<HomeShelf>()
+        collectRenderers(root, "musicCarouselShelfRenderer").forEach { carousel ->
+            val header = carousel.o("header").o("musicCarouselShelfBasicHeaderRenderer")
+            val title = header.o("title").runs()
+            val items = carousel.a("contents").orEmpty().mapNotNull {
+                parseTwoRowItem(it.o("musicTwoRowItemRenderer"))
+            }.filter { it.browseId != null || it.isVideo }
+            val moreEndpoint = header.o("title").a("runs")?.firstNotNullOfOrNull {
+                it.o("navigationEndpoint").o("browseEndpoint")
+            }
+                ?: header.o("moreContentButton").o("buttonRenderer")
+                    .o("navigationEndpoint").o("browseEndpoint")
+                ?: header.o("moreContentButton").o("musicMoreContentButtonRenderer")
+                    .o("navigationEndpoint").o("browseEndpoint")
+                ?: header.a("endIcons")?.firstNotNullOfOrNull {
+                    it.o("musicNavigationButtonRenderer").o("clickCommand").o("browseEndpoint")
+                        ?: it.o("musicNavigationButtonRenderer").o("navigationEndpoint").o("browseEndpoint")
+                }
+                ?: header.o("navigationEndpoint").o("browseEndpoint")
+            val moreBrowseId = moreEndpoint.s("browseId")
+            val moreParams = moreEndpoint.s("params")
+            if (title.isNotBlank() && items.isNotEmpty()) {
+                shelves += HomeShelf(
+                    title = title,
+                    items = items,
+                    moreBrowseId = moreBrowseId,
+                    moreParams = moreParams,
+                    layout = shelfLayoutFor(title, items, fromList = false),
+                )
+            }
+        }
+        return shelves
+    }
+
+    /**
      * The queue behind one of the artist header's buttons — `startRadioButton`
      * is Mix (an `RDEM…` radio), `playButton` is Shuffle (`RDAO…`). Both are a
      * `watchEndpoint` carrying a seed track and params; the params arrive

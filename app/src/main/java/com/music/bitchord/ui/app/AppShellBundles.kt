@@ -45,6 +45,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -386,6 +387,7 @@ internal fun rememberBackfilledPlayerSong(
         shell.linksLoading = false
         if (!playerShowing) return@LaunchedEffect
         val current = currentSong ?: return@LaunchedEffect
+        if (!current.hasYouTubeIdentity()) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
         shell.linksLoading = true
         links = YtMusicRepository.trackLinks(current.videoId).getOrNull()

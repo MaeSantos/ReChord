@@ -69,6 +69,7 @@
     <string name="unsubscribe">구독 취소</string>
     <string name="download_all">모두 다운로드</string>
     <string name="top_songs">인기 음악</string>
+    <string name="all_songs">전체 곡</string>
     <string name="suggested">추천</string>
     <string name="song_count">%1$d곡</string>
     <plurals name="song_count_plural">

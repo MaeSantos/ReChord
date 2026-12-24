@@ -423,13 +423,14 @@ private fun AppUpdateAndSortDialogs(
         val sortKey = browseId?.let {
             com.music.bitchord.ui.screens.detailSortKey(it, activeArtistShelf, isLocalArtistDetail)
         }
+        val isAllArtistSongsShelf = activeArtistShelf?.moreBrowseId == com.music.bitchord.ui.screens.ARTIST_ALL_SONGS_SHELF_ID
         BackHandler { shell.songSortMenuOpen = false }
         FrostedSortMenu(
             hazeState = shell.hazeState,
             selected = songSort,
             songs = detailSongs,
             browseId = browseId,
-            activeArtistShelf = activeArtistShelf,
+            activeArtistShelf = activeArtistShelf.takeUnless { isAllArtistSongsShelf },
             isAlbum = detail?.type == BrowseType.ALBUM,
             isLocalArtist = isLocalArtistDetail,
             isLocalAlbumArtist = LocalGroups.isAlbumArtist(browseId),
