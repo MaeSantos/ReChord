@@ -339,4 +339,15 @@ class OutputDiagnosticsTest {
         assertTrue(section.contains("{\"rate\":48000}"))
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
     }
+
+    @Test
+    fun openFailureDimensionsUseCandidateDepthForDirectPcmAndSourceForOtherDrivers() {
+        val source = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(176_400, 2, 24)
+        val direct32 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 32, convert = false)
+        val direct24 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 24, convert = false)
+        val usbDirect = RouteCandidate(BitPerfectDriver.USB_DIRECT, "usb:1", 176_400, 2, 32, convert = false)
+        assertEquals(176_400 to 32, BitPerfectOutput.openFailureDimensions(direct32, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(direct24, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(usbDirect, source))
+    }
 }

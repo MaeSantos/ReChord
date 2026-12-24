@@ -15,6 +15,7 @@ class PlayerRebuilderTest {
         var active = Player(listOf("a", "b"), playWhenReady = true)
         private var retiring: Player? = null
         var direct = false
+        var releaseBeforeBuild = false
         var failures = mutableSetOf<String>()
         val steps = mutableListOf<String>()
         var duringWait: () -> Unit = {}
@@ -36,6 +37,7 @@ class PlayerRebuilderTest {
             player.playWhenReady = false
         }
         override fun leavingDirect() = direct
+        override fun releasesDirectBeforeBuild() = direct || releaseBeforeBuild
         override fun releaseOld() {
             step("release")
             retiring?.released = true
@@ -129,6 +131,15 @@ class PlayerRebuilderTest {
         rebuilder.rebuild()
         assertEquals(emptyList<String>(), host.active.queue)
         // The choice to play survives the pause the first attempt made.
+        assertTrue(host.active.playWhenReady)
+    }
+
+    @Test
+    fun stayingInDirectUsbReleasesOldPlayerBeforeBuildingWithoutHandbackWait() = runTest {
+        host.direct = false
+        host.releaseBeforeBuild = true
+        rebuilder.rebuild()
+        assertEquals(listOf("detach", "release", "build", "restore", "route", "start"), host.steps)
         assertTrue(host.active.playWhenReady)
     }
 }

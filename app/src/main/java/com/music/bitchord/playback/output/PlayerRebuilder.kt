@@ -30,6 +30,9 @@ internal class PlayerRebuilder<P : Any, I>(private val host: Host<P, I>) {
         /** Whether Direct USB must be let go before the replacements are built. */
         fun leavingDirect(): Boolean
 
+        /** Whether the old player holds an exclusive Direct USB claim that must close before building the replacement. */
+        fun releasesDirectBeforeBuild(): Boolean = leavingDirect()
+
         fun releaseOld()
 
         /** Waits, within a limit, for Android to take the DAC back. */
@@ -88,14 +91,15 @@ internal class PlayerRebuilder<P : Any, I>(private val host: Host<P, I>) {
 
             host.detach(old)
             val direct = host.leavingDirect()
-            if (direct) {
+            val releaseFirst = direct || host.releasesDirectBeforeBuild()
+            if (releaseFirst) {
                 host.releaseOld()
-                host.awaitNormalOutput()
+                if (direct) host.awaitNormalOutput()
             }
             val player = host.build(afterDirect = direct)
             halfBuilt = player
             host.restore(player, snapshot)
-            if (!direct) host.releaseOld()
+            if (!releaseFirst) host.releaseOld()
             host.applyRoute()
             host.start(player, intent ?: snapshot.playWhenReady)
             unfinished = null

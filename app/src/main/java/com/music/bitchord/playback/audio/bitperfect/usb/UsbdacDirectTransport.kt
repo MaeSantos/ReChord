@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.music.bitchord.data.AppDiagnostics
+import com.music.bitchord.data.settings.UsbDsdMode
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectPcm
@@ -782,7 +783,7 @@ internal class UsbdacDirectTransport private constructor(
             requestedDsdMode: DsdTransportMode = DsdTransportMode.NONE,
             preferWiderContainer: Boolean = false,
         ): UsbdacDirectTransport {
-            val isDsd = requestedDsdMode != DsdTransportMode.NONE && dsdBitRate != null
+            val isDsd = dsdBitRate != null && options.dsdMode != UsbDsdMode.PCM
             val effectiveSoftwareVol = softwareVolume && !isDsd
             val sessionOptions = options.copy(
                 requireHardwareVolume = !(allowFixedVolume || effectiveSoftwareVol),
@@ -791,10 +792,26 @@ internal class UsbdacDirectTransport private constructor(
             val usbIds = "${UsbdacTelemetry.hex4(device.vendorId)}:${UsbdacTelemetry.hex4(device.productId)}"
             var preNegotiatedFormat: StreamFormat? = null
             try {
+                val effectiveDsdMode = if (dsdBitRate != null) {
+                    if (requestedDsdMode != DsdTransportMode.NONE) {
+                        requestedDsdMode
+                    } else {
+                        UsbdacSessionHost.resolveDsdMode(session.capabilities, dsdBitRate, channels, options.dsdMode)
+                    }
+                } else {
+                    DsdTransportMode.NONE
+                }
+                if (dsdBitRate != null && effectiveDsdMode == DsdTransportMode.NONE) {
+                    throw BitPerfectTransportException(
+                        "dsd_unavailable",
+                        kind = FailureKind.FORMAT_REJECTED,
+                        awaitsHandback = true,
+                    )
+                }
                 // On UAC3 BADD devices stuck in fixed-48 kHz or mic-only active config,
                 // probe negotiation first and fall back to legacy configuration index 0 only if UNSUPPORTED
                 // and not already rejected for this attachment/format.
-                if (requestedDsdMode == DsdTransportMode.NONE &&
+                if (effectiveDsdMode == DsdTransportMode.NONE &&
                     session.capabilities.uacVersion == UacVersion.V3 &&
                     !UsbdacSessionHost.isUac3LegacyRejected(device.deviceId, rate, channels, sourceBits)
                 ) {
@@ -865,7 +882,7 @@ internal class UsbdacDirectTransport private constructor(
                     sourceBits = sourceBits,
                     convert = convert,
                     dsdBitRate = dsdBitRate,
-                    requestedDsdMode = requestedDsdMode,
+                    requestedDsdMode = effectiveDsdMode,
                     softwareVolumePreference = softwareVolume,
                     initialSoftwareLevel = initialSwLevel,
                     usbDeviceId = device.deviceId,

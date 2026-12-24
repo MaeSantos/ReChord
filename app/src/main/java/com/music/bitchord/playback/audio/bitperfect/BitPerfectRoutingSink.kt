@@ -63,6 +63,7 @@ internal class BitPerfectRoutingSink(
     private var reportNormalConfig = false
     private var failedOver = false
     private var rawDsdFailed = false
+    private var rawDsdFailedDisconnected = false
     private var pausedOnDisconnect = false
     private var sawPauseAfterDisconnect = false
     private var disconnectHoldUntilMs = 0L
@@ -99,6 +100,7 @@ internal class BitPerfectRoutingSink(
         activeConfig = config
         failedOver = false
         rawDsdFailed = false
+        rawDsdFailedDisconnected = false
         deferredNormalError = null
         pausedOnDisconnect = false
         sawPauseAfterDisconnect = false
@@ -116,7 +118,10 @@ internal class BitPerfectRoutingSink(
             } catch (error: AudioSink.ConfigurationException) {
                 if (isRawDsd) {
                     bitPerfect.noteRawDsdFailed()
-                    throw error
+                    throw AudioSink.ConfigurationException(
+                        error.message ?: "Raw DSD unavailable",
+                        config.format,
+                    ).apply { initCause(RawDsdFallbackException(error.message ?: "raw_dsd_config", cause = error)) }
                 }
                 Log.i(TAG, "Using normal output: ${error.message}")
                 active = normal
@@ -125,6 +130,7 @@ internal class BitPerfectRoutingSink(
             if (isRawDsd) {
                 bitPerfect.noteRawDsdFailed()
                 throw AudioSink.ConfigurationException("Raw DSD requires Direct USB", config.format)
+                    .apply { initCause(RawDsdFallbackException("raw_dsd_requires_direct_usb")) }
             }
             active = normal
         }
@@ -142,6 +148,7 @@ internal class BitPerfectRoutingSink(
             val format = activeConfig?.format
             if (format != null) {
                 throw AudioSink.WriteException(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, format, false)
+                    .apply { initCause(RawDsdFallbackException("raw_dsd_already_failed", disconnected = rawDsdFailedDisconnected)) }
             }
             return false
         }
@@ -369,6 +376,7 @@ internal class BitPerfectRoutingSink(
         replay = null
         failedOver = false
         rawDsdFailed = false
+        rawDsdFailedDisconnected = false
         pausedOnDisconnect = false
         sawPauseAfterDisconnect = false
         disconnectHoldUntilMs = 0L
@@ -465,9 +473,14 @@ internal class BitPerfectRoutingSink(
         if (failedOver) return
         failedOver = true
         val pendingFault = bitPerfect.pendingFailure()
-        val usbDirectDisconnect = bitPerfect.lastFault?.driver == BitPerfectDriver.USB_DIRECT.name && (
-            pendingFault?.kind == FailureKind.ROUTE_CHANGED ||
-                (error as? BitPerfectTransportException)?.kind == FailureKind.ROUTE_CHANGED
+        val openDisconnect = (error.cause as? BitPerfectTransportException)?.let {
+            it.kind == FailureKind.ROUTE_CHANGED && (it.message == "no_usb" || it.message == "usb_detached")
+        } == true
+        val usbDirectDisconnect = openDisconnect || (
+            bitPerfect.lastFault?.driver == BitPerfectDriver.USB_DIRECT.name && (
+                pendingFault?.kind == FailureKind.ROUTE_CHANGED ||
+                    (error as? BitPerfectTransportException)?.kind == FailureKind.ROUTE_CHANGED
+                )
             )
         val expectedDeparture = pendingFault?.policy == true || usbDirectDisconnect
         // Only record a Recent-app-events exception when an active exclusive transport
@@ -477,7 +490,7 @@ internal class BitPerfectRoutingSink(
         if (!expectedDeparture && bitPerfect.lastFault != null) {
             com.music.bitchord.data.AppDiagnostics.record("Exclusive audio fallback", error)
         }
-        val pauseOnDisconnect = pendingFault?.disconnected == true && !pendingFault.policy
+        val pauseOnDisconnect = (pendingFault?.disconnected == true && !pendingFault.policy) || openDisconnect
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             fallbackNote(bitPerfect.lastFault, error, SystemClock.elapsedRealtime(), pausedOnDisconnect = pauseOnDisconnect),
         )
@@ -492,16 +505,19 @@ internal class BitPerfectRoutingSink(
         if (format.sampleMimeType == DsdFormat.RAW_DSD_MIME) {
             // Raw DSD cannot be replayed into DefaultAudioSink (PCM only), including on unplug.
             // Suppress raw DSD briefly so re-prepare switches to 176.4 kHz PCM,
-            // keep `active` off `normal`, and surface a Media3 AudioSink.WriteException.
+            // keep `active` off `normal`, and surface a typed RawDsdFallbackException cause.
             rawDsdFailed = true
+            rawDsdFailedDisconnected = pauseOnDisconnect
             bitPerfect.noteRawDsdFailed()
-            throw (error as? AudioSink.WriteException)
-                ?: AudioSink.WriteException(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, format, false)
+            val detail = pendingFault?.message?.ifBlank { null } ?: error.message ?: "raw_dsd_fallback"
+            throw AudioSink.WriteException(PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, format, false).apply {
+                initCause(RawDsdFallbackException(detail, disconnected = pauseOnDisconnect, cause = error))
+            }
         }
         awaitingNormalPosition = pcm?.positionUs ?: AudioSink.CURRENT_POSITION_NOT_SET
         replay = pcm
         active = normal
-        if (pendingFault?.disconnected == true && !pendingFault.policy) {
+        if (pauseOnDisconnect) {
             // Physical external-output disconnect: hold silent (bounded to DISCONNECT_HOLD_MS
             // if no pause() arrives) so buffered PCM never bleeds onto the phone speaker in the
             // 2-10 ms before main-thread pause() lands, while keeping `replay` intact for resume.
@@ -596,6 +612,13 @@ internal class BitPerfectRoutingSink(
         const val DISCONNECT_HOLD_MS = 500L
     }
 }
+
+/** Marker cause for intentional raw-DSD -> 176.4 kHz PCM re-prepare fallback. */
+internal class RawDsdFallbackException(
+    message: String,
+    val disconnected: Boolean = false,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /** One line saying why bit-perfect output was left or paused on disconnect. Fixed codes and numbers only. */
 internal fun fallbackNote(

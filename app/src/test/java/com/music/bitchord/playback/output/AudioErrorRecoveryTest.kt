@@ -1,8 +1,13 @@
 package com.music.bitchord.playback.output
 
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.playback.audio.bitperfect.RawDsdFallbackException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,5 +82,38 @@ class AudioErrorRecoveryTest {
             ),
         )
         assertFalse(AudioErrorRecovery.isStuckPlayingError(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, stuckPlaying))
+    }
+
+    @Test
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun rawDsdFallbackRecoveryIsStrikeFreeOncePerWindowAndEscalatesOnRepeat() {
+        val writeErr = AudioSink.WriteException(
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+            Format.Builder().setSampleMimeType("audio/x-rechord-dsd").build(),
+            false,
+        ).apply { initCause(RawDsdFallbackException("rate_not_offered", disconnected = false)) }
+        val playbackErr = PlaybackException("raw dsd fallback", writeErr, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+        val found = AudioErrorRecovery.findRawDsdFallback(playbackErr)
+        assertNotNull(found)
+        assertEquals("rate_not_offered", found!!.message)
+        assertFalse(found.disconnected)
+
+        val plainErr = PlaybackException("plain error", RuntimeException("io"), PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+        assertNull(AudioErrorRecovery.findRawDsdFallback(plainErr))
+
+        now = 1_000L
+        assertTrue(recovery.allowRawDsdFallback())
+        assertTrue(recovery.retryPending)
+        // A repeat inside the cooldown window must return false so normal escalation takes over.
+        now += 500L
+        assertFalse(recovery.allowRawDsdFallback())
+        // Strike-free fallback must not have burned the RETRY step of next().
+        assertEquals(AudioErrorRecovery.Step.RETRY, recovery.next())
+
+        // After the window passes (or reset()), another strike-free fallback is allowed.
+        now += AudioErrorRecovery.RAW_DSD_FALLBACK_WINDOW_MS + 1L
+        assertTrue(recovery.allowRawDsdFallback())
+        recovery.reset()
+        assertTrue(recovery.allowRawDsdFallback())
     }
 }

@@ -379,20 +379,18 @@ class PlaybackService : MediaLibraryService() {
 
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
     private fun recoverFromOutputError(failed: ExoPlayer) {
-        val step = audioErrorRecovery.next()
-        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step $step")
+        val rawDsd = failed.playerError?.let(AudioErrorRecovery::findRawDsdFallback)
+        if (rawDsd?.disconnected == true) return
+        val step = if (rawDsd != null && audioErrorRecovery.allowRawDsdFallback()) null else audioErrorRecovery.next()
+        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step ${step ?: "RAW_DSD_PCM"}")
         if (step == AudioErrorRecovery.Step.STOP) return
         val failedOn = outputRevision
         scope.launch {
             delay(RECOVERY_DELAY_MS)
-            // Never start normal AudioTrack before Android's USB driver finishes re-attaching
-            // a recently released DAC, or playback will route out the phone speaker.
-            withTimeoutOrNull(HANDBACK_WAIT_MS) {
-                while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
+            if (step != null || !BitPerfectOutput.targetsDirectUsb) {
+                withTimeoutOrNull(HANDBACK_WAIT_MS) { while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50) }
             }
-            // A newer output change reroutes and prepares the player itself.
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
-            // A new round of failures begins with the wanted output again.
             outputRouter.useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
             refreshRoute()
             failed.prepare()
@@ -1184,7 +1182,10 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlayerError(error: PlaybackException) {
             recordPlaybackMemory("error")
-            AppDiagnostics.record("Playback error ${error.errorCode}", error)
+            val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
+            if (rawDsd != null) AppDiagnostics.recordUsb(
+                "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
+            ) else AppDiagnostics.record("Playback error ${error.errorCode}", error)
             crossfade?.cancelAutoMixVisual()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -2134,7 +2135,7 @@ class PlaybackService : MediaLibraryService() {
     /**
      * The service's side of [playerRebuilder], which orders these steps and runs
      * them again after a failure. The old AudioTrack is released only after the
-     * MediaSession points at the new player, unless Direct USB is being left.
+     * MediaSession points at the new player, unless Direct USB is active or being left.
      */
     private val rebuildHost: PlayerRebuilder.Host<ExoPlayer, MediaItem> = object : PlayerRebuilder.Host<ExoPlayer, MediaItem> {
         private var retiringActive: ExoPlayer? = null
@@ -2172,6 +2173,9 @@ class PlaybackService : MediaLibraryService() {
                 BitPerfectOutput.status.value.dacOutputVerified) &&
                 (nextMode != BitPerfectMode.USB_DIRECT || !BitPerfectOutput.targetsDirectUsb)
         }
+
+        override fun releasesDirectBeforeBuild(): Boolean =
+            configuredBitPerfectMode == BitPerfectMode.USB_DIRECT || BitPerfectOutput.hasActiveDirectUsb
 
         override fun releaseOld() {
             retiringActive?.let(::releaseBufferedPlayer)
