@@ -1855,6 +1855,59 @@ class BitPerfectAudioSinkTest {
         sink.reset()
         assertEquals(null, sink.lastFault)
     }
+
+    @Test
+    fun pausedPreBufferDoesNotReportFalseSlowStartWhileRealPlayDelayDoes() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        try {
+            var now = 1_000L
+            val pausedOutputs = FakeOutputs().apply {
+                driver = BitPerfectDriver.USB_DIRECT
+            }
+            val pausedSink = BitPerfectAudioSink(pausedOutputs) { now }
+            pausedSink.configure(config(format()))
+            // Open and pre-buffer while paused, then wait 8 seconds before pressing Play.
+            assertTrue(pausedSink.handleBuffer(pcm16(441), 0, 1))
+            now += 8_000L
+            pausedSink.play()
+            pausedSink.tick()
+            now += 20L
+            pausedOutputs.opened.single().advance(441L)
+            pausedSink.tick()
+            assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("slow start:"))
+
+            // Pause after active.play() but before first confirmed audio must also not count paused time.
+            val midStartOutputs = FakeOutputs().apply {
+                driver = BitPerfectDriver.USB_DIRECT
+            }
+            val midStartSink = BitPerfectAudioSink(midStartOutputs) { now }
+            midStartSink.configure(config(format()))
+            midStartSink.play()
+            assertTrue(midStartSink.handleBuffer(pcm16(441), 0, 1))
+            midStartSink.pause()
+            now += 6_000L
+            midStartSink.play()
+            now += 30L
+            midStartOutputs.opened.single().advance(441L)
+            midStartSink.tick()
+            assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("slow start:"))
+
+            // Real slow start while actively playing (>= 1500 ms) still reports cleanly.
+            val playingOutputs = FakeOutputs().apply {
+                driver = BitPerfectDriver.USB_DIRECT
+            }
+            val playingSink = BitPerfectAudioSink(playingOutputs) { now }
+            playingSink.configure(config(format()))
+            playingSink.play()
+            assertTrue(playingSink.handleBuffer(pcm16(441), 0, 1))
+            now += 2_000L
+            playingOutputs.opened.single().advance(441L)
+            playingSink.tick()
+            assertTrue(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("slow start:"))
+        } finally {
+            com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        }
+    }
 }
 
 /** Every AudioSink method as a harmless default, for fakes to override selectively. */

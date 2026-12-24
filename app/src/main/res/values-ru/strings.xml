@@ -1572,9 +1572,6 @@
     <string name="home_trending">В тренде</string>
     <string name="diagnostics">Диагностика</string>
     <string name="export_diagnostic_log">Экспортировать журнал диагностики</string>
-    <string name="usb_feedback_trace_title">Запись трассировки обратной связи USB</string>
-    <string name="usb_feedback_trace_subtitle">Записывать данные тактирования и таймингов USB для следующего экспорта журнала</string>
-    <string name="usb_feedback_trace_ready">Трассировка записана — готова к экспорту</string>
     <string name="diagnostic_report_error">Не удалось открыть или экспортировать отчёт о диагностике.</string>
     <string name="now_playing_layout">Вид проигрывателя</string>
     <string name="settings_app_appearance">Оформление приложения</string>
@@ -2133,6 +2130,13 @@
     <string name="playback_group_queue_behavior">Очередь и поведение</string>
     <string name="usb_group_output_volume">Вывод и громкость</string>
     <string name="usb_group_driver_precision">Драйвер и точность</string>
+    <string name="audio_output_builtin_dac">Встроенный ЦАП</string>
+    <string name="bit_perfect_action_match_dac_rate">Подобрать частоту под ЦАП</string>
+    <string name="bit_perfect_action_retry_direct_usb">Повторить Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Попробовать DoP на этом ЦАП</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Переключить этот ЦАП на DSD over PCM (сначала уменьшите громкость)</string>
+    <string name="usb_dop_confirm_title">Попробовать DoP на этом ЦАП?</string>
+    <string name="usb_dop_confirm_message">Сначала уменьшите громкость. DoP передаёт DSD внутри 24-битного потока PCM — если этот ЦАП поддерживает только PCM, вы услышите громкий шум и нужно вернуть DSD по USB в режим Авто или PCM.</string>
     <string name="usb_group_direct_tuning">Тонкая настройка Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Музыка на сервере Jellyfin</string>
@@ -2142,4 +2146,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Отключить</string>
     <string name="jellyfin_test_failed">Не удалось подключиться: %1$s</string>
+    <string name="built_in_dac_mode_title">Определение разъёма наушников</string>
+    <string name="built_in_dac_mode_auto">Авто</string>
+    <string name="built_in_dac_mode_jack">Разъём</string>
+    <string name="built_in_dac_mode_speaker">Динамик</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Авто (Найдено: Проводной разъём) · Разъём определяется напрямую. Меняйте только если он показан как Динамик.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Авто (Найдено: Встроенный разъём) · Выберите Динамик, если у устройства есть обычный динамик.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Авто (Найдено: Динамик) · Выберите Разъём, если выход плеера отображается как Динамик телефона.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Считает встроенный выход проводным разъёмом наушников. Выберите, если плеер определяет выход как Динамик.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Считает встроенный выход обычным динамиком, когда наушники не подключены.</string>
 </resources>

@@ -49,15 +49,29 @@ class OutputFormatStateTest {
     private fun path(status: Status, dsd: Boolean = false) = ui(status, dsd = dsd).usb?.path
 
     @Test
-    fun onlyVerifiedDirectUsbEarnsBitPerfectPath() {
+    fun matchedDedicatedTransportsEarnBitPerfectWhileUnverifiedDirectUsbStaysDirect() {
         assertEquals(UsbPath.BITPERFECT, path(directUsb))
         assertTrue(ui(directUsb).bitPerfect)
         assertEquals(UsbPath.DIRECT, path(directUsbUnverified))
         assertFalse(ui(directUsbUnverified).bitPerfect)
-        assertEquals(UsbPath.DIRECT, path(mixer))
-        assertFalse(ui(mixer).bitPerfect)
-        assertEquals(UsbPath.DIRECT, path(directPcm))
-        assertFalse(ui(directPcm).bitPerfect)
+        assertEquals(UsbPath.BITPERFECT, path(mixer))
+        assertTrue(ui(mixer).bitPerfect)
+        assertEquals(UsbPath.BITPERFECT, path(directPcm))
+        assertTrue(ui(directPcm).bitPerfect)
+
+        // Rate mismatch, narrower bit depth, unproven open, or mediaGuard attenuation
+        // disqualifies Bit-Perfect even on dedicated transports.
+        val rateMismatch = directPcm.copy(sourceRateHz = 44_100, sampleRateHz = 48_000)
+        assertEquals(UsbPath.DIRECT, path(rateMismatch))
+        assertFalse(ui(rateMismatch).bitPerfect)
+        val depthNarrowed = directPcm.copy(sourceBits = 24, outputBits = 16, validOutputBits = 16)
+        assertEquals(UsbPath.DIRECT, path(depthNarrowed))
+        assertFalse(ui(depthNarrowed).bitPerfect)
+        val unprovenAtOpen = directPcm.copy(exclusiveOutputVerified = false)
+        assertFalse(ui(unprovenAtOpen).bitPerfect)
+        val mediaGuardAttenuated = directPcm.copy(selectedVolumeMode = null, appliedGain = 0.5f)
+        assertEquals(UsbPath.DIRECT, path(mediaGuardAttenuated))
+        assertFalse(ui(mediaGuardAttenuated).bitPerfect)
     }
 
     @Test
@@ -120,7 +134,7 @@ class OutputFormatStateTest {
         for (kind in listOf(Kind.PHONE, Kind.WIRED, Kind.BLUETOOTH, Kind.HDMI)) {
             assertNull(ui(Status(), kind = kind).usb)
         }
-        assertFalse(ui(directPcm, kind = Kind.WIRED).bitPerfect)
+        assertTrue(ui(directPcm, kind = Kind.WIRED).bitPerfect)
         assertNull(ui(directUsb, elsewhere = true).usb)
     }
 

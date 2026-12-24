@@ -1505,9 +1505,6 @@
     <string name="home_trending">Sedang tren</string>
     <string name="diagnostics">Diagnostik</string>
     <string name="export_diagnostic_log">Ekspor log diagnostik</string>
-    <string name="usb_feedback_trace_title">Rekam jejak umpan balik USB</string>
-    <string name="usb_feedback_trace_subtitle">Catat detail clock dan timing USB untuk ekspor log diagnostik berikutnya</string>
-    <string name="usb_feedback_trace_ready">Jejak terekam — siap diekspor</string>
     <string name="diagnostic_report_error">Laporan diagnostik tidak dapat dibuka atau diekspor.</string>
     <string name="now_playing_layout">Tata letak pemutar</string>
     <string name="settings_app_appearance">Tampilan Aplikasi</string>
@@ -2048,6 +2045,13 @@
     <string name="playback_group_queue_behavior">Antrean &amp; Perilaku</string>
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Presisi</string>
+    <string name="audio_output_builtin_dac">DAC bawaan</string>
+    <string name="bit_perfect_action_match_dac_rate">Sesuaikan laju sampel DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Coba lagi Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Coba DoP di DAC ini</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Ubah DAC ini ke DSD over PCM (konfirmasi volume dulu)</string>
+    <string name="usb_dop_confirm_title">Coba DoP di DAC ini?</string>
+    <string name="usb_dop_confirm_message">Kecilkan volume terlebih dahulu. DoP mengirim DSD di dalam aliran PCM 24-bit — jika DAC ini hanya mendukung PCM, akan terdengar desis keras dan Anda harus mengembalikan DSD lewat USB ke Otomatis atau PCM.</string>
     <string name="usb_group_direct_tuning">Penyetelan Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Musik di server Jellyfin Anda</string>
@@ -2057,4 +2061,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Putuskan</string>
     <string name="jellyfin_test_failed">Gagal terhubung: %1$s</string>
+    <string name="built_in_dac_mode_title">Deteksi jack headphone</string>
+    <string name="built_in_dac_mode_auto">Otomatis</string>
+    <string name="built_in_dac_mode_jack">Jack</string>
+    <string name="built_in_dac_mode_speaker">Speaker</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Otomatis (Terdeteksi: Jack kabel) · Jack headphone Anda terdeteksi langsung. Ubah hanya jika tampil sebagai Speaker ponsel.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Otomatis (Terdeteksi: Jack bawaan) · Pilih Speaker jika perangkat ini memiliki speaker biasa.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Otomatis (Terdeteksi: Speaker) · Pilih Jack jika output headphone pemutar musik Anda tampil sebagai Speaker ponsel.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Memperlakukan output bawaan sebagai jack headphone kabel. Pilih ini jika pemutar musik menampilkan outputnya sebagai Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Memperlakukan output bawaan sebagai speaker biasa saat headphone tidak terpasang.</string>
 </resources>

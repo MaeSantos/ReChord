@@ -424,6 +424,9 @@ internal class BitPerfectAudioSink(
                 cause.kind,
                 cause.message.orEmpty(),
                 policy = recovering?.policy == true && cause.kind == FailureKind.FORMAT_REJECTED,
+                disconnected = recovering?.disconnected == true ||
+                    (cause.kind == FailureKind.ROUTE_CHANGED &&
+                        (cause.message == "no_usb" || cause.message == "usb_detached")),
             )
             if (failingSinceMs == null) failingSinceMs = clock()
             false
@@ -647,6 +650,9 @@ internal class BitPerfectAudioSink(
         pausedAtMs = null
         focusPollScheduled = false
         focusPollEpoch++
+        if (transport != null && openedAtMs == null && !advancingReported && confirmedWireFrames == 0L) {
+            openedAtMs = clock()
+        }
         if (yieldedAt != null) reclaimAtMs = clock() + RECLAIM_DELAY_MS
         try {
             startIfReady()
@@ -657,6 +663,7 @@ internal class BitPerfectAudioSink(
 
     override fun pause() {
         playing = false
+        openedAtMs = null
         started = false
         pausedAtMs = clock()
         firstWriteBlockedAtMs = null
@@ -887,7 +894,7 @@ internal class BitPerfectAudioSink(
                 "${input.sourceBits}-bit source as ${active.outputBits}-bit" +
                 if (converter != null) " (DAC limit, source ${input.sampleRate} Hz)" else "",
         )
-        openedAtMs = clock()
+        openedAtMs = if (playing) clock() else null
         playedAtMs = null
         publishStatus()
     }

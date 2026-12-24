@@ -1537,9 +1537,6 @@
     <string name="home_trending">פופולרי עכשיו</string>
     <string name="diagnostics">אבחון</string>
     <string name="export_diagnostic_log">ייצוא יומן אבחון</string>
-    <string name="usb_feedback_trace_title">לכידת מעקב משוב USB</string>
-    <string name="usb_feedback_trace_subtitle">תיעוד פרטי שעון ותזמון USB עבור ייצוא יומן האבחון הבא</string>
-    <string name="usb_feedback_trace_ready">מעקב נלכד — מוכן לייצוא</string>
     <string name="diagnostic_report_error">לא ניתן לפתוח או לייצא את דוח האבחון.</string>
     <string name="now_playing_layout">פריסת הנגן</string>
     <string name="settings_app_appearance">מראה האפליקציה</string>
@@ -2086,6 +2083,13 @@
     <string name="playback_group_queue_behavior">תור והתנהגות</string>
     <string name="usb_group_output_volume">פלט ועוצמה</string>
     <string name="usb_group_driver_precision">דרייבר ודיוק</string>
+    <string name="audio_output_builtin_dac">DAC מובנה</string>
+    <string name="bit_perfect_action_match_dac_rate">התאם קצב דגימה ל-DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">נסה שוב USB ישיר</string>
+    <string name="bit_perfect_action_try_dop">נסה DoP ב-DAC זה</string>
+    <string name="bit_perfect_action_try_dop_subtitle">העבר DAC זה ל-DSD over PCM (אשר עוצמה קודם)</string>
+    <string name="usb_dop_confirm_title">לנסות DoP ב-DAC זה?</string>
+    <string name="usb_dop_confirm_message">הנמך קודם את עוצמת השמע. DoP שולח DSD בתוך זרם PCM של 24 ביט — אם ה-DAC תומך ב-PCM בלבד תשמע רעש סטטי חזק ויש להחזיר את DSD דרך USB לאוטומטי או PCM.</string>
     <string name="usb_group_direct_tuning">כוונון USB ישיר</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">מוזיקה בשרת Jellyfin שלך</string>
@@ -2095,4 +2099,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">התנתק</string>
     <string name="jellyfin_test_failed">לא ניתן להתחבר: %1$s</string>
+    <string name="built_in_dac_mode_title">זיהוי שקע אוזניות</string>
+    <string name="built_in_dac_mode_auto">אוטומטי</string>
+    <string name="built_in_dac_mode_jack">שקע</string>
+    <string name="built_in_dac_mode_speaker">רמקול</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">אוטומטי (זוהה: שקע חוטי) · שקע האוזניות מזוהה ישירות. שנה רק אם הוא מוצג כרמקול הטלפון.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">אוטומטי (זוהה: שקע מובנה) · בחר רמקול אם למכשיר זה יש רמקול רגיל.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">אוטומטי (זוהה: רמקול) · בחר שקע אם יציאת האוזניות בנגן שלך מוצגת כרמקול הטלפון.</string>
+    <string name="built_in_dac_mode_subtitle_jack">מתייחס ליציאה המובנית כשקע אוזניות חוטי. בחר בכך אם הנגן מציג את יציאת האוזניות כרמקול.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">מתייחס ליציאה המובנית כרמקול רגיל כאשר אין אוזניות מחוברות.</string>
 </resources>

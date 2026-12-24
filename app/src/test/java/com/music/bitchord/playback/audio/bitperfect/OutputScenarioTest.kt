@@ -31,7 +31,7 @@ import java.nio.ByteOrder
 /**
  * Sequences of real events (mode switches, permission, plugs, faults, track changes) through the
  * real planner, supervisor, memory and sink. The two paths that must keep playing are Direct USB
- * and Direct Hi-Res PCM: normal output is only ever reached when the whole ladder of the chosen
+ * and Direct PCM: normal output is only ever reached when the whole ladder of the chosen
  * mode failed, or the mode is OFF.
  */
 @androidx.annotation.OptIn(UnstableApi::class)

@@ -1,10 +1,15 @@
 package com.music.bitchord.playback.audio.bitperfect.route
 
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.BuiltInDacMode
+import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.output.BluetoothLossGuard
+import com.music.bitchord.playback.audio.AudioPathPlanner
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.AAUDIO_EXCLUSIVE
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver.ANDROID_MIXER
@@ -436,11 +441,12 @@ class OutputRoutePlannerTest {
         assertTrue(capped >= largerMin)
         assertTrue(capped < deepBufferThreshold)
 
-        // HAL min already >= 100 ms (120 ms): preserves >= min so AudioTrack never rejects the buffer.
+        // HAL min already >= 100 ms (120 ms, e.g. HiBy R4 200-284 ms): double-buffers (>= 2x min / 500 ms).
         val hugeMin = 69_120
         val preserved = DirectAudioTrackTransport.directBufferBytes(rate, frameBytes, minimumBytes = hugeMin)
         assertEquals(0, preserved % frameBytes)
-        assertTrue(preserved >= hugeMin)
+        assertTrue(preserved >= hugeMin * 2)
+        assertTrue(preserved >= (rate * 500 / 1_000) * frameBytes)
 
         // Unaligned HAL min just below 100 ms rounds up cleanly while respecting >= min.
         val unalignedMin = 57_595
@@ -508,5 +514,320 @@ class OutputRoutePlannerTest {
         // Mixer downgrade when setPreferredDevice was refused under REQUESTED must also stay transient (IO).
         assertEquals(FailureKind.FORMAT_REJECTED, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = true))
         assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = false))
+    }
+
+    @Test fun wiredConvertedIsSuppressedOnStalledExactFormatButPreservedOnFormatRejected() {
+        val dapJack = WiredSnapshot(
+            attachment = "wired:hiby",
+            aaudioExclusive = null,
+            directDepths = mapOf(
+                96_000 to setOf(24, 32, 16),
+                192_000 to setOf(24, 32, 16),
+            ),
+            profile = DeviceProfiles.forWiredJack("HiBy", manufacturer = "HiBy", model = "R4"),
+        )
+        // Exact 96k/24 stalled: only exact 96k/32 and exact AAudio remain — zero converted upsampling/16-bit.
+        val afterStall = OutputRoutePlanner.plan(
+            inputs(mode = BitPerfectMode.USB_DIRECT, sdk = 31, jack = dapJack, convert = true),
+        ) { c ->
+            if (c.driver == DIRECT_PCM && c.sampleRate == 96_000 && c.bits == 24 && !c.convert) {
+                SkipReason.STALLED
+            } else {
+                null
+            }
+        }
+        assertTrue(afterStall.candidates.none { it.convert })
+        assertTrue(afterStall.candidates.any { it.driver == DIRECT_PCM && it.sampleRate == 96_000 && it.bits == 32 && !it.convert })
+
+        // Exact formats rejected (FORMAT_REJECTED): converted wired fallbacks remain offered.
+        val afterRejected = OutputRoutePlanner.plan(
+            inputs(mode = BitPerfectMode.USB_DIRECT, sdk = 31, jack = dapJack, convert = true),
+        ) { c ->
+            if (!c.convert && c.driver == DIRECT_PCM) SkipReason.UNSUPPORTED else null
+        }
+        assertTrue(afterRejected.candidates.any { it.driver == DIRECT_PCM && it.convert })
+    }
+
+    @Test fun usbDirectConvertedStaysPlannedWhenExactSupportIsUncertain() {
+        val uncertain = usbDirect.copy(
+            formatSupported = true,
+            exactUncertain = true,
+            convertedSupported = true,
+            convertedVolumeMode = UsbVolumeMode.HARDWARE,
+        )
+        val plan = OutputRoutePlanner.plan(
+            inputs(mode = BitPerfectMode.USB_DIRECT, sdk = 33, usb = uncertain, convert = true),
+        )
+        assertEquals(
+            listOf(USB_DIRECT to false, USB_DIRECT to true),
+            plan.candidates.map { it.driver to it.convert },
+        )
+    }
+
+    @Test fun speakerlessDapPromotesBuiltInSinkWhilePreservingSpeakerDapAndPhoneSafety() {
+        assertTrue(DeviceProfiles.isSpeakerlessDap(manufacturer = "FiiO", model = "M33 R2R"))
+        assertTrue(DeviceProfiles.isSpeakerlessDap(manufacturer = "HiBy", model = "R4"))
+        assertFalse(DeviceProfiles.isSpeakerlessDap(manufacturer = "HiBy", model = "M300"))
+        assertFalse(DeviceProfiles.isSpeakerlessDap(manufacturer = "Samsung", model = "SM-S928B"))
+
+        val speakerOnly = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(
+            AudioRouting.Kind.WIRED,
+            AudioRouting.kindOfType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, speakerOnly, speakerlessDap = true),
+        )
+        assertEquals(
+            AudioRouting.Kind.PHONE,
+            AudioRouting.kindOfType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, speakerOnly, speakerlessDap = false),
+        )
+        // Explicit wired sink present: built-in speaker is NOT promoted.
+        val withHeadphones = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        assertEquals(
+            AudioRouting.Kind.PHONE,
+            AudioRouting.kindOfType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, withHeadphones, speakerlessDap = true),
+        )
+        // Car mode: never promote speaker/bus.
+        assertEquals(
+            AudioRouting.Kind.PHONE,
+            AudioRouting.kindOfType(
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                speakerOnly,
+                speakerlessDap = true,
+                isCarMode = true,
+            ),
+        )
+        // Connecting Bluetooth/USB on a speakerless DAP still lists the built-in sink as WIRED,
+        // so BluetoothLossGuard does not falsely pause playback on BT/USB arrival.
+        val dapWithBluetooth = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertTrue(
+            dapWithBluetooth.any {
+                AudioRouting.kindOfType(it, dapWithBluetooth, speakerlessDap = true) == AudioRouting.Kind.WIRED
+            },
+        )
+    }
+
+    @Test fun floatOutputUnlocksForDedicatedDapAndHiddenUsbFallbackWithoutRegressingPhones() {
+        // Dedicated DAP with empty encodings on wired/built-in DAC unlocks Float32 in AUTO.
+        assertTrue(
+            AudioPathPlanner.shouldEnableFloatOutput(
+                requestedMode = OutputPcmMode.AUTO,
+                routeKind = AudioRouting.Kind.WIRED,
+                advertisedEncodings = intArrayOf(),
+                directFloatSupported = false,
+                directPcm24Or32Supported = false,
+                bluetoothCodecBitDepth = null,
+                isDedicatedDap = true,
+            ),
+        )
+        // Regular phone with empty encodings on wired jack stays PCM16 in AUTO.
+        assertFalse(
+            AudioPathPlanner.shouldEnableFloatOutput(
+                requestedMode = OutputPcmMode.AUTO,
+                routeKind = AudioRouting.Kind.WIRED,
+                advertisedEncodings = intArrayOf(),
+                directFloatSupported = false,
+                directPcm24Or32Supported = false,
+                bluetoothCodecBitDepth = null,
+                isDedicatedDap = false,
+            ),
+        )
+        // Hidden USB fallback preserves Float32 in AUTO, respects explicit PCM16, and never enables on PHONE.
+        assertTrue(
+            AudioPathPlanner.shouldEnableFloatOutput(
+                requestedMode = OutputPcmMode.AUTO,
+                routeKind = AudioRouting.Kind.USB,
+                advertisedEncodings = intArrayOf(),
+                directFloatSupported = false,
+                directPcm24Or32Supported = false,
+                bluetoothCodecBitDepth = null,
+                usbHiddenFallback = true,
+            ),
+        )
+        assertFalse(
+            AudioPathPlanner.shouldEnableFloatOutput(
+                requestedMode = OutputPcmMode.PCM_16,
+                routeKind = AudioRouting.Kind.USB,
+                advertisedEncodings = intArrayOf(),
+                directFloatSupported = false,
+                directPcm24Or32Supported = false,
+                bluetoothCodecBitDepth = null,
+                usbHiddenFallback = true,
+            ),
+        )
+        assertFalse(
+            AudioPathPlanner.shouldEnableFloatOutput(
+                requestedMode = OutputPcmMode.FLOAT_32,
+                routeKind = AudioRouting.Kind.PHONE,
+                advertisedEncodings = intArrayOf(AudioFormat.ENCODING_PCM_FLOAT),
+                directFloatSupported = true,
+                directPcm24Or32Supported = true,
+                bluetoothCodecBitDepth = null,
+                usbHiddenFallback = true,
+            ),
+        )
+    }
+
+    @Test fun builtInJackDetectionRespectsGuardrailsStandaloneBusAndManualOverrides() {
+        val speakerOnly = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        val busOnly = listOf(AudioDeviceInfo.TYPE_BUS)
+        val busAndSpeaker = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUS)
+        val withWired = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+
+        // Automotive head unit: hard-blocked even under manual BUILT_IN_DAC override.
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUS,
+                allTypes = busOnly,
+                mode = BuiltInDacMode.BUILT_IN_DAC,
+                speakerlessDap = true,
+                hasTelephony = false,
+                isAutomotive = true,
+                isCarMode = false,
+            ),
+        )
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                allTypes = speakerOnly,
+                mode = BuiltInDacMode.BUILT_IN_DAC,
+                speakerlessDap = true,
+                hasTelephony = false,
+                isCarMode = true,
+            ),
+        )
+
+        // Wi-Fi tablet and Android TV stay PHONE in AUTO (zero false positives).
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUS,
+                allTypes = busOnly,
+                mode = BuiltInDacMode.AUTO,
+                speakerlessDap = false,
+                hasTelephony = false,
+                isTablet = true,
+            ),
+        )
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUS,
+                allTypes = busOnly,
+                mode = BuiltInDacMode.AUTO,
+                speakerlessDap = false,
+                hasTelephony = false,
+                isTv = true,
+            ),
+        )
+
+        // Unlisted non-phone/tablet/TV/car DAP exposing standalone TYPE_BUS auto-promotes in AUTO.
+        assertTrue(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUS,
+                allTypes = busOnly,
+                mode = BuiltInDacMode.AUTO,
+                speakerlessDap = false,
+                hasTelephony = false,
+                isAutomotive = false,
+                isTv = false,
+                isTablet = false,
+                isCarMode = false,
+            ),
+        )
+        // Auxiliary TYPE_BUS alongside a phone speaker does NOT auto-promote on an unlisted device.
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUS,
+                allTypes = busAndSpeaker,
+                mode = BuiltInDacMode.AUTO,
+                speakerlessDap = false,
+                hasTelephony = false,
+            ),
+        )
+
+        // Manual BUILT_IN_DAC promotes unlisted speakerless DAP, while explicit wired jack keeps ownership.
+        assertTrue(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                allTypes = speakerOnly,
+                mode = BuiltInDacMode.BUILT_IN_DAC,
+                speakerlessDap = false,
+                hasTelephony = true,
+            ),
+        )
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                allTypes = withWired,
+                mode = BuiltInDacMode.BUILT_IN_DAC,
+                speakerlessDap = false,
+                hasTelephony = true,
+            ),
+        )
+
+        // Manual PHONE_SPEAKER overrides even a confirmed speakerless DAP.
+        assertFalse(
+            DeviceProfiles.isBuiltInDapSink(
+                type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                allTypes = speakerOnly,
+                mode = BuiltInDacMode.PHONE_SPEAKER,
+                speakerlessDap = true,
+                hasTelephony = false,
+            ),
+        )
+
+        // Promoted built-in sink gets ANDROID_DAP_PROFILE; explicit wired jack on a phone keeps default profile.
+        val promotedProfile = DeviceProfiles.forWiredJack(
+            productName = "Generic DAP",
+            isPromotedBuiltInSink = true,
+            manufacturer = "UnknownBrand",
+            model = "X1",
+        )
+        assertTrue(promotedProfile.preferDirectPcm)
+        assertEquals(2_500L, promotedProfile.progressTimeoutMs)
+        val regularPhoneProfile = DeviceProfiles.forWiredJack(
+            productName = "Wired Headphones",
+            isPromotedBuiltInSink = false,
+            manufacturer = "Google",
+            model = "Pixel 9",
+        )
+        assertFalse(regularPhoneProfile.preferDirectPcm)
+    }
+
+    @Test fun bluetoothLossGuardResetExternalPreventsPauseOnManualOverrideToggle() {
+        var paused = 0
+        val guard = BluetoothLossGuard(
+            outputListed = { false },
+            pause = { paused++ },
+        )
+        guard.onRouteKind(AudioRouting.Kind.WIRED)
+        // Without resetExternal, switching to PHONE when WIRED disappears would pause.
+        guard.resetExternal()
+        guard.onRouteKind(AudioRouting.Kind.PHONE)
+        assertEquals(0, paused)
+
+        // Real physical unplug after re-entering WIRED still pauses immediately.
+        guard.onRouteKind(AudioRouting.Kind.WIRED)
+        guard.onRouteKind(AudioRouting.Kind.PHONE)
+        assertEquals(1, paused)
+
+        // Android Auto reports Kind.OTHER (clearing heardExternal), so BECOMING_NOISY
+        // with wasCar=true must still pause playback when car projection drops.
+        guard.onRouteKind(AudioRouting.Kind.OTHER)
+        guard.onBecomingNoisy { true }
+        assertEquals(2, paused)
+    }
+
+    @Test fun clearBuiltInOutputSelectionDropsPhoneAndBuiltInDapWhileKeepingExternalPicks() {
+        AudioRouting.forget()
+        AudioRouting.seedSelectionForTest(id = 10, kind = AudioRouting.Kind.PHONE)
+        AudioRouting.clearBuiltInOutputSelection()
+        assertNull(AudioRouting.selectedId.value)
+
+        AudioRouting.seedSelectionForTest(id = 11, kind = AudioRouting.Kind.WIRED, builtInDap = true)
+        AudioRouting.clearBuiltInOutputSelection()
+        assertNull(AudioRouting.selectedId.value)
+
+        AudioRouting.seedSelectionForTest(id = 12, kind = AudioRouting.Kind.BLUETOOTH)
+        AudioRouting.clearBuiltInOutputSelection()
+        assertEquals(12, AudioRouting.selectedId.value)
+        AudioRouting.forget()
     }
 }

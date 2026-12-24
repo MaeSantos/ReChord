@@ -222,13 +222,17 @@ class CastPlayback(
     }
 
     fun onSessionBegan(newSession: CastSession, resumed: Boolean) {
+        val wasActive = active
         try {
             beginSession(newSession, resumed)
         } catch (t: Throwable) {
             // This runs inside the framework's callback; an exception here ends
             // the app. A receiver that could not be set up is a failed cast.
             Log.e(TAG, "onSessionBegan threw", t)
+            val notifyEnded = wasActive || active
             release()
+            if (notifyEnded) sink?.onRemoteRouteChanged()
+            localPlayer()?.let { p -> if (p.playbackState == Player.STATE_IDLE && p.mediaItemCount > 0) p.prepare() }
             say(R.string.cast_connect_failed)
         }
     }
@@ -248,9 +252,10 @@ class CastPlayback(
             val wasPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             val position = player.currentPosition.coerceAtLeast(0L)
             val currentId = player.currentMediaItem?.mediaId
-            // The phone goes quiet first, whatever happens next, so the two
-            // are never both audible.
+            // The phone goes quiet and stops first (matching WatchSpeaker), so the two
+            // are never both audible and any active USB/Direct PCM DAC claim releases at once.
             player.pause()
+            player.stop()
             val onReceiver = remote.mediaStatus?.queueItems
                 ?.firstOrNull { it.itemId == remote.mediaStatus?.currentItemId }
                 ?.mediaId()
@@ -289,6 +294,9 @@ class CastPlayback(
         val resume = resumeHereOnEnd && endWasPlaying
         resumeHereOnEnd = false
         release()
+        // Notify route listeners BEFORE resuming local playback so remoteSpeakerActive
+        // clears before ExoPlayer opens its sink on any attached USB/wired DAC.
+        sink?.onRemoteRouteChanged()
         val player = localPlayer()
         if (player != null) {
             val index = indexOfMediaId(player, endMediaId)
@@ -297,7 +305,6 @@ class CastPlayback(
             if (resume) player.play()
         }
         Log.i(TAG, "session ended: error=$error resumeHere=$resume")
-        sink?.onRemoteRouteChanged()
         sink?.onRemotePlaybackChanged()
     }
 

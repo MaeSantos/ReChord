@@ -1298,9 +1298,6 @@ internal fun SettingsDiagnosticsSection(
     val context = LocalContext.current
     val exportTitle = stringResource(R.string.export_diagnostic_log)
     val reportError = stringResource(R.string.diagnostic_report_error)
-    val traceTitle = stringResource(R.string.usb_feedback_trace_title)
-    val traceEnabled by BitPerfectOutput.usbFeedbackTraceEnabled.collectAsStateWithLifecycle()
-    val hasTrace by AppDiagnostics.hasUsbFeedbackTrace.collectAsStateWithLifecycle()
     val diagnosticsScope = rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) diagnosticsScope.launch {
@@ -1315,25 +1312,7 @@ internal fun SettingsDiagnosticsSection(
         }
     }
     SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-        row(traceTitle, "usb", "dac", "feedback", "trace", "clock", "logs", "diagnostics") {
-            SettingsRow(
-                icon = SfIcons.Usb,
-                title = traceTitle,
-                subtitle = if (hasTrace) {
-                    stringResource(R.string.usb_feedback_trace_ready)
-                } else {
-                    stringResource(R.string.usb_feedback_trace_subtitle)
-                },
-                trailing = {
-                    IosSwitch(
-                        checked = traceEnabled,
-                        onCheckedChange = BitPerfectOutput::setUsbFeedbackTraceEnabled,
-                    )
-                },
-                onClick = { BitPerfectOutput.setUsbFeedbackTraceEnabled(!traceEnabled) },
-            )
-        }
-        row(exportTitle, "crash", "logs") {
+        row(exportTitle, "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
             SettingsRow(
                 icon = SfIcons.Download,
                 title = exportTitle,

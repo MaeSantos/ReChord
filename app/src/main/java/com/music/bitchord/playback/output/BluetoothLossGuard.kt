@@ -40,6 +40,11 @@ internal class BluetoothLossGuard(
         }
     }
 
+    /** Clears the remembered external route without pausing (used for intentional settings overrides). */
+    fun resetExternal() {
+        heardExternal = null
+    }
+
     /** Called when an active Direct USB DAC physically detaches (Android never sends BECOMING_NOISY). */
     fun onDirectUsbDetached() {
         heardExternal = null

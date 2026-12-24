@@ -1505,9 +1505,6 @@
     <string name="home_trending">热门趋势</string>
     <string name="diagnostics">诊断</string>
     <string name="export_diagnostic_log">导出诊断日志</string>
-    <string name="usb_feedback_trace_title">捕获 USB 反馈追踪</string>
-    <string name="usb_feedback_trace_subtitle">记录 USB 时钟与时序详情以供下次导出诊断日志</string>
-    <string name="usb_feedback_trace_ready">已捕获追踪 — 可导出</string>
     <string name="diagnostic_report_error">无法打开或导出诊断报告。</string>
     <string name="now_playing_layout">正在播放布局</string>
     <string name="settings_app_appearance">应用外观</string>
@@ -2048,6 +2045,13 @@
     <string name="playback_group_queue_behavior">队列与行为</string>
     <string name="usb_group_output_volume">输出与音量</string>
     <string name="usb_group_driver_precision">驱动与精度</string>
+    <string name="audio_output_builtin_dac">内置 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">匹配 DAC 采样率</string>
+    <string name="bit_perfect_action_retry_direct_usb">重试 Direct USB</string>
+    <string name="bit_perfect_action_try_dop">在此 DAC 上尝试 DoP</string>
+    <string name="bit_perfect_action_try_dop_subtitle">将此 DAC 切换为 DSD over PCM（请先确认音量）</string>
+    <string name="usb_dop_confirm_title">在此 DAC 上尝试 DoP？</string>
+    <string name="usb_dop_confirm_message">请先调低音量。DoP 会在 24-bit PCM 流中传输 DSD——如果此 DAC 仅支持 PCM，会发出较大的白噪声，届时请将 USB DSD 切回自动或 PCM。</string>
     <string name="usb_group_direct_tuning">Direct USB 调校</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin 服务器上的音乐</string>
@@ -2057,4 +2061,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">断开连接</string>
     <string name="jellyfin_test_failed">无法连接：%1$s</string>
+    <string name="built_in_dac_mode_title">耳机接口检测</string>
+    <string name="built_in_dac_mode_auto">自动</string>
+    <string name="built_in_dac_mode_jack">耳机口</string>
+    <string name="built_in_dac_mode_speaker">扬声器</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">自动（已检测：有线接口）· 已直接识别耳机接口。仅在误识别为手机扬声器时更改。</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">自动（已检测：内置接口）· 如果此设备配有常规扬声器，请切换为扬声器。</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">自动（已检测：扬声器）· 如果播放器的耳机输出显示为手机扬声器，请选择耳机口。</string>
+    <string name="built_in_dac_mode_subtitle_jack">将内置输出视为有线耳机接口。如果播放器将耳机输出显示为扬声器，请选择此项。</string>
+    <string name="built_in_dac_mode_subtitle_speaker">未插入耳机时，将内置输出视为常规扬声器。</string>
 </resources>

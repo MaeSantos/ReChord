@@ -259,6 +259,7 @@ internal class SettingsPrefs(
     val bitPerfectMode: BitPerfectMode,
     val usbBitPerfectDriver: BitPerfectMode,
     val wiredHiResDriver: com.music.bitchord.data.settings.WiredHiResDriver,
+    val builtInDacMode: com.music.bitchord.data.settings.BuiltInDacMode,
     val bitPerfectStatusState: androidx.compose.runtime.State<BitPerfectOutput.Status>,
     val bitPerfectReady: Boolean,
     val softwareVolumeEnabled: Boolean,
@@ -365,6 +366,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
     val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
     val usbBitPerfectDriver by AppSettings.usbBitPerfectDriver.collectAsStateWithLifecycle()
     val wiredHiResDriver by AppSettings.wiredHiResDriver.collectAsStateWithLifecycle()
+    val builtInDacMode by AppSettings.builtInDacMode.collectAsStateWithLifecycle()
     val bitPerfectStatusState = BitPerfectOutput.status.collectAsStateWithLifecycle()
     val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
     val softwareVolumeEnabled by AppSettings.usbSoftwareVolume.collectAsStateWithLifecycle()
@@ -461,6 +463,7 @@ internal fun rememberSettingsPrefs(): SettingsPrefs {
         bitPerfectMode = bitPerfectMode,
         usbBitPerfectDriver = usbBitPerfectDriver,
         wiredHiResDriver = wiredHiResDriver,
+        builtInDacMode = builtInDacMode,
         bitPerfectStatusState = bitPerfectStatusState,
         bitPerfectReady = bitPerfectReady,
         softwareVolumeEnabled = softwareVolumeEnabled,

@@ -546,7 +546,7 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
                 }
             },
             android.content.IntentFilter(VOLUME_CHANGED_ACTION),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
     }
 

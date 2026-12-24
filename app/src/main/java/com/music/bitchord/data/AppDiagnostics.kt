@@ -3,15 +3,14 @@ package com.music.bitchord.data
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.util.AtomicFile
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.playback.AudioRouting
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /** Collects bounded diagnostics for an explicit user export or submission. */
 internal object AppDiagnostics {
@@ -30,11 +29,11 @@ internal object AppDiagnostics {
     private var pendingLayout: (() -> String)? = null
     private var usbFile: File? = null
     private var previousUsb: String = ""
-    @Volatile private var retainedFeedbackTrace: String? = null
-    @Volatile private var retainedFeedbackTraceTruncated: Boolean = false
+    private data class RetainedTrace(val json: String, val truncated: Boolean)
+
+    @Volatile private var retainedFeedbackTrace: RetainedTrace? = null
+    @Volatile private var retainedFailureFeedbackTrace: RetainedTrace? = null
     @Volatile private var liveFeedbackTraceProvider: (() -> String?)? = null
-    private val _hasUsbFeedbackTrace = MutableStateFlow(false)
-    val hasUsbFeedbackTrace: StateFlow<Boolean> = _hasUsbFeedbackTrace.asStateFlow()
     private val startMs = System.nanoTime() / 1_000_000
     @Volatile private var snapshot: (() -> String)? = null
     private val writer by lazy {
@@ -136,23 +135,32 @@ internal object AppDiagnostics {
         liveFeedbackTraceProvider = provider
     }
 
-    /** Retains the latest non-empty USB feedback trace JSON across disconnects and stops. */
-    fun retainUsbFeedbackTrace(json: String?) {
+    /**
+     * Retains the latest non-empty USB feedback trace JSON across disconnects and stops.
+     * Traces captured on failure are stored in a dedicated slot so a subsequent healthy
+     * session never overwrites the failing session's clock/feedback evidence.
+     */
+    fun retainUsbFeedbackTrace(json: String?, isFailure: Boolean = false) {
         val trimmed = json?.trim().orEmpty()
         if (trimmed.isEmpty()) return
         val truncated = trimmed.length > MAX_FEEDBACK_TRACE_CHARS
-        retainedFeedbackTraceTruncated = truncated
-        retainedFeedbackTrace = if (truncated) capTail(trimmed, MAX_FEEDBACK_TRACE_CHARS) else trimmed
-        _hasUsbFeedbackTrace.value = true
+        val entry = RetainedTrace(
+            json = if (truncated) capTail(trimmed, MAX_FEEDBACK_TRACE_CHARS) else trimmed,
+            truncated = truncated,
+        )
+        if (isFailure) {
+            retainedFailureFeedbackTrace = entry
+        } else {
+            retainedFeedbackTrace = entry
+        }
     }
 
     fun clearUsbFeedbackTrace() {
         retainedFeedbackTrace = null
-        retainedFeedbackTraceTruncated = false
-        _hasUsbFeedbackTrace.value = false
+        retainedFailureFeedbackTrace = null
     }
 
-    internal fun currentUsbFeedbackTrace(): String? = retainedFeedbackTrace
+    internal fun currentUsbFeedbackTrace(): String? = retainedFeedbackTrace?.json
 
     internal fun configureUsbStore(file: File?) {
         usbFile = file
@@ -193,14 +201,27 @@ internal object AppDiagnostics {
             appendLine(summary)
         }
         if (includePrevious) {
-            runCatching { liveFeedbackTraceProvider?.invoke() }.getOrNull()?.let(::retainUsbFeedbackTrace)
-            val trace = retainedFeedbackTrace
-            if (!trace.isNullOrBlank()) {
+            runCatching { liveFeedbackTraceProvider?.invoke() }.getOrNull()
+                ?.let { retainUsbFeedbackTrace(it, isFailure = false) }
+            val failureTrace = retainedFailureFeedbackTrace
+            if (failureTrace != null && failureTrace.json.isNotBlank()) {
                 appendLine()
                 appendLine(
-                    if (retainedFeedbackTraceTruncated) "USB feedback trace (truncated)" else "USB feedback trace (JSON)",
+                    if (failureTrace.truncated) {
+                        "USB feedback trace (last failure, truncated)"
+                    } else {
+                        "USB feedback trace (last failure)"
+                    },
                 )
-                appendLine(trace)
+                appendLine(failureTrace.json)
+            }
+            val trace = retainedFeedbackTrace
+            if (trace != null && trace.json.isNotBlank() && trace.json != failureTrace?.json) {
+                appendLine()
+                appendLine(
+                    if (trace.truncated) "USB feedback trace (truncated)" else "USB feedback trace (JSON)",
+                )
+                appendLine(trace.json)
             }
         }
     }
@@ -251,6 +272,14 @@ internal object AppDiagnostics {
             appendLine()
             appendLine("Recent app events")
             appendLine(recent)
+        }
+        val sinks = runCatching {
+            AudioRouting.diagnosticSinkSummary(context, context.getSystemService(AudioManager::class.java))
+        }.getOrNull()
+        if (!sinks.isNullOrBlank()) {
+            appendLine()
+            appendLine("Audio outputs")
+            appendLine(sinks)
         }
         append(usbSection())
     }

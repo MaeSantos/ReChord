@@ -48,34 +48,73 @@ object QueueShuffle {
 
     /** Provenance and metadata for a canonical album/playlist queue. */
     internal class CanonicalCtx(
-        val items: List<MediaItem>,
+        val size: Int,
         val byEntry: Map<String, Int>,
         val byMediaId: Map<String, Int>,
+        val items: List<MediaItem> = emptyList(),
     )
 
     @Volatile private var ctx: CanonicalCtx? = null
 
-    /** Canonical context MediaItems for the active album/playlist. */
+    /** Canonical context MediaItems for the active album/playlist (populated only by MediaItem overload). */
     internal var canonicalContext: List<MediaItem>
         get() = ctx?.items ?: emptyList()
         set(value) {
             if (value.isEmpty()) clearCanonicalContext() else setCanonicalContext(value)
         }
 
+    /** Number of tracks in the active canonical context (works for both Song-backed and MediaItem-backed contexts). */
+    internal val canonicalContextSize: Int
+        get() = ctx?.size ?: 0
+
     /** Callback to check if CrossfadeController is currently in a transition (ARMING/FADING/etc.). */
     internal var isCrossfadeTransitioning: (() -> Boolean)? = null
 
+    /**
+     * Builds a lightweight canonical context index directly from [songs] without
+     * allocating [MediaItem]s, probing local files on disk, or hashing artwork URIs.
+     * Safe to run off the main thread and install via [applyCanonicalContext].
+     */
+    internal fun buildCanonicalContext(
+        songs: List<Song>,
+        contextToken: String? = null,
+    ): CanonicalCtx? {
+        if (songs.isEmpty()) return null
+        val byEntry = HashMap<String, Int>(songs.size)
+        val byMediaId = HashMap<String, Int>(songs.size)
+        songs.forEachIndexed { idx, song ->
+            val entryId = if (contextToken != null) {
+                "context:$contextToken:$idx"
+            } else {
+                song.queueEntryId ?: UUID.randomUUID().toString()
+            }
+            byEntry[entryId] = idx
+            byMediaId.putIfAbsent(song.videoId, idx)
+        }
+        return CanonicalCtx(size = songs.size, byEntry = byEntry, byMediaId = byMediaId)
+    }
+
+    internal fun applyCanonicalContext(built: CanonicalCtx?) {
+        ctx = built
+    }
+
+    fun setCanonicalContext(songs: List<Song>, contextToken: String? = null) {
+        ctx = buildCanonicalContext(songs, contextToken)
+    }
+
     fun setCanonicalContext(items: List<MediaItem>) {
+        if (items.isEmpty()) {
+            ctx = null
+            return
+        }
         val byEntry = HashMap<String, Int>(items.size)
         val byMediaId = HashMap<String, Int>(items.size)
-        val stamped = items.mapIndexed { idx, item ->
-            val entryId = item.queueEntryId ?: UUID.randomUUID().toString()
-            val stampedItem = withQueueMetadata(item, newEntryId = entryId, newCanonicalIndex = idx)
-            byEntry[entryId] = idx
+        items.forEachIndexed { idx, item ->
+            val entryId = item.queueEntryId
+            if (entryId != null) byEntry[entryId] = idx
             byMediaId.putIfAbsent(item.mediaId, idx)
-            stampedItem
         }
-        ctx = CanonicalCtx(stamped, byEntry, byMediaId)
+        ctx = CanonicalCtx(size = items.size, byEntry = byEntry, byMediaId = byMediaId, items = items.toList())
     }
 
     fun clearCanonicalContext() {
@@ -92,7 +131,7 @@ object QueueShuffle {
      */
     internal fun isCanonicalContextValid(player: Player, c: CanonicalCtx? = ctx): Boolean {
         val currentCtx = c ?: return false
-        if (currentCtx.items.isEmpty()) return false
+        if (currentCtx.size == 0) return false
         val count = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (cur !in 0 until count) return true
@@ -140,9 +179,11 @@ object QueueShuffle {
         }
         val newMetadata = item.mediaMetadata.buildUpon().setExtras(newExtras).build()
         val newItem = item.buildUpon().setMediaMetadata(newMetadata).build()
-        if (newEntryId != null) mediaItemEntryIds[newItem] = newEntryId
-        if (newCanonicalIndex != null) mediaItemCanonicalIndices[newItem] = newCanonicalIndex
-        mediaItemTiers[newItem] = newTier
+        if (!bundlePersistsExtras) {
+            if (newEntryId != null) mediaItemEntryIds[newItem] = newEntryId
+            if (newCanonicalIndex != null) mediaItemCanonicalIndices[newItem] = newCanonicalIndex
+            mediaItemTiers[newItem] = newTier
+        }
         return newItem
     }
 
@@ -205,10 +246,7 @@ object QueueShuffle {
         original = songs.map { "${it.queueEntryId ?: it.videoId}_${it.queueTier.name}" }
         val contextSongs = songs.filter { it.queueTier == QueueTier.CONTEXT }
         if (contextSongs.isNotEmpty()) {
-            setCanonicalContext(contextSongs.mapIndexed { idx, s ->
-                val entryId = s.queueEntryId ?: UUID.randomUUID().toString()
-                withQueueMetadata(s.toMediaItem(), newEntryId = entryId, newCanonicalIndex = idx)
-            })
+            setCanonicalContext(contextSongs)
         }
         val rest = songs.filterIndexed { i, _ -> i != startIndex }
         val userQueue = rest.filter { it.queueTier == QueueTier.USER_QUEUE }
@@ -371,10 +409,10 @@ object QueueShuffle {
             currentCanonicalIndex
         }
 
-        val canonicalList = c?.items ?: emptyList()
+        val canonicalSize = c?.size ?: 0
 
         // Fallback for ad-hoc / radio queues without canonical context
-        if (resolvedCurrentIndex == null || canonicalList.isEmpty()) {
+        if (resolvedCurrentIndex == null || canonicalSize == 0) {
             if (from < items.size) {
                 val upcoming = items.drop(from)
                 val currentId = if (imminent) items[currentIndex + 1].key() else currentItem.key()
@@ -404,7 +442,7 @@ object QueueShuffle {
             val item = items[i]
             if (item.queueTier == QueueTier.CONTEXT) {
                 val idx = getCanonicalIndex(item, c)
-                if (idx != null && idx in canonicalList.indices && !existingByCanonical.containsKey(idx)) {
+                if (idx != null && idx in 0 until canonicalSize && !existingByCanonical.containsKey(idx)) {
                     existingByCanonical[idx] = item
                 } else if (i < currentIndex) {
                     unplacedHistory += item
@@ -419,7 +457,7 @@ object QueueShuffle {
         } else {
             0 until (resolvedCurrentIndex + 1).coerceAtLeast(0)
         }
-        val followingRange = ((resolvedCurrentIndex + 1).coerceAtLeast(0)) until canonicalList.size
+        val followingRange = ((resolvedCurrentIndex + 1).coerceAtLeast(0)) until canonicalSize
 
         // Only rows still in the queue are reordered. Filling gaps from the
         // canonical list put back every track the listener had removed, and

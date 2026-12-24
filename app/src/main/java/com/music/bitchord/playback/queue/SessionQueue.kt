@@ -5,12 +5,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.AutoplayRadio
 import com.music.bitchord.playback.BoundedContextRequests
 import com.music.bitchord.playback.BoundedQueueEditState
 import com.music.bitchord.playback.ContextRegistry
 import com.music.bitchord.playback.CrossfadeController
+import com.music.bitchord.playback.PartyPersonalQueueStash
 import com.music.bitchord.playback.PartySync
 import com.music.bitchord.playback.QueueSource
 import com.music.bitchord.playback.QueueWindow
@@ -21,6 +23,7 @@ import com.music.bitchord.playback.cast.Speakers
 import com.music.bitchord.playback.output.OutputRouter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -114,6 +117,53 @@ internal class SessionQueue(
     var boundedContinuationJob: Job? = null
 
     var boundedTopUpJob: Job? = null
+
+    /** Cold-start queue restoration job running off the main thread. */
+    @Volatile var initialRestoreJob: Job? = null
+
+    /**
+     * True while cold-start queue restoration is still in flight.
+     * Prevents an early [saveQueueSnapshot] / [saveQueueSnapshotImmediately]
+     * from wiping persisted queue files before the restored items land.
+     */
+    @Volatile var initialRestorePending: Boolean = false
+
+    internal var initialRestoreOnFinished: (() -> Unit)? = null
+
+    /**
+     * Completes the cold-start lifecycle hook once. Always posts the callback to
+     * [Dispatchers.Main] (never re-entrant) so callers like [prepareBoundedContext]
+     * finish installing their queue before [CastController.attach] runs.
+     */
+    internal fun finishInitialRestore() {
+        initialRestorePending = false
+        initialRestoreJob = null
+        val callback = initialRestoreOnFinished
+        initialRestoreOnFinished = null
+        if (callback != null) {
+            scope.launch(Dispatchers.Main) { callback() }
+        }
+    }
+
+    /**
+     * Cancels any in-flight cold-start restore (call on the main thread).
+     * Pass [clearStashedPersonalQueue] = true when a real user queue replacement
+     * preempts an in-flight cold-start restore outside a party so a stale party
+     * stash cannot resurrect on the next launch; keep false on service teardown
+     * or party entry.
+     */
+    internal fun cancelInitialRestore(clearStashedPersonalQueue: Boolean = false) {
+        if (clearStashedPersonalQueue && initialRestorePending && !ListenTogether.state.value.inParty) {
+            PartyPersonalQueueStash.clear()
+        }
+        initialRestoreJob?.cancel()
+        finishInitialRestore()
+    }
+
+    /** Suspends until cold-start queue restore completes (or returns immediately if none is running). */
+    internal suspend fun awaitInitialRestore() {
+        initialRestoreJob?.join()
+    }
 
     /** Coalesced bounded edits waiting for CrossfadeController settlement. */
     var boundedEditState = BoundedQueueEditState()

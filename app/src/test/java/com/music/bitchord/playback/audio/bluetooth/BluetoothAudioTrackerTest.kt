@@ -287,4 +287,70 @@ class BluetoothAudioTrackerTest {
         assertFalse(nonAuthoritativeHiRes.codecName.contains("LDAC", ignoreCase = true))
         assertEquals("Not exposed by Android", nonAuthoritativeHiRes.bitrateLabel)
     }
+
+    private class FakeProxyBridge(var enabled: Boolean = false) : BluetoothAudioTracker.ProxyBridge {
+        var getProxyCalls = 0
+        var closeProxyCalls = 0
+        var lastListener: android.bluetooth.BluetoothProfile.ServiceListener? = null
+        var lastClosedProxy: android.bluetooth.BluetoothProfile? = null
+
+        override fun isBluetoothEnabled(context: android.content.Context): Boolean = enabled
+
+        override fun getA2dpProfileProxy(
+            context: android.content.Context,
+            listener: android.bluetooth.BluetoothProfile.ServiceListener,
+        ): Boolean {
+            getProxyCalls++
+            lastListener = listener
+            return true
+        }
+
+        override fun closeA2dpProfileProxy(
+            context: android.content.Context,
+            proxy: android.bluetooth.BluetoothProfile,
+        ) {
+            closeProxyCalls++
+            lastClosedProxy = proxy
+        }
+    }
+
+    @Test
+    fun startWithBluetoothDisabledSkipsA2dpProxyBindAndBindsWhenEnabled() {
+        val bridge = FakeProxyBridge(enabled = false)
+        val tracker = BluetoothAudioTracker(android.content.ContextWrapper(null), bridge)
+
+        tracker.start()
+        assertEquals(0, bridge.getProxyCalls)
+
+        // Turning Bluetooth on while started binds A2DP once; repeated start() does not double-bind.
+        bridge.enabled = true
+        tracker.onBluetoothStateChanged(android.bluetooth.BluetoothAdapter.STATE_ON)
+        tracker.start()
+        assertEquals(1, bridge.getProxyCalls)
+
+        tracker.stop()
+    }
+
+    @Test
+    fun lateServiceConnectedAfterStopImmediatelyClosesProxy() {
+        val bridge = FakeProxyBridge(enabled = true)
+        val tracker = BluetoothAudioTracker(android.content.ContextWrapper(null), bridge)
+
+        tracker.start()
+        assertEquals(1, bridge.getProxyCalls)
+        val listener = bridge.lastListener!!
+
+        // Service stops before the async A2DP proxy bind completes.
+        tracker.stop()
+        assertEquals(0, bridge.closeProxyCalls)
+
+        val fakeProxy = java.lang.reflect.Proxy.newProxyInstance(
+            android.bluetooth.BluetoothProfile::class.java.classLoader,
+            arrayOf(android.bluetooth.BluetoothProfile::class.java),
+        ) { _, _, _ -> null } as android.bluetooth.BluetoothProfile
+        listener.onServiceConnected(android.bluetooth.BluetoothProfile.A2DP, fakeProxy)
+
+        assertEquals(1, bridge.closeProxyCalls)
+        assertTrue(bridge.lastClosedProxy === fakeProxy)
+    }
 }

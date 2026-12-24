@@ -1580,9 +1580,6 @@
     <string name="home_trending">Na czasie</string>
     <string name="diagnostics">Diagnostyka</string>
     <string name="export_diagnostic_log">Eksportuj dziennik diagnostyczny</string>
-    <string name="usb_feedback_trace_title">Rejestruj ślad sprzężenia zwrotnego USB</string>
-    <string name="usb_feedback_trace_subtitle">Zapisuj szczegóły zegara i synchronizacji USB dla kolejnego eksportu dziennika</string>
-    <string name="usb_feedback_trace_ready">Ślad zapisany — gotowy do eksportu</string>
     <string name="diagnostic_report_error">Nie udało się otworzyć ani wyeksportować raportu diagnostycznego.</string>
     <string name="now_playing_layout">Układ odtwarzacza</string>
     <string name="settings_app_appearance">Wygląd aplikacji</string>
@@ -2139,6 +2136,13 @@
     <string name="playback_group_queue_behavior">Kolejka i zachowanie</string>
     <string name="usb_group_output_volume">Wyjście i głośność</string>
     <string name="usb_group_driver_precision">Sterownik i precyzja</string>
+    <string name="audio_output_builtin_dac">Wbudowany DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">Dopasuj częstotliwość do DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Ponów Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Wypróbuj DoP na tym DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Przełącz ten DAC na DSD przez PCM (najpierw ścisz)</string>
+    <string name="usb_dop_confirm_title">Wypróbować DoP na tym DAC?</string>
+    <string name="usb_dop_confirm_message">Najpierw zmniejsz głośność. DoP przesyła DSD w strumieniu 24-bit PCM — jeśli ten DAC obsługuje tylko PCM, usłyszysz głośny szum i należy przełączyć DSD przez USB z powrotem na Auto lub PCM.</string>
     <string name="usb_group_direct_tuning">Strojenie Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Muzyka na serwerze Jellyfin</string>
@@ -2148,4 +2152,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Rozłącz</string>
     <string name="jellyfin_test_failed">Nie udało się połączyć: %1$s</string>
+    <string name="built_in_dac_mode_title">Wykrywanie gniazda słuchawek</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Gniazdo</string>
+    <string name="built_in_dac_mode_speaker">Głośnik</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Wykryto: Gniazdo przewodowe) · Gniazdo słuchawek jest wykrywane bezpośrednio. Zmień tylko, jeśli pokazuje Głośnik telefonu.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Wykryto: Wbudowane gniazdo) · Przełącz na Głośnik, jeśli urządzenie ma zwykły głośnik.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Wykryto: Głośnik) · Wybierz Gniazdo, jeśli wyjście słuchawkowe odtwarzacza pokazuje się jako Głośnik telefonu.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Traktuje wbudowane wyjście jako przewodowe gniazdo słuchawek. Wybierz, jeśli odtwarzacz zgłasza je jako Głośnik.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Traktuje wbudowane wyjście jako zwykły głośnik, gdy słuchawki nie są podłączone.</string>
 </resources>

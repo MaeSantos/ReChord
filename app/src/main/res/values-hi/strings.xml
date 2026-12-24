@@ -1532,9 +1532,6 @@
     <string name="home_trending">चर्चित</string>
     <string name="diagnostics">निदान</string>
     <string name="export_diagnostic_log">निदान लॉग निर्यात करें</string>
-    <string name="usb_feedback_trace_title">USB फीडबैक ट्रेस कैप्चर करें</string>
-    <string name="usb_feedback_trace_subtitle">अगले निदान लॉग निर्यात के लिए USB क्लॉक और टाइमिंग विवरण रिकॉर्ड करें</string>
-    <string name="usb_feedback_trace_ready">ट्रेस कैप्चर हो गया — निर्यात के लिए तैयार</string>
     <string name="diagnostic_report_error">निदान रिपोर्ट खोली या निर्यात नहीं की जा सकी।</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>
     <string name="settings_app_appearance">ऐप का रूप</string>
@@ -2081,6 +2078,13 @@
     <string name="playback_group_queue_behavior">क्यू और व्यवहार</string>
     <string name="usb_group_output_volume">आउटपुट और वॉल्यूम</string>
     <string name="usb_group_driver_precision">ड्राइवर और सटीकता</string>
+    <string name="audio_output_builtin_dac">बिल्ट-इन DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC सैंपल रेट मिलाएं</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB फिर से आज़माएं</string>
+    <string name="bit_perfect_action_try_dop">इस DAC पर DoP आज़माएं</string>
+    <string name="bit_perfect_action_try_dop_subtitle">इस DAC को DSD over PCM पर स्विच करें (पहले वॉल्यूम जांचें)</string>
+    <string name="usb_dop_confirm_title">इस DAC पर DoP आज़माएं?</string>
+    <string name="usb_dop_confirm_message">पहले वॉल्यूम कम करें। DoP 24-बिट PCM स्ट्रीम के भीतर DSD भेजता है — यदि यह DAC केवल PCM सपोर्ट करता है, तो तेज़ शोर सुनाई देगा और आपको USB पर DSD को Auto या PCM पर वापस करना चाहिए।</string>
     <string name="usb_group_direct_tuning">Direct USB ट्यूनिंग</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">आपके Jellyfin सर्वर पर संगीत</string>
@@ -2090,4 +2094,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">डिस्कनेक्ट करें</string>
     <string name="jellyfin_test_failed">कनेक्ट नहीं हो सका: %1$s</string>
+    <string name="built_in_dac_mode_title">हेडफ़ोन जैक पहचान</string>
+    <string name="built_in_dac_mode_auto">ऑटो</string>
+    <string name="built_in_dac_mode_jack">जैक</string>
+    <string name="built_in_dac_mode_speaker">स्पीकर</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">ऑटो (पहचाना गया: वायर्ड जैक) · आपका हेडफ़ोन जैक सीधे पहचाना गया है। केवल तब बदलें जब यह फ़ोन स्पीकर दिखे।</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">ऑटो (पहचाना गया: बिल्ट-इन जैक) · यदि इस डिवाइस में सामान्य स्पीकर है, तो स्पीकर चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">ऑटो (पहचाना गया: स्पीकर) · यदि आपके म्यूज़िक प्लेयर का हेडफ़ोन आउटपुट फ़ोन स्पीकर दिखता है, तो जैक चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_jack">बिल्ट-इन आउटपुट को वायर्ड हेडफ़ोन जैक मानता है। यदि आपका प्लेयर आउटपुट को फ़ोन स्पीकर दिखाता है तो इसे चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_speaker">हेडफ़ोन न जुड़े होने पर बिल्ट-इन आउटपुट को सामान्य स्पीकर मानता है।</string>
 </resources>

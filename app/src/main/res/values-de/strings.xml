@@ -1532,9 +1532,6 @@
     <string name="home_trending">Im Trend</string>
     <string name="diagnostics">Diagnose</string>
     <string name="export_diagnostic_log">Diagnoseprotokoll exportieren</string>
-    <string name="usb_feedback_trace_title">USB-Feedback-Protokoll aufzeichnen</string>
-    <string name="usb_feedback_trace_subtitle">USB-Takt- und Timing-Details für den nächsten Diagnoseexport aufzeichnen</string>
-    <string name="usb_feedback_trace_ready">Protokoll aufgezeichnet — bereit zum Export</string>
     <string name="diagnostic_report_error">Der Diagnosebericht konnte nicht geöffnet oder exportiert werden.</string>
     <string name="now_playing_layout">Wiedergabelayout</string>
     <string name="settings_app_appearance">App-Darstellung</string>
@@ -2081,6 +2078,13 @@
     <string name="playback_group_queue_behavior">Warteschlange &amp; Verhalten</string>
     <string name="usb_group_output_volume">Ausgabe &amp; Lautstärke</string>
     <string name="usb_group_driver_precision">Treiber &amp; Präzision</string>
+    <string name="audio_output_builtin_dac">Integrierter DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC-Abtastrate anpassen</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB erneut versuchen</string>
+    <string name="bit_perfect_action_try_dop">DoP auf diesem DAC testen</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Diesen DAC auf DSD über PCM umstellen (zuerst Lautstärke prüfen)</string>
+    <string name="usb_dop_confirm_title">DoP auf diesem DAC testen?</string>
+    <string name="usb_dop_confirm_message">Regle zuerst die Lautstärke herunter. DoP sendet DSD in einem 24-Bit-PCM-Stream — unterstützt dieser DAC nur PCM, hörst du lautes Rauschen und solltest DSD über USB wieder auf Auto oder PCM stellen.</string>
     <string name="usb_group_direct_tuning">Direct-USB-Feinabstimmung</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Musik auf deinem Jellyfin-Server</string>
@@ -2090,4 +2094,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Trennen</string>
     <string name="jellyfin_test_failed">Verbindung fehlgeschlagen: %1$s</string>
+    <string name="built_in_dac_mode_title">Kopfhöreranschluss-Erkennung</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Buchse</string>
+    <string name="built_in_dac_mode_speaker">Lautsprecher</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Erkannt: Kabelanschluss) · Dein Kopfhöreranschluss wird direkt erkannt. Nur ändern, wenn er als Telefonlautsprecher angezeigt wird.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Erkannt: Integrierter Anschluss) · Wähle Lautsprecher, wenn dieses Gerät einen normalen Lautsprecher hat.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Erkannt: Lautsprecher) · Wähle Buchse, wenn der Kopfhörerausgang deines Musikplayers als Telefonlautsprecher angezeigt wird.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Behandelt den integrierten Ausgang als Kopfhörerbuchse. Wähle dies, wenn dein Player den Ausgang als Telefonlautsprecher meldet.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Behandelt den integrierten Ausgang als normalen Lautsprecher, wenn keine Kopfhörer angeschlossen sind.</string>
 </resources>

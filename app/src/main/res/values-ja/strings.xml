@@ -1506,9 +1506,6 @@
     <string name="home_trending">急上昇</string>
     <string name="diagnostics">診断</string>
     <string name="export_diagnostic_log">診断ログをエクスポート</string>
-    <string name="usb_feedback_trace_title">USB フィードバックトレースを記録</string>
-    <string name="usb_feedback_trace_subtitle">次回の診断ログ出力用に USB クロックとタイミング詳細を記録します</string>
-    <string name="usb_feedback_trace_ready">トレース記録済み — エクスポート可能</string>
     <string name="diagnostic_report_error">診断レポートを開くかエクスポートできませんでした。</string>
     <string name="now_playing_layout">再生画面のレイアウト</string>
     <string name="settings_app_appearance">アプリの外観</string>
@@ -2049,6 +2046,13 @@
     <string name="playback_group_queue_behavior">キューと動作</string>
     <string name="usb_group_output_volume">出力と音量</string>
     <string name="usb_group_driver_precision">ドライバと精度</string>
+    <string name="audio_output_builtin_dac">内蔵 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC のサンプルレートに合わせる</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB を再試行</string>
+    <string name="bit_perfect_action_try_dop">この DAC で DoP を試す</string>
+    <string name="bit_perfect_action_try_dop_subtitle">この DAC を DSD over PCM に切替（先に音量を下げてください）</string>
+    <string name="usb_dop_confirm_title">この DAC で DoP を試しますか？</string>
+    <string name="usb_dop_confirm_message">先に音量を下げてください。DoP は 24-bit PCM ストリーム内に DSD を送ります。PCM のみ対応の DAC では大きなノイズが鳴るため、その場合は USB の DSD を自動または PCM に戻してください。</string>
     <string name="usb_group_direct_tuning">Direct USB 調整</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin サーバー上の音楽</string>
@@ -2058,4 +2062,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">切断</string>
     <string name="jellyfin_test_failed">接続できませんでした: %1$s</string>
+    <string name="built_in_dac_mode_title">ヘッドホンジャック検出</string>
+    <string name="built_in_dac_mode_auto">自動</string>
+    <string name="built_in_dac_mode_jack">ジャック</string>
+    <string name="built_in_dac_mode_speaker">スピーカー</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">自動（検出: 有線ジャック）· ヘッドホンジャックを直接検出しています。スピーカーと誤認識される場合のみ変更してください。</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">自動（検出: 内蔵ジャック）· 通常のスピーカーを搭載した端末ではスピーカーに切り替えてください。</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">自動（検出: スピーカー）· DAPのヘッドホン出力がスピーカーと表示される場合はジャックを選択してください。</string>
+    <string name="built_in_dac_mode_subtitle_jack">内蔵出力を有線ヘッドホンジャックとして扱います。DAPでスピーカーと表示される場合に選択してください。</string>
+    <string name="built_in_dac_mode_subtitle_speaker">ヘッドホン未接続時に内蔵出力を通常のスピーカーとして扱います。</string>
 </resources>

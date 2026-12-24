@@ -8,6 +8,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import com.music.bitchord.data.FastAudioTagReader
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TelemetryProvenance
 import com.music.bitchord.data.sources.SourceRegistry
@@ -42,6 +44,9 @@ internal class NerdStatsPublisher(
         get() = currentPlayer()
 
     val localBitrateCache = ConcurrentHashMap<String, Int>()
+
+    /** Cached `(isMqa, mqaOriginalSampleRateHz)` probed from local FLAC Vorbis comments. */
+    val localMqaCache = ConcurrentHashMap<String, Pair<Boolean, Int?>>()
 
     /** [measuredStreamKbps]'s answers, keyed by rendition URI, and the ones still being read. */
     val measuredBitrateCache = ConcurrentHashMap<String, Int>()
@@ -247,16 +252,22 @@ internal class NerdStatsPublisher(
 
     fun resolveLocalBitrate(mediaId: String, mediaItem: MediaItem?) {
         if (!isLocalPlayback(mediaId, mediaItem)) return
-        if (localBitrateCache.containsKey(mediaId)) return
+        val needBitrate = !localBitrateCache.containsKey(mediaId)
+        val needMqa = !localMqaCache.containsKey(mediaId)
+        if (!needBitrate && !needMqa) return
 
         val uri = resolveLocalUri(mediaId, mediaItem) ?: return
+        val localPath = mediaItem?.mediaMetadata?.extras?.getString(EXTRA_LOCAL_PATH)
         // Prefer the item's own duration over player.duration, which can still reflect the
         // previous track during crossfade or rapid track transitions.
         val knownDurationMs = mediaItem?.mediaMetadata?.durationMs?.takeIf { it > 0L }
             ?: player?.takeIf { it.currentMediaItem?.mediaId == mediaId }
                 ?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
+        val resolvedMime = player?.takeIf {
+            audioFormatFor == mediaId && it.currentMediaItem?.mediaId == mediaId
+        }?.audioFormat?.sampleMimeType
         scope.launch(Dispatchers.IO) {
-            val kbps = runCatching {
+            val kbps = if (!needBitrate) null else runCatching {
                 // Fast pure-Kotlin path: compute bitrate from file size + known duration without
                 // spawning a MediaMetadataRetriever binder IPC process on every track change.
                 val fastSizeBytes = when (uri.scheme) {
@@ -288,8 +299,48 @@ internal class NerdStatsPublisher(
                 }
             }.getOrNull()
 
+            var mqaUpdated = false
+            if (needMqa) {
+                val contentMime = if (uri.scheme == "content") {
+                    runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                } else {
+                    null
+                }
+                val effectiveMime = contentMime ?: resolvedMime
+                val isFlacMime = effectiveMime.equals("audio/flac", ignoreCase = true) ||
+                    effectiveMime.equals("audio/x-flac", ignoreCase = true)
+                val hasKnownExtension = !localPath.isNullOrBlank() && localPath.substringAfterLast('/', "").contains('.')
+                val isFlacPath = localPath?.endsWith(".flac", ignoreCase = true) == true ||
+                    uri.path?.endsWith(".flac", ignoreCase = true) == true ||
+                    uri.toString().endsWith(".flac", ignoreCase = true)
+                val isFlacCandidate = isFlacMime || isFlacPath
+                if (!isFlacCandidate) {
+                    if (effectiveMime != null || hasKnownExtension) {
+                        localMqaCache[mediaId] = false to null
+                    }
+                } else {
+                    val tags = runCatching {
+                        when {
+                            !localPath.isNullOrBlank() -> FastAudioTagReader.readFile(java.io.File(localPath))
+                            uri.scheme == "file" -> uri.path?.let { FastAudioTagReader.readFile(java.io.File(it)) }
+                            uri.scheme == "content" -> context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                                FastAudioTagReader.readFileDescriptor(pfd.fileDescriptor, "flac")
+                            }
+                            else -> null
+                        }
+                    }.getOrNull()
+                    if (tags != null) {
+                        val mqaInfo = if (tags.isMqa) true to tags.mqaOriginalSampleRateHz else false to null
+                        localMqaCache[mediaId] = mqaInfo
+                        mqaUpdated = mqaInfo.first
+                    }
+                }
+            }
+
             if (kbps != null && kbps > 0) {
                 localBitrateCache[mediaId] = kbps
+            }
+            if ((kbps != null && kbps > 0) || mqaUpdated) {
                 withContext(Dispatchers.Main) {
                     if (player?.currentMediaItem?.mediaId == mediaId) {
                         publishNerdStats()
@@ -297,6 +348,21 @@ internal class NerdStatsPublisher(
                 }
             }
         }
+    }
+
+    private fun extractMqaFromFormat(format: Format?): Pair<Boolean, Int?> {
+        val metadata = format?.metadata ?: return false to null
+        val comments = HashMap<String, String>(4)
+        for (i in 0 until metadata.length()) {
+            val entry = metadata.get(i)
+            if (entry is VorbisComment) {
+                val key = entry.key.uppercase(java.util.Locale.ROOT)
+                if (key == "MQAENCODER" || key == "ENCODER" || key == "ORIGINALSAMPLERATE") {
+                    comments[key] = entry.value
+                }
+            }
+        }
+        return if (comments.isEmpty()) false to null else FastAudioTagReader.parseMqaInfo(comments)
     }
 
     fun publishNerdStats() {
@@ -335,6 +401,15 @@ internal class NerdStatsPublisher(
                     ?: Pair(null, TelemetryProvenance.UNKNOWN)
         }
 
+        val (formatMqa, formatMqaRate) = extractMqaFromFormat(format)
+        val cachedMqa = mediaId?.let { localMqaCache[it] }
+        val isMqa = formatMqa || cachedMqa?.first == true
+        val mqaOriginalSampleRateHz = if (isMqa) {
+            formatMqaRate ?: cachedMqa?.second
+        } else {
+            null
+        }
+
         NerdStats.publish(NerdStats.Snapshot(
             mimeType = dsd?.let { "audio/$it" } ?: format?.sampleMimeType,
             bitrateKbps = bitrate,
@@ -351,6 +426,8 @@ internal class NerdStatsPublisher(
                 else -> null
             },
             mediaId = mediaId,
+            isMqa = isMqa,
+            mqaOriginalSampleRateHz = mqaOriginalSampleRateHz,
         ), expectedGeneration = generation)
     }
 

@@ -74,7 +74,7 @@ class UsbdacSessionHostTest {
         assertEquals(30, config.busQueueMs)
         assertEquals(15, config.transfersInFlight)
         assertEquals(2_000, config.transferPeriodUs)
-        assertFalse(config.captureFeedbackTrace)
+        assertTrue(config.captureFeedbackTrace)
         assertFalse(config.adaptiveQueue)
     }
 
@@ -366,10 +366,9 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun desiredNativeLogLevelUsesDebugForDebugBuildOrTraceCaptureAndWarnOtherwise() {
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = true, captureEnabled = false))
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = true))
-        assertEquals(UsbdacSessionHost.LOG_LEVEL_WARN, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false, captureEnabled = false))
+    fun desiredNativeLogLevelUsesDebugOnlyForDebugBuildAndWarnForRelease() {
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_DEBUG, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = true))
+        assertEquals(UsbdacSessionHost.LOG_LEVEL_WARN, UsbdacSessionHost.desiredNativeLogLevel(isDebugBuild = false))
     }
 
     @Test
@@ -448,5 +447,135 @@ class UsbdacSessionHostTest {
             ),
         )
         assertTrue(withoutHint.deductions.any { it.label == "DSD converted to PCM" })
+    }
+
+    @Test
+    fun autoDsdOnlyAutoSelectsDopWhenExplicitDopAltIsAdvertised() {
+        val dopAlt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 3,
+            endpointAddress = 0x01,
+            format = AltFormat.DOP,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = emptyList(),
+            sampleRates = listOf(176_400, 352_800),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 776,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.Adaptive,
+        )
+        // Explicit AltFormat.DOP -> AUTO safely picks DoP when Native DSD is absent.
+        val explicitDopCaps = caps(
+            nativeDsdRates = emptyList(),
+            supportsDop = true,
+            dopMaxRate = 5_644_800,
+            altSettings = listOf(dopAlt),
+        )
+        assertEquals(
+            DsdTransportMode.DOP,
+            UsbdacSessionHost.resolveDsdMode(explicitDopCaps, 2_822_400, 2, UsbDsdMode.AUTO),
+        )
+        // Native DSD64 only + generic PCM supportsDop (no AltFormat.DOP) -> DSD128 stays NONE in AUTO (never static).
+        val nativeOnlyCaps = caps(
+            nativeDsdRates = listOf(2_822_400),
+            supportsDop = true,
+            dopMaxRate = 5_644_800,
+            altSettings = emptyList(),
+        )
+        assertEquals(
+            DsdTransportMode.NONE,
+            UsbdacSessionHost.resolveDsdMode(nativeOnlyCaps, 5_644_800, 2, UsbDsdMode.AUTO),
+        )
+        assertEquals(
+            DsdTransportMode.DOP,
+            UsbdacSessionHost.resolveDsdMode(nativeOnlyCaps, 5_644_800, 2, UsbDsdMode.DOP),
+        )
+    }
+
+    @Test
+    fun persistedDsdCapabilitiesTagsCompatModeAndDefaultsLegacyEntriesToStandard() {
+        val legacy = PersistedDsdCapabilities.decode("ch=2;native=2822400;dop=5644800")!!
+        assertEquals(UsbCompatibilityMode.STANDARD, legacy.compatibilityMode)
+        assertFalse(legacy.explicitDop)
+
+        val extended = PersistedDsdCapabilities(
+            channels = setOf(2),
+            nativeDsdBitRates = setOf(2_822_400, 5_644_800),
+            dopMaxDsdBitRate = 5_644_800,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+            explicitDop = true,
+        )
+        val roundTrip = PersistedDsdCapabilities.decode(extended.encode())!!
+        assertEquals(extended, roundTrip)
+    }
+
+    @Test
+    fun supportsExactPcmStateMarksDynamicUac2AndUntriedUac3AsUncertain() {
+        val dynamicAlt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = emptyList(),
+            sampleRates = emptyList(),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 776,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.Adaptive,
+        )
+        assertEquals(
+            ExactPcmSupport.UNCERTAIN,
+            UsbdacSessionHost.supportsExactPcmState(
+                caps(altSettings = listOf(dynamicAlt)),
+                rate = 44_100,
+                channels = 2,
+                sourceBits = 24,
+            ),
+        )
+        val uac3Fixed48 = caps(altSettings = emptyList()).copy(uacVersion = UacVersion.V3, supportsPcm = false)
+        assertEquals(
+            ExactPcmSupport.UNCERTAIN,
+            UsbdacSessionHost.supportsExactPcmState(
+                uac3Fixed48,
+                rate = 96_000,
+                channels = 2,
+                sourceBits = 24,
+                allowUac3LegacyFallback = true,
+            ),
+        )
+        assertEquals(
+            ExactPcmSupport.UNSUPPORTED,
+            UsbdacSessionHost.supportsExactPcmState(
+                uac3Fixed48,
+                rate = 96_000,
+                channels = 2,
+                sourceBits = 24,
+                allowUac3LegacyFallback = false,
+            ),
+        )
+    }
+
+    @Test
+    fun exclusiveUnavailableMapsToTransientRetrySameAndFailureKindMatchesStreamMapper() {
+        val mapped = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.EXCLUSIVE_UNAVAILABLE, "in use"),
+            claimed = false,
+        )
+        assertEquals(FailureKind.IO, mapped.kind)
+        assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, mapped.message)
+        assertTrue(mapped.retrySame)
+        assertEquals(
+            UsbdacSessionHost.failureKindFor(DacErrorCode.CLOCK_UNVERIFIED),
+            UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock")).kind,
+        )
     }
 }

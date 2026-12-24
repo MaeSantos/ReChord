@@ -1385,9 +1385,6 @@
     <string name="home_trending">인기 급상승</string>
     <string name="diagnostics">진단</string>
     <string name="export_diagnostic_log">진단 로그 내보내기</string>
-    <string name="usb_feedback_trace_title">USB 피드백 추적 기록</string>
-    <string name="usb_feedback_trace_subtitle">다음 진단 로그 내보내기를 위해 USB 클럭 및 타이밍 세부 정보를 기록합니다</string>
-    <string name="usb_feedback_trace_ready">추적 기록됨 — 내보내기 준비 완료</string>
     <string name="diagnostic_report_error">진단 보고서를 열거나 내보낼 수 없습니다.</string>
     <string name="now_playing_layout">재생 화면 레이아웃</string>
     <string name="settings_app_appearance">앱 외관</string>
@@ -1928,6 +1925,13 @@
     <string name="playback_group_queue_behavior">재생목록 및 동작</string>
     <string name="usb_group_output_volume">출력 및 볼륨</string>
     <string name="usb_group_driver_precision">드라이버 및 정밀도</string>
+    <string name="audio_output_builtin_dac">내장 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC 샘플레이트에 맞추기</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB 다시 시도</string>
+    <string name="bit_perfect_action_try_dop">이 DAC에서 DoP 시도</string>
+    <string name="bit_perfect_action_try_dop_subtitle">이 DAC를 DSD over PCM으로 전환 (먼저 볼륨을 낮추세요)</string>
+    <string name="usb_dop_confirm_title">이 DAC에서 DoP를 시도할까요?</string>
+    <string name="usb_dop_confirm_message">먼저 볼륨을 낮추세요. DoP는 24비트 PCM 스트림 안에 DSD를 전송합니다. 이 DAC가 PCM만 지원하면 큰 잡음이 날 수 있으며, 이 경우 USB DSD 설정을 자동 또는 PCM으로 되돌려야 합니다.</string>
     <string name="usb_group_direct_tuning">Direct USB 세부 설정</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin 서버의 음악</string>
@@ -1937,4 +1941,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">연결 해제</string>
     <string name="jellyfin_test_failed">연결할 수 없습니다: %1$s</string>
+    <string name="built_in_dac_mode_title">헤드폰 잭 감지</string>
+    <string name="built_in_dac_mode_auto">자동</string>
+    <string name="built_in_dac_mode_jack">잭</string>
+    <string name="built_in_dac_mode_speaker">스피커</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">자동 (감지됨: 유선 잭) · 헤드폰 잭이 직접 감지됩니다. 폰 스피커로 잘못 표시될 때만 변경하세요.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">자동 (감지됨: 내장 잭) · 일반 스피커가 있는 기기라면 스피커로 전환하세요.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">자동 (감지됨: 스피커) · 음악 플레이어의 헤드폰 출력이 폰 스피커로 표시되면 잭을 선택하세요.</string>
+    <string name="built_in_dac_mode_subtitle_jack">내장 출력을 유선 헤드폰 잭으로 처리합니다. 플레이어의 헤드폰 출력이 스피커로 표시될 때 선택하세요.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">헤드폰이 연결되지 않았을 때 내장 출력을 일반 스피커로 처리합니다.</string>
 </resources>

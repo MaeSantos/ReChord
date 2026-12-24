@@ -1533,9 +1533,6 @@
     <string name="home_trending">Tendances</string>
     <string name="diagnostics">Diagnostic</string>
     <string name="export_diagnostic_log">Exporter le journal de diagnostic</string>
-    <string name="usb_feedback_trace_title">Capturer la trace de retour USB</string>
-    <string name="usb_feedback_trace_subtitle">Enregistrer les détails d\'horloge et de synchronisation USB pour le prochain export</string>
-    <string name="usb_feedback_trace_ready">Trace capturée — prête à exporter</string>
     <string name="diagnostic_report_error">Impossible d’ouvrir ou d’exporter le rapport de diagnostic.</string>
     <string name="now_playing_layout">Disposition du lecteur</string>
     <string name="settings_app_appearance">Apparence de l\'app</string>
@@ -2082,6 +2079,13 @@
     <string name="playback_group_queue_behavior">File d\'attente et comportement</string>
     <string name="usb_group_output_volume">Sortie et volume</string>
     <string name="usb_group_driver_precision">Pilote et précision</string>
+    <string name="audio_output_builtin_dac">DAC intégré</string>
+    <string name="bit_perfect_action_match_dac_rate">Adapter la fréquence au DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Réessayer USB direct</string>
+    <string name="bit_perfect_action_try_dop">Essayer DoP sur ce DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Passer ce DAC en DSD sur PCM (baissez le volume d\'abord)</string>
+    <string name="usb_dop_confirm_title">Essayer DoP sur ce DAC ?</string>
+    <string name="usb_dop_confirm_message">Baissez d\'abord le volume. DoP envoie le DSD dans un flux PCM 24 bits : si ce DAC ne gère que le PCM, vous entendrez un fort souffle et devrez remettre DSD sur USB sur Auto ou PCM.</string>
     <string name="usb_group_direct_tuning">Réglages USB direct</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Musique sur votre serveur Jellyfin</string>
@@ -2091,4 +2095,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Déconnecter</string>
     <string name="jellyfin_test_failed">Connexion impossible : %1$s</string>
+    <string name="built_in_dac_mode_title">Détection de la prise casque</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Prise</string>
+    <string name="built_in_dac_mode_speaker">Haut-parleur</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Détecté : Prise filaire) · Votre prise casque est détectée directement. Modifiez uniquement si elle apparaît comme Haut-parleur.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Détecté : Prise intégrée) · Choisissez Haut-parleur si cet appareil possède un haut-parleur classique.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Détecté : Haut-parleur) · Choisissez Prise si la sortie casque de votre baladeur apparaît comme Haut-parleur.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Traite la sortie intégrée comme une prise casque filaire. Utile si votre baladeur affiche sa sortie comme Haut-parleur.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Traite la sortie intégrée comme un haut-parleur classique lorsqu\'aucun casque n\'est branché.</string>
 </resources>

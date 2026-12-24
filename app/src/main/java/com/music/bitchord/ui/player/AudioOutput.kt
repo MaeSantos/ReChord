@@ -19,11 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.R
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
@@ -81,12 +84,13 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val newest by AudioRouting.newest.collectAsStateWithLifecycle()
+    val builtInDacMode by AppSettings.builtInDacMode.collectAsStateWithLifecycle()
     // Direct USB taking or leaving the DAC changes which rows exist.
     val directUsb by remember {
         BitPerfectOutput.status.map { it.dacOutputVerified || it.openingUsb }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = BitPerfectOutput.status.value.dacOutputVerified)
 
-    DisposableEffect(manager, selectedId, newest, directUsb, lifecycle) {
+    DisposableEffect(manager, selectedId, newest, builtInDacMode, directUsb, lifecycle) {
         fun refresh() {
             outputs = AudioRouting.outputs(manager)
         }
@@ -139,23 +143,24 @@ internal fun rememberAndroidAudioOutputs(): List<AudioOutputDevice> {
         }
     }
 
+    val builtInDacLabel = stringResource(R.string.audio_output_builtin_dac)
     // Only overridden once the pipeline has named a device this list actually
     // has a row for — early in the service's life, before anything has been
     // resolved once, [pipelineActiveId] is null and the list keeps the answer
     // [AudioRouting.outputs] already marked.
-    return remember(outputs, pipelineActiveId) {
+    return remember(outputs, pipelineActiveId, builtInDacLabel) {
         val holdsDac = outputs.any { it.id == AudioRouting.HELD_USB_ID }
         if (!holdsDac && pipelineActiveId != null && outputs.any { it.id == pipelineActiveId }) {
             outputs.map { it.copy(isActive = it.id == pipelineActiveId) }
         } else {
             outputs
-        }.map { it.toOutputDevice() }
+        }.map { it.toOutputDevice(builtInDacLabel) }
     }
 }
 
-private fun AudioRouting.Device.toOutputDevice() = AudioOutputDevice(
+private fun AudioRouting.Device.toOutputDevice(builtInDacLabel: String) = AudioOutputDevice(
     id = id,
-    name = name,
+    name = if (isBuiltInDap && name.isBlank()) builtInDacLabel else name,
     kind = when (kind) {
         AudioRouting.Kind.PHONE -> AudioOutputKind.PHONE
         AudioRouting.Kind.WIRED -> AudioOutputKind.WIRED

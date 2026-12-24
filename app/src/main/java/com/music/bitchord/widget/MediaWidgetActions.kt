@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.music.bitchord.playback.ACTION_AWAIT_INITIAL_RESTORE
 import com.music.bitchord.playback.ACTION_TOGGLE_FAVORITE
 import com.music.bitchord.playback.ACTION_TOGGLE_SHUFFLE
 import com.music.bitchord.playback.PlaybackService
@@ -54,15 +55,30 @@ class MediaWidgetActions : BroadcastReceiver() {
 
         future.addListener(
             {
-                runCatching { future.get() }.getOrNull()?.let { controller ->
-                    runCatching { controller.execute(action) }
+                val controller = runCatching { future.get() }.getOrNull()
+                if (controller == null) {
+                    handler.postDelayed(::release, SETTLE_MS)
+                    return@addListener
                 }
-                // Not released on the spot. The command has been sent, but the
-                // service still has a stream to resolve before it goes foreground
-                // and can hold itself up; dropping the last binding inside that
-                // window is how a tap on play ends with a service that shut down
-                // instead of one that started playing.
-                handler.postDelayed(::release, SETTLE_MS)
+                if (controller.mediaItemCount > 0) {
+                    runCatching { controller.execute(action) }
+                    handler.postDelayed(::release, SETTLE_MS)
+                } else {
+                    // Cold-start queue restoration runs off the main thread in PlaybackService;
+                    // wait for it to commit before executing the widget command so taps work
+                    // immediately after process death.
+                    val awaitFuture = controller.sendCustomCommand(
+                        SessionCommand(ACTION_AWAIT_INITIAL_RESTORE, Bundle.EMPTY),
+                        Bundle.EMPTY,
+                    )
+                    awaitFuture.addListener(
+                        {
+                            runCatching { controller.execute(action) }
+                            handler.postDelayed(::release, SETTLE_MS)
+                        },
+                        ContextCompat.getMainExecutor(app),
+                    )
+                }
             },
             ContextCompat.getMainExecutor(app),
         )

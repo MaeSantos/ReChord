@@ -1489,9 +1489,6 @@
     <string name="home_trending">Trendler</string>
     <string name="diagnostics">Tanılama</string>
     <string name="export_diagnostic_log">Tanılama günlüğünü dışa aktar</string>
-    <string name="usb_feedback_trace_title">USB geri bildirim izini yakala</string>
-    <string name="usb_feedback_trace_subtitle">Bir sonraki tanılama günlüğü dışa aktarımı için USB saat ve zamanlama ayrıntılarını kaydet</string>
-    <string name="usb_feedback_trace_ready">İz yakalandı — dışa aktarmaya hazır</string>
     <string name="diagnostic_report_error">Tanılama raporu açılamadı veya dışa aktarılamadı.</string>
     <string name="now_playing_layout">Şimdi çalıyor düzeni</string>
     <string name="settings_app_appearance">Uygulama Görünümü</string>
@@ -2038,6 +2035,13 @@
     <string name="playback_group_queue_behavior">Sıra ve Davranış</string>
     <string name="usb_group_output_volume">Çıkış ve Ses Düzeyi</string>
     <string name="usb_group_driver_precision">Sürücü ve Hassasiyet</string>
+    <string name="audio_output_builtin_dac">Dahili DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC örnekleme hızına uydur</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB\'yi yeniden dene</string>
+    <string name="bit_perfect_action_try_dop">Bu DAC\'ta DoP dene</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Bu DAC\'ı DSD over PCM moduna geçir (önce sesi kısın)</string>
+    <string name="usb_dop_confirm_title">Bu DAC\'ta DoP denensin mi?</string>
+    <string name="usb_dop_confirm_message">Önce ses seviyesini düşürün. DoP, DSD\'yi 24-bit PCM akışı içinde gönderir — bu DAC yalnızca PCM destekliyorsa yüksek parazit duyarsınız; bu durumda USB üzerinden DSD\'yi Otomatik veya PCM\'ye geri alın.</string>
     <string name="usb_group_direct_tuning">Direct USB İnce Ayarı</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin sunucunuzdaki müzikler</string>
@@ -2047,4 +2051,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Bağlantıyı kes</string>
     <string name="jellyfin_test_failed">Bağlanılamadı: %1$s</string>
+    <string name="built_in_dac_mode_title">Kulaklık jakı algılama</string>
+    <string name="built_in_dac_mode_auto">Oto</string>
+    <string name="built_in_dac_mode_jack">Jak</string>
+    <string name="built_in_dac_mode_speaker">Hoparlör</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Oto (Algılanan: Kablolu jak) · Kulaklık jakınız doğrudan algılanıyor. Yalnızca Telefon Hoparlörü görünüyorsa değiştirin.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Oto (Algılanan: Dahili jak) · Bu cihazda normal hoparlör varsa Hoparlör seçin.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Oto (Algılanan: Hoparlör) · Müzik çalarınızın kulaklık çıkışı Telefon Hoparlörü görünüyorsa Jak seçin.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Dahili çıkışı kablolu kulaklık jakı olarak kullanır. Müzik çalarınız çıkışı Hoparlör olarak gösteriyorsa bunu seçin.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Kulaklık takılı değilken dahili çıkışı normal hoparlör olarak kullanır.</string>
 </resources>
