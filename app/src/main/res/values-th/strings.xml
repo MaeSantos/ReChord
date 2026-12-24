@@ -1510,9 +1510,6 @@
     <string name="home_trending">กำลังมาแรง</string>
     <string name="diagnostics">การวินิจฉัย</string>
     <string name="export_diagnostic_log">ส่งออกบันทึกการวินิจฉัย</string>
-    <string name="usb_feedback_trace_title">บันทึกข้อมูลจังหวะสัญญาณ USB</string>
-    <string name="usb_feedback_trace_subtitle">บันทึกรายละเอียดนาฬิกาและเวลา USB สำหรับการส่งออกบันทึกการวินิจฉัยครั้งถัดไป</string>
-    <string name="usb_feedback_trace_ready">บันทึกข้อมูลแล้ว — พร้อมส่งออก</string>
     <string name="diagnostic_report_error">ไม่สามารถเปิดหรือส่งออกรายงานการวินิจฉัยได้</string>
     <string name="now_playing_layout">รูปแบบหน้ากำลังเล่น</string>
     <string name="settings_app_appearance">รูปลักษณ์แอป</string>
@@ -2053,6 +2050,13 @@
     <string name="playback_group_queue_behavior">คิวและพฤติกรรม</string>
     <string name="usb_group_output_volume">เอาต์พุตและระดับเสียง</string>
     <string name="usb_group_driver_precision">ไดรเวอร์และความละเอียด</string>
+    <string name="audio_output_builtin_dac">DAC ในตัว</string>
+    <string name="bit_perfect_action_match_dac_rate">ปรับอัตราสุ่มให้ตรงกับ DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">ลอง Direct USB อีกครั้ง</string>
+    <string name="bit_perfect_action_try_dop">ลองใช้ DoP กับ DAC นี้</string>
+    <string name="bit_perfect_action_try_dop_subtitle">สลับ DAC นี้เป็น DSD over PCM (ลดระดับเสียงก่อน)</string>
+    <string name="usb_dop_confirm_title">ลองใช้ DoP กับ DAC นี้หรือไม่?</string>
+    <string name="usb_dop_confirm_message">ลดระดับเสียงก่อน DoP ส่ง DSD ภายในสตรีม PCM 24 บิต — หาก DAC นี้รองรับเฉพาะ PCM คุณจะได้ยินเสียงซ่าดังและควรเปลี่ยน DSD ผ่าน USB กลับเป็นอัตโนมัติหรือ PCM</string>
     <string name="usb_group_direct_tuning">ปรับแต่ง Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">เพลงบนเซิร์ฟเวอร์ Jellyfin ของคุณ</string>
@@ -2062,4 +2066,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">ยกเลิกการเชื่อมต่อ</string>
     <string name="jellyfin_test_failed">ไม่สามารถเชื่อมต่อได้: %1$s</string>
+    <string name="built_in_dac_mode_title">การตรวจจับช่องหูฟัง</string>
+    <string name="built_in_dac_mode_auto">อัตโนมัติ</string>
+    <string name="built_in_dac_mode_jack">ช่องหูฟัง</string>
+    <string name="built_in_dac_mode_speaker">ลำโพง</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">อัตโนมัติ (ตรวจพบ: ช่องหูฟังแบบมีสาย) · ตรวจพบช่องหูฟังโดยตรง เปลี่ยนเฉพาะเมื่อแสดงเป็นลำโพงโทรศัพท์</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">อัตโนมัติ (ตรวจพบ: ช่องหูฟังในตัว) · เปลี่ยนเป็นลำโพงหากอุปกรณ์นี้มีลำโพงปกติ</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">อัตโนมัติ (ตรวจพบ: ลำโพง) · เลือกช่องหูฟังหากเครื่องเล่นเพลงของคุณแสดงช่องหูฟังเป็นลำโพงโทรศัพท์</string>
+    <string name="built_in_dac_mode_subtitle_jack">ถือว่าเอาต์พุตในตัวเป็นช่องหูฟังแบบมีสาย เลือกตัวเลือกนี้หากเครื่องเล่นเพลงแสดงเป็นลำโพง</string>
+    <string name="built_in_dac_mode_subtitle_speaker">ถือว่าเอาต์พุตในตัวเป็นลำโพงปกติเมื่อไม่ได้เสียบหูฟัง</string>
 </resources>

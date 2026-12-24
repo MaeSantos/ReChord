@@ -165,22 +165,36 @@ object AudioFidelity {
         }
 
         if (inputs.verifiedTransportActive) {
+            val inputBits = inputs.sourceBits?.takeIf { it > 0 }
+            val sinkBits = inputs.outputBits?.takeIf { it > 0 }
+            val rateChanged = !rawDsdActive &&
+                inputs.sourceRateHz?.let { it > 0 } == true &&
+                inputs.outputRateHz?.let { it > 0 } == true &&
+                inputs.sourceRateHz != inputs.outputRateHz
+            val depthReduced = !rawDsdActive && inputBits != null && sinkBits != null && sinkBits < inputBits
             if (!verifiedPath) {
-                deductions += Deduction(
-                    if (inputs.dacLimited) "DAC required format conversion"
-                    else "Transport reports altered PCM samples",
-                    NARROW_ENCODING_POINTS,
-                )
-            }
-            if (!rawDsdActive) {
-                val inputBits = inputs.sourceBits?.takeIf { it > 0 }
-                val sinkBits = inputs.outputBits?.takeIf { it > 0 }
-                if (inputBits != null && sinkBits != null && sinkBits < inputBits && !inputs.dacLimited) {
-                    deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+                if (inputs.dacLimited) {
+                    // When a DAC only required sample-rate conversion (e.g. 44.1 -> 48 kHz
+                    // while preserving 24-bit depth), the resampling deduction below already
+                    // accounts for it; avoid double-penalizing as a bit-depth reduction.
+                    if (depthReduced || !rateChanged) {
+                        deductions += Deduction("DAC required format conversion", NARROW_ENCODING_POINTS)
+                    }
+                } else {
+                    deductions += Deduction("Transport reports altered PCM samples", NARROW_ENCODING_POINTS)
                 }
             }
+            if (!rawDsdActive && depthReduced && !inputs.dacLimited) {
+                deductions += Deduction("DAC output precision is narrower than decoded PCM", NARROW_ENCODING_POINTS)
+            }
         } else {
-            if (inputs.dspAvailable && inputs.outputExactKnown && !inputs.outputExact) {
+            val inputBits = inputs.sourceBits?.takeIf { it > 0 }
+            val sinkBits = inputs.outputBits?.takeIf { it > 0 }
+            val decoderOrSinkTruncated = !inputs.dsd &&
+                inputBits != null &&
+                sinkBits != null &&
+                sinkBits < inputBits
+            if (inputs.dspAvailable && inputs.outputExactKnown && (!inputs.outputExact || decoderOrSinkTruncated)) {
                 deductions += Deduction("Output cannot preserve decoded PCM precision", NARROW_ENCODING_POINTS)
             }
             if (inputs.routeKind == AudioRouting.Kind.BLUETOOTH) {

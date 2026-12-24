@@ -1470,9 +1470,6 @@
     <string name="home_trending">Di tendenza</string>
     <string name="diagnostics">Diagnostica</string>
     <string name="export_diagnostic_log">Esporta registro di diagnostica</string>
-    <string name="usb_feedback_trace_title">Acquisisci traccia feedback USB</string>
-    <string name="usb_feedback_trace_subtitle">Registra i dettagli di clock e temporizzazione USB per la prossima esportazione</string>
-    <string name="usb_feedback_trace_ready">Traccia acquisita — pronta per l\'esportazione</string>
     <string name="diagnostic_report_error">Impossibile aprire o esportare il rapporto di diagnostica.</string>
     <string name="now_playing_layout">Layout del lettore</string>
     <string name="settings_app_appearance">Aspetto dell\'app</string>
@@ -2019,6 +2016,13 @@
     <string name="playback_group_queue_behavior">Coda e comportamento</string>
     <string name="usb_group_output_volume">Uscita e volume</string>
     <string name="usb_group_driver_precision">Driver e precisione</string>
+    <string name="audio_output_builtin_dac">DAC integrato</string>
+    <string name="bit_perfect_action_match_dac_rate">Adatta frequenza al DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Riprova Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Prova DoP su questo DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Passa questo DAC a DSD su PCM (abbassa prima il volume)</string>
+    <string name="usb_dop_confirm_title">Provare DoP su questo DAC?</string>
+    <string name="usb_dop_confirm_message">Abbassa prima il volume. DoP invia DSD dentro un flusso PCM a 24 bit: se questo DAC supporta solo PCM sentirai forte rumore e dovrai riportare DSD su USB su Auto o PCM.</string>
     <string name="usb_group_direct_tuning">Regolazione Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Musica sul tuo server Jellyfin</string>
@@ -2028,4 +2032,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Disconnetti</string>
     <string name="jellyfin_test_failed">Impossibile connettersi: %1$s</string>
+    <string name="built_in_dac_mode_title">Rilevamento jack cuffie</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Jack</string>
+    <string name="built_in_dac_mode_speaker">Altoparlante</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Rilevato: Jack cablato) · Il jack cuffie è rilevato direttamente. Cambia solo se appare come Altoparlante telefono.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Rilevato: Jack integrato) · Passa ad Altoparlante se questo dispositivo ha un normale altoparlante.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Rilevato: Altoparlante) · Scegli Jack se l\'uscita cuffie del tuo lettore appare come Altoparlante telefono.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Tratta l\'uscita integrata come un jack cuffie cablato. Sceglilo se il lettore mostra l\'uscita come Altoparlante.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Tratta l\'uscita integrata come un normale altoparlante quando non ci sono cuffie collegate.</string>
 </resources>

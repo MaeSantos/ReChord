@@ -17,6 +17,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import com.music.bitchord.playback.AudioRouting
 import java.nio.ByteBuffer
 
 /** How a Direct PCM track is steered to its device. */
@@ -93,7 +94,12 @@ internal class DirectAudioTrackTransport private constructor(
                 DirectRouting.PINNED -> routed.id == device.id
                 DirectRouting.USB -> routed.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                     routed.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                DirectRouting.REQUESTED, DirectRouting.SYSTEM -> ExclusiveTransport.isWiredHiResDevice(routed)
+                DirectRouting.REQUESTED, DirectRouting.SYSTEM ->
+                    if (AudioRouting.isExplicitWiredType(device.type)) {
+                        AudioRouting.isExplicitWiredType(routed.type)
+                    } else {
+                        routed.id == device.id || AudioRouting.isBuiltInDapCandidate(routed.type)
+                    }
             }
         },
         progressTimeoutMs = progressTimeoutMs,
@@ -307,6 +313,10 @@ internal class DirectAudioTrackTransport private constructor(
          * threshold so Android does not auto-inject `FLAG_DEEP_BUFFER` (which steers linear PCM
          * onto the `deep_buffer` mixer instead of `direct_pcm`), while still respecting [minimumBytes]
          * and frame alignment.
+         *
+         * When a DAP HAL's own minimum already exceeds 100 ms (e.g. HiBy R4 `direct_pcm` at
+         * 200-284 ms), staying at `1x minAligned` gives no deep-buffer benefit and starves
+         * DMA double-buffering, so this branch uses `maxOf(2x minAligned, 500 ms)` instead.
          */
         internal fun directBufferBytes(rate: Int, frameBytes: Int, minimumBytes: Int): Int {
             val frame = frameBytes.toLong().coerceAtLeast(1L)
@@ -317,12 +327,16 @@ internal class DirectAudioTrackTransport private constructor(
             return if (minAligned <= maxBelowDeepBuffer) {
                 minOf(maxOf(minAligned * 2L, targetBytes), maxBelowDeepBuffer).toInt()
             } else {
-                minAligned.toInt()
+                val comfortableBytes = ((rate.toLong() * LARGE_MIN_BUFFER_TARGET_MS / 1_000L) * frame)
+                val doubled = maxOf(minAligned * 2L, comfortableBytes)
+                val maxAligned = (Int.MAX_VALUE.toLong() / frame) * frame
+                minOf(doubled, maxAligned).toInt()
             }
         }
 
         private const val DEEP_BUFFER_THRESHOLD_MS = 100L
         private const val DIRECT_BUFFER_TARGET_MS = 90L
+        private const val LARGE_MIN_BUFFER_TARGET_MS = 500L
 
         /**
          * `AudioTrack.getPerformanceMode()` reads the granted native output flags (`mFlags = output.flags`

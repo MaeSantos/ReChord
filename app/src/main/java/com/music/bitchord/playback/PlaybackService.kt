@@ -340,9 +340,9 @@ class PlaybackService : MediaLibraryService() {
 
     private val bluetoothLoss = BluetoothLossGuard(
         outputListed = { kind ->
+            val allOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
-                audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    ?.any { AudioRouting.kindOf(it.type) == kind } == true
+                allOutputs?.any { AudioRouting.kindOf(it, allOutputs) == kind } == true
         },
         pause = {
             playerRebuilder.onPlayIntent(false)

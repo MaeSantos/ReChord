@@ -206,6 +206,17 @@ class OutputDiagnosticsTest {
         assertEquals(DirectUsbBlockReason.MULTICHANNEL, resolve(channels = 6))
         assertEquals(DirectUsbBlockReason.TEMPORARY_HOLD, resolve(hold = true))
         assertEquals(DirectUsbBlockReason.UNSUPPORTED_FORMAT, resolve(skips = listOf(SkipReason.UNSUPPORTED)))
+        // Wired/built-in jack with no USB DAC attached must never show a "Direct USB waiting" banner.
+        assertNull(
+            resolve(
+                effective = BitPerfectMode.DAP_EXCLUSIVE,
+                newest = AudioRouting.Kind.WIRED,
+                hasDirect = false,
+                hasAndroidUsb = false,
+                hasWired = true,
+                skips = listOf(SkipReason.UNSUPPORTED),
+            ),
+        )
     }
 
     @Test
@@ -277,9 +288,9 @@ class OutputDiagnosticsTest {
     @Test
     fun feedbackTraceRetainsLatestNonEmptyJsonAcrossDisconnectsAndAppearsInUsbSection() {
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
-        assertFalse(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals(null, com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":96000}")
-        assertTrue(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals("{\"rate\":96000}", com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         // Null/blank after disconnect must not wipe a previously captured trace.
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(null)
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("   ")
@@ -289,6 +300,19 @@ class OutputDiagnosticsTest {
         assertTrue(section.contains("{\"rate\":96000}"))
         // Crash section (includePrevious = false) omits the verbose feedback JSON.
         assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("USB feedback trace (JSON)"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
+
+    @Test
+    fun failureFeedbackTraceSurvivesLaterHealthySessionTrace() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"fault\":\"lost\"}", isFailure = true)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":48000}", isFailure = false)
+        val section = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = true)
+        assertTrue(section.contains("USB feedback trace (last failure)"))
+        assertTrue(section.contains("{\"fault\":\"lost\"}"))
+        assertTrue(section.contains("USB feedback trace (JSON)"))
+        assertTrue(section.contains("{\"rate\":48000}"))
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
     }
 }

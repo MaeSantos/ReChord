@@ -58,6 +58,7 @@ internal object UsbDirectDevices {
     private var requestedFromForeground: Boolean = false
     private val declined = HashSet<Int>()
     private val descriptors = HashMap<Int, ByteArray>()
+    private val describePlaybackCache = HashMap<Int, Boolean>()
     private var resumedActivityRef: WeakReference<Activity>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPrompt: Runnable? = null
@@ -113,6 +114,7 @@ internal object UsbDirectDevices {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     synchronized(this@UsbDirectDevices) {
                         descriptors.remove(device.deviceId)
+                        describePlaybackCache.remove(device.deviceId)
                         declined.remove(device.deviceId)
                         if (requestedDeviceId == device.deviceId) {
                             requestedDeviceId = null
@@ -196,7 +198,22 @@ internal object UsbDirectDevices {
                 if (ep.direction == UsbConstants.USB_DIR_OUT) hasIsoOut = true else hasIsoIn = true
             }
         }
-        return hasAudioStreaming && (hasIsoOut || !hasIsoIn)
+        if (hasAudioStreaming && (hasIsoOut || !hasIsoIn)) return true
+        if (hasAudioStreaming && hasIsoIn) return false
+        // Multi-configuration UAC3 BADD or vendor-class DACs may expose playback on a
+        // non-default configuration. Skip plain non-audio peripherals (hubs, HID, storage)
+        // unless they carry multiple configurations, and cache the descriptor check per deviceId.
+        val maybeMultiConfigOrVendor = device.configurationCount > 1 ||
+            device.deviceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+        if (!maybeMultiConfigOrVendor) return false
+        synchronized(this) {
+            describePlaybackCache[device.deviceId]?.let { return it }
+        }
+        val described = UsbdacSessionHost.describe(device) != null
+        synchronized(this) {
+            describePlaybackCache[device.deviceId] = described
+        }
+        return described
     }
 
     private fun hasIsoOutAudioEndpoint(device: UsbDevice): Boolean {

@@ -1499,9 +1499,6 @@
     <string name="home_trending">熱門趨勢</string>
     <string name="diagnostics">診斷</string>
     <string name="export_diagnostic_log">匯出診斷記錄</string>
-    <string name="usb_feedback_trace_title">擷取 USB 回饋追蹤</string>
-    <string name="usb_feedback_trace_subtitle">記錄 USB 時脈與時序詳細資料以供下次匯出診斷記錄</string>
-    <string name="usb_feedback_trace_ready">已擷取追蹤 — 可匯出</string>
     <string name="diagnostic_report_error">無法開啟或匯出診斷報告。</string>
     <string name="now_playing_layout">現正播放版面</string>
     <string name="settings_app_appearance">應用程式外觀</string>
@@ -2042,6 +2039,13 @@
     <string name="playback_group_queue_behavior">佇列與行為</string>
     <string name="usb_group_output_volume">輸出與音量</string>
     <string name="usb_group_driver_precision">驅動與精度</string>
+    <string name="audio_output_builtin_dac">內置 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">配合 DAC 取樣率</string>
+    <string name="bit_perfect_action_retry_direct_usb">重試 Direct USB</string>
+    <string name="bit_perfect_action_try_dop">在此 DAC 上嘗試 DoP</string>
+    <string name="bit_perfect_action_try_dop_subtitle">將此 DAC 切換為 DSD over PCM（請先確認音量）</string>
+    <string name="usb_dop_confirm_title">在此 DAC 上嘗試 DoP？</string>
+    <string name="usb_dop_confirm_message">請先調低音量。DoP 會在 24-bit PCM 串流中傳送 DSD——若此 DAC 僅支援 PCM，會發出較大的雜訊，屆時請將 USB DSD 切回自動或 PCM。</string>
     <string name="usb_group_direct_tuning">Direct USB 調校</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin 伺服器上的音樂</string>
@@ -2051,4 +2055,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">中斷連線</string>
     <string name="jellyfin_test_failed">無法連線：%1$s</string>
+    <string name="built_in_dac_mode_title">耳機插孔偵測</string>
+    <string name="built_in_dac_mode_auto">自動</string>
+    <string name="built_in_dac_mode_jack">耳機孔</string>
+    <string name="built_in_dac_mode_speaker">揚聲器</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">自動（已偵測：有線耳機孔）· 已直接偵測耳機插孔。僅在誤判為手機揚聲器時更改。</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">自動（已偵測：內置耳機孔）· 如果此裝置配有一般揚聲器，請切換為揚聲器。</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">自動（已偵測：揚聲器）· 如果播放器的耳機輸出顯示為手機揚聲器，請選擇耳機孔。</string>
+    <string name="built_in_dac_mode_subtitle_jack">將內置輸出視為有線耳機插孔。如果播放器將耳機輸出顯示為揚聲器，請選擇此項。</string>
+    <string name="built_in_dac_mode_subtitle_speaker">未插入耳機時，將內置輸出視為一般揚聲器。</string>
 </resources>

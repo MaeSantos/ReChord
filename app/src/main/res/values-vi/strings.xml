@@ -1444,9 +1444,6 @@
     <string name="home_trending">Thịnh hành</string>
     <string name="diagnostics">Chẩn đoán</string>
     <string name="export_diagnostic_log">Xuất nhật ký chẩn đoán</string>
-    <string name="usb_feedback_trace_title">Ghi lại dấu vết phản hồi USB</string>
-    <string name="usb_feedback_trace_subtitle">Ghi chi tiết xung nhịp và thời gian USB cho lần xuất nhật ký chẩn đoán tiếp theo</string>
-    <string name="usb_feedback_trace_ready">Đã ghi dấu vết — sẵn sàng xuất</string>
     <string name="diagnostic_report_error">Không thể mở hoặc xuất báo cáo chẩn đoán.</string>
     <string name="now_playing_layout">Bố cục trình phát</string>
     <string name="settings_app_appearance">Giao diện ứng dụng</string>
@@ -1987,6 +1984,13 @@
     <string name="playback_group_queue_behavior">Hàng đợi &amp; Hành vi</string>
     <string name="usb_group_output_volume">Đầu ra &amp; Âm lượng</string>
     <string name="usb_group_driver_precision">Trình điều khiển &amp; Độ chính xác</string>
+    <string name="audio_output_builtin_dac">DAC tích hợp</string>
+    <string name="bit_perfect_action_match_dac_rate">Khớp tần số lấy mẫu với DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Thử lại Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Thử DoP trên DAC này</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Chuyển DAC này sang DSD over PCM (giảm âm lượng trước)</string>
+    <string name="usb_dop_confirm_title">Thử DoP trên DAC này?</string>
+    <string name="usb_dop_confirm_message">Hãy giảm âm lượng trước. DoP gửi DSD bên trong luồng PCM 24-bit — nếu DAC này chỉ hỗ trợ PCM, bạn sẽ nghe thấy tiếng nhiễu lớn và nên chuyển DSD qua USB về Tự động hoặc PCM.</string>
     <string name="usb_group_direct_tuning">Tinh chỉnh Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Nhạc trên máy chủ Jellyfin của bạn</string>
@@ -1996,4 +2000,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Ngắt kết nối</string>
     <string name="jellyfin_test_failed">Không thể kết nối: %1$s</string>
+    <string name="built_in_dac_mode_title">Nhận diện giắc tai nghe</string>
+    <string name="built_in_dac_mode_auto">Tự động</string>
+    <string name="built_in_dac_mode_jack">Giắc</string>
+    <string name="built_in_dac_mode_speaker">Loa</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Tự động (Đã nhận: Giắc có dây) · Giắc tai nghe được nhận trực tiếp. Chỉ đổi nếu hiển thị là Loa điện thoại.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Tự động (Đã nhận: Giắc tích hợp) · Chọn Loa nếu thiết bị này có loa thông thường.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Tự động (Đã nhận: Loa) · Chọn Giắc nếu cổng tai nghe máy nghe nhạc hiển thị là Loa điện thoại.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Xem ngõ ra tích hợp là giắc tai nghe có dây. Chọn mục này nếu máy nghe nhạc báo ngõ ra là Loa.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Xem ngõ ra tích hợp là loa thông thường khi không cắm tai nghe.</string>
 </resources>

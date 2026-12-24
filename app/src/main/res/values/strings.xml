@@ -1158,8 +1158,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Otherwise such a DAC plays through normal output</string>
     <string name="usb_allow_fixed_volume_confirm_title">Play at full scale?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord can\'t set this kind of DAC\'s volume, so it plays at full scale and only the DAC\'s own knob, if it has one, controls loudness. This can be dangerously loud with sensitive headphones.</string>
-    <string name="convert_for_limited_dac">Resample above DAC limit</string>
-    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples only when a track exceeds your DAC\'s top sample rate.</string>
+    <string name="convert_for_limited_dac">Match DAC sample rate</string>
+    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples when a track\'s sample rate isn\'t supported by your DAC (such as 44.1 kHz on a 48 kHz-only dongle or rates above the DAC\'s limit).</string>
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, wired output, and precision settings</string>
     <string name="usb_dac_driver">USB DAC driver</string>
@@ -1449,9 +1449,6 @@
     <string name="home_trending">Trending</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="export_diagnostic_log">Export diagnostic log</string>
-    <string name="usb_feedback_trace_title">Capture USB feedback trace</string>
-    <string name="usb_feedback_trace_subtitle">Record USB clock and timing details for your next diagnostic log export</string>
-    <string name="usb_feedback_trace_ready">Trace captured — ready to export</string>
     <string name="diagnostic_report_error">Could not open or export the diagnostic report.</string>
     <string name="now_playing_layout">Now Playing layout</string>
     <string name="settings_app_appearance">App Appearance</string>
@@ -1918,7 +1915,7 @@
     <string name="artwork_crop_hint">Drag to reposition · Pinch to zoom</string>
     <string name="artwork_reset_crop">Reset crop</string>
     <string name="usb_dsd_mode">DSD over USB</string>
-    <string name="usb_dsd_mode_subtitle">Auto uses Native DSD when advertised, else clean 176.4 kHz PCM for safety. Pick DoP manually if your DAC supports DSD over PCM. Saved for this DAC.</string>
+    <string name="usb_dsd_mode_subtitle">Auto uses Native DSD (or advertised DoP), else clean 176.4 kHz PCM for safety. Pick DoP manually if your DAC supports DSD over PCM. Saved for this DAC.</string>
     <string name="usb_dsd_auto">Auto</string>
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
@@ -1966,5 +1963,21 @@
     <string name="playback_group_queue_behavior">Queue &amp; Behavior</string>
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Precision</string>
+    <string name="audio_output_builtin_dac">Built-in DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">Match DAC sample rate</string>
+    <string name="bit_perfect_action_retry_direct_usb">Retry Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Try DoP on this DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Switch this DAC to DSD over PCM (confirm volume first)</string>
+    <string name="usb_dop_confirm_title">Try DoP on this DAC?</string>
+    <string name="usb_dop_confirm_message">Lower your volume first. DoP sends DSD inside a 24-bit PCM stream — if this DAC only supports PCM, you will hear loud static and should switch DSD over USB back to Auto or PCM.</string>
     <string name="usb_group_direct_tuning">Direct USB Tuning</string>
+    <string name="built_in_dac_mode_title">Headphone jack detection</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Jack</string>
+    <string name="built_in_dac_mode_speaker">Speaker</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Detected: Wired jack) · Your headphone jack is detected directly. Override only if it shows as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Detected: Built-in jack) · Switch to Speaker if this device has a regular speaker.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Detected: Speaker) · Choose Jack if your music player\'s headphone output shows as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Treats the built-in output as a wired headphone jack. Choose this if your music player shows its headphone output as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Treats the built-in output as a regular speaker when no headphones are plugged in.</string>
 </resources>

@@ -1536,9 +1536,6 @@
     <string name="home_trending">Em alta</string>
     <string name="diagnostics">Diagnóstico</string>
     <string name="export_diagnostic_log">Exportar registro de diagnóstico</string>
-    <string name="usb_feedback_trace_title">Capturar rastreamento de retorno USB</string>
-    <string name="usb_feedback_trace_subtitle">Registrar detalhes de clock e temporização USB para a próxima exportação</string>
-    <string name="usb_feedback_trace_ready">Rastreamento capturado — pronto para exportar</string>
     <string name="diagnostic_report_error">Não foi possível abrir ou exportar o relatório de diagnóstico.</string>
     <string name="now_playing_layout">Layout do leitor</string>
     <string name="settings_app_appearance">Aparência do app</string>
@@ -2085,6 +2082,13 @@
     <string name="playback_group_queue_behavior">Fila e comportamento</string>
     <string name="usb_group_output_volume">Saída e volume</string>
     <string name="usb_group_driver_precision">Driver e precisão</string>
+    <string name="audio_output_builtin_dac">DAC integrado</string>
+    <string name="bit_perfect_action_match_dac_rate">Ajustar taxa ao DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Tentar Direct USB novamente</string>
+    <string name="bit_perfect_action_try_dop">Testar DoP neste DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Mudar este DAC para DSD sobre PCM (confirme o volume antes)</string>
+    <string name="usb_dop_confirm_title">Testar DoP neste DAC?</string>
+    <string name="usb_dop_confirm_message">Abaixe o volume primeiro. O DoP envia DSD dentro de um fluxo PCM de 24 bits — se este DAC aceitar apenas PCM, você ouvirá ruído alto e deverá voltar DSD por USB para Automático ou PCM.</string>
     <string name="usb_group_direct_tuning">Ajuste do Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Música no seu servidor Jellyfin</string>
@@ -2094,4 +2098,13 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Desconectar</string>
     <string name="jellyfin_test_failed">Não foi possível conectar: %1$s</string>
+    <string name="built_in_dac_mode_title">Detecção de entrada de fones</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Entrada</string>
+    <string name="built_in_dac_mode_speaker">Alto-falante</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Detectado: Entrada com fio) · Sua entrada de fones é detectada diretamente. Altere apenas se aparecer como Alto-falante.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Detectado: Entrada integrada) · Mude para Alto-falante se este dispositivo tiver um alto-falante comum.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Detectado: Alto-falante) · Escolha Entrada se a saída de fones do seu player aparecer como Alto-falante.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Trata a saída integrada como uma entrada de fones com fio. Escolha se o player exibe a saída como Alto-falante.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Trata a saída integrada como um alto-falante comum quando nenhum fone estiver conectado.</string>
 </resources>

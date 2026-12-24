@@ -427,4 +427,38 @@ class AudioFidelityTest {
         val a = AudioFidelity.assess(input(verified = true, bypass = true))
         assertEquals(100, a.score)
     }
+
+    @Test fun normalOutputDetectsDecoderTruncationFrom24BitTo16Bit() {
+        val a = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.WIRED,
+                exact = true,
+                bits = 24,
+                outputBits = 16,
+            ),
+        )
+        assertEquals(88, a.score)
+        assertEquals(AudioFidelity.Verification.MODIFIED, a.verification)
+        assertTrue(a.deductions.any { it.label == "Output cannot preserve decoded PCM precision" })
+    }
+
+    @Test fun dacLimitedRateOnlyConversionDoesNotDoublePenalizeWhenDepthPreserved() {
+        val a = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.USB,
+                verified = true,
+                exact = false,
+                bypass = true,
+                dacLimited = true,
+                rate = 44_100,
+                outputRate = 48_000,
+                bits = 24,
+                outputBits = 24,
+            ),
+        )
+        assertEquals(92, a.score)
+        assertEquals("Converted", a.outputLabel)
+        assertEquals(1, a.deductions.size)
+        assertTrue(a.deductions.first().label.startsWith("Resampled"))
+    }
 }

@@ -53,6 +53,7 @@ internal class OutputTriggers(
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            AudioRouting.refreshCarMode(context, audioManager)
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
             val addedUsb = addedDevices.any {
@@ -68,6 +69,7 @@ internal class OutputTriggers(
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            AudioRouting.refreshCarMode(context, audioManager)
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
             // Also drops a pick whose device has gone.
@@ -198,6 +200,13 @@ internal class OutputTriggers(
                 mainHandler.post { bluetoothLoss.onDirectUsbDetached() }
             }
         }
+        BitPerfectOutput.onRebuildRequested = {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                listener.request(rebuild = true)
+            } else {
+                mainHandler.post { listener.request(rebuild = true) }
+            }
+        }
         var usbAccess = BitPerfectOutput.usbAccessSignature(context)
         UsbDirectDevices.onChanged = {
             // A DAC plugged in or out while its interface is claimed shows only here.
@@ -270,6 +279,13 @@ internal class OutputTriggers(
             }
         }
         scope.launch {
+            AppSettings.builtInDacMode.drop(1).collect {
+                bluetoothLoss.resetExternal()
+                BitPerfectOutput.onBuiltInDacModeChanged(context)
+                listener.request(rebuild = true)
+            }
+        }
+        scope.launch {
             AppSettings.usbSoftwareVolume.drop(1).collect {
                 BitPerfectOutput.refreshReady(context)
                 if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
@@ -290,7 +306,6 @@ internal class OutputTriggers(
                 BitPerfectOutput.usbCompatibilityChoice.drop(1),
                 BitPerfectOutput.usbBufferProfileChoice.drop(1),
                 BitPerfectOutput.usbStrictClockChoice.drop(1),
-                BitPerfectOutput.usbFeedbackTraceEnabled.drop(1),
             ).collect {
                 if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
                     listener.request(rebuild = true)
@@ -303,6 +318,7 @@ internal class OutputTriggers(
     fun close() {
         UsbDirectDevices.onChanged = null
         BitPerfectOutput.onDirectUsbDetached = null
+        BitPerfectOutput.onRebuildRequested = null
         mainHandler.removeCallbacksAndMessages(null)
         audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         runCatching { context.unregisterReceiver(noisyReceiver) }

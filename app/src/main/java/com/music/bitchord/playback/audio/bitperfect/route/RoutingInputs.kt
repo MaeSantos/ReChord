@@ -47,6 +47,12 @@ internal data class UsbDirectSnapshot(
     /** The same two answers when the stream may be converted to fit the DAC. */
     val convertedSupported: Boolean = false,
     val convertedVolumeMode: UsbVolumeMode? = null,
+    /**
+     * True when exact support is optimistic/unconfirmed (e.g. untried UAC3 legacy fallback
+     * or empty dynamic UAC2 rate tables), so [OutputRoutePlanner] still appends the converted
+     * candidate behind the exact attempt when conversion is enabled.
+     */
+    val exactUncertain: Boolean = false,
 )
 
 /** The same DAC as one of Android's audio outputs. */

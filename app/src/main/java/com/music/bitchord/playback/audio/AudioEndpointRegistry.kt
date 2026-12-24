@@ -113,14 +113,21 @@ internal object AudioPathPlanner {
         directFloatSupported: Boolean,
         directPcm24Or32Supported: Boolean,
         bluetoothCodecBitDepth: Int?,
+        isDedicatedDap: Boolean = false,
+        usbHiddenFallback: Boolean = false,
     ): Boolean {
         val isExternalWiredOrUsb = routeKind == AudioRouting.Kind.USB ||
             routeKind == AudioRouting.Kind.WIRED ||
             routeKind == AudioRouting.Kind.HDMI
+        val wildcardHiRes = advertisedEncodings.isEmpty() &&
+            (isDedicatedDap || routeKind == AudioRouting.Kind.USB)
         val advertisesHiRes = AudioFormat.ENCODING_PCM_FLOAT in advertisedEncodings ||
+            usbHiddenFallback ||
+            wildcardHiRes ||
             (isExternalWiredOrUsb &&
                 (AudioFormat.ENCODING_PCM_24BIT_PACKED in advertisedEncodings ||
                     AudioFormat.ENCODING_PCM_32BIT in advertisedEncodings)) ||
+            (isDedicatedDap && routeKind == AudioRouting.Kind.WIRED) ||
             (requestedMode == OutputPcmMode.FLOAT_32 && routeKind == AudioRouting.Kind.WIRED)
         val directHiResSupported = directFloatSupported ||
             (isExternalWiredOrUsb && directPcm24Or32Supported)

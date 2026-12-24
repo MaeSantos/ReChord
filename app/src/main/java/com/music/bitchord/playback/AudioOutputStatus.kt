@@ -240,34 +240,16 @@ object AudioOutputStatus {
         bluetoothTelemetry: BluetoothTelemetry? = null,
         systemMixerRateHz: Int? = null,
     ) {
-        val device = preferred ?: manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .firstOrNull { it.isSink }
+        val allOutputs = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+        val device = preferred ?: allOutputs.firstOrNull { it.isSink }
         val isUsbDevice = device?.type in setOf(
             AudioDeviceInfo.TYPE_USB_DEVICE,
             AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_USB_ACCESSORY,
         )
-        val computedRouteKind = routeKind ?: when {
-            isUsbDevice -> AudioRouting.Kind.USB
-            device?.type in setOf(
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_BLE_SPEAKER,
-                AudioDeviceInfo.TYPE_BLE_BROADCAST,
-                AudioDeviceInfo.TYPE_HEARING_AID,
-            ) -> AudioRouting.Kind.BLUETOOTH
-            device?.type in setOf(
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_LINE_ANALOG,
-                AudioDeviceInfo.TYPE_AUX_LINE,
-            ) -> AudioRouting.Kind.WIRED
-            device?.type in setOf(
-                AudioDeviceInfo.TYPE_HDMI,
-                AudioDeviceInfo.TYPE_HDMI_ARC,
-            ) -> AudioRouting.Kind.HDMI
-            else -> AudioRouting.Kind.PHONE
-        }
+        val computedRouteKind = routeKind
+            ?: device?.let { AudioRouting.kindOf(it, allOutputs) }
+            ?: AudioRouting.Kind.PHONE
 
         val bluetoothProfile = when (device?.type) {
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "A2DP"

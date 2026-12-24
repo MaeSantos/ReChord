@@ -105,6 +105,18 @@ enum class WiredHiResDriver {
     STANDARD_AUDIO_TRACK,
 }
 
+/** How ReChord classifies the device's built-in audio output when no explicit wired jack is listed. */
+enum class BuiltInDacMode {
+    /** Automatically detects known speakerless DAPs and standalone built-in DAC buses. */
+    AUTO,
+
+    /** Treats the built-in output as a wired headphone jack (for DAPs whose jack reports as Phone Speaker). */
+    BUILT_IN_DAC,
+
+    /** Always treats the built-in output as a regular speaker when no headphones are plugged in. */
+    PHONE_SPEAKER,
+}
+
 /** How DSF/DFF/DST DSD tracks are delivered when a Direct USB DAC is active. */
 enum class UsbDsdMode {
     /** Uses Native DSD when the DAC advertises a matching native DSD alternate; else safe 176.4 kHz PCM. */
@@ -546,6 +558,9 @@ object AppSettings {
 
     /** Preferred driver for wired / DAP built-in headphone jacks. */
     val wiredHiResDriver = MutableStateFlow(WiredHiResDriver.AUTO)
+
+    /** Device-local override for built-in headphone jack vs phone speaker detection. */
+    val builtInDacMode = MutableStateFlow(BuiltInDacMode.AUTO)
 
     /** Remembers the user's chosen USB driver across Bit-Perfect Off/On toggles. */
     val usbBitPerfectDriver = MutableStateFlow(defaultBitPerfectMode())
@@ -1474,6 +1489,9 @@ object AppSettings {
         wiredHiResDriver.value = runCatching {
             WiredHiResDriver.valueOf(prefs.getString(KEY_WIRED_HIRES_DRIVER, null) ?: WiredHiResDriver.AUTO.name)
         }.getOrDefault(WiredHiResDriver.AUTO)
+        builtInDacMode.value = runCatching {
+            BuiltInDacMode.valueOf(prefs.getString(KEY_BUILT_IN_DAC_MODE, null) ?: BuiltInDacMode.AUTO.name)
+        }.getOrDefault(BuiltInDacMode.AUTO)
         usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
@@ -2893,6 +2911,11 @@ object AppSettings {
         prefs.edit().putString(KEY_WIRED_HIRES_DRIVER, value.name).apply()
     }
 
+    fun setBuiltInDacMode(value: BuiltInDacMode) {
+        builtInDacMode.value = value
+        prefs.edit().putString(KEY_BUILT_IN_DAC_MODE, value.name).apply()
+    }
+
     fun setUsbSoftwareVolume(value: Boolean) {
         usbSoftwareVolume.value = value
         prefs.edit().putBoolean("usb_software_volume", value).apply()
@@ -3921,6 +3944,7 @@ object AppSettings {
         "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
+        KEY_BUILT_IN_DAC_MODE,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
         KEY_JELLYFIN_DEVICE_ID,
     )
@@ -3975,6 +3999,7 @@ object AppSettings {
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
     private const val KEY_LAST_USB_DRIVER = "last_usb_bit_perfect_driver"
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"
+    private const val KEY_BUILT_IN_DAC_MODE = "built_in_dac_mode"
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_USB_DSD_MODE = "usb_dsd_mode"
