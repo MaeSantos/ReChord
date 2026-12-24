@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.PerformanceHintManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
 import java.util.concurrent.Executors
@@ -207,6 +208,9 @@ internal object UsbdacSilentKeepAlive {
  * Best-effort Android ADPF (API 31+) [PerformanceHintManager.Session] for the
  * Direct USB audio feeder thread. Helps Android 14-17 schedulers keep the feeder
  * thread out of starved background CPU quotas while multitasking.
+ *
+ * All API 31+ `PerformanceHintManager` references are isolated inside [Api31Delegate]
+ * so ART never verifies or loads them on Android 8-11 (API 26-30).
  */
 internal object UsbdacHintSession {
     internal const val TARGET_WORK_NS = 4_000_000L
@@ -215,14 +219,8 @@ internal object UsbdacHintSession {
     private const val STEADY_DEFAULT_NS = 3_500_000L
     internal const val BOOST_REPORT_NS = TARGET_WORK_NS + 1_500_000L
 
-    private val lock = Any()
-    private var session: PerformanceHintManager.Session? = null
-    private var ownerGeneration: Long = 0L
-    private var activeTid: Int = 0
-    private var lastPulseNs: Long = 0L
-    private var lastUnderruns: Long = 0L
-    private var lastLostFrames: Long = 0L
-    private var lastStalls: Long = 0L
+    private val delegate: Api31Delegate? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Api31Delegate() else null
 
     /**
      * Computes ADPF actual work duration without pinning CPU clocks on a lifetime peak:
@@ -240,21 +238,7 @@ internal object UsbdacHintSession {
 
     fun start(generation: Long, feederTid: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || feederTid <= 0) return
-        val context = UsbDirectDevices.applicationContext() ?: return
-        synchronized(lock) {
-            if (session != null && ownerGeneration == generation && activeTid == feederTid) return
-            closeLocked()
-            runCatching {
-                val mgr = context.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching
-                session = mgr.createHintSession(intArrayOf(feederTid), TARGET_WORK_NS)
-                ownerGeneration = generation
-                activeTid = feederTid
-                lastPulseNs = 0L
-                lastUnderruns = 0L
-                lastLostFrames = 0L
-                lastStalls = 0L
-            }
-        }
+        delegate?.start(generation, feederTid)
     }
 
     fun pulse(
@@ -266,34 +250,79 @@ internal object UsbdacHintSession {
         workerGapOver50ms: Long,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        synchronized(lock) {
-            val active = session ?: return
-            if (ownerGeneration != generation) return
-            val faultGrew = underruns > lastUnderruns ||
-                lostFrames > lastLostFrames ||
-                workerGapOver50ms > lastStalls
-            if (!faultGrew && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
-            lastPulseNs = nowNs
-            lastUnderruns = underruns
-            lastLostFrames = lostFrames
-            lastStalls = workerGapOver50ms
-            val reportNs = computeReportWorkNs(faultGrew, lastTurnaroundUs)
-            runCatching { active.reportActualWorkDuration(reportNs) }
-        }
+        delegate?.pulse(generation, nowNs, lastTurnaroundUs, underruns, lostFrames, workerGapOver50ms)
     }
 
     fun stop(generation: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        synchronized(lock) {
-            if (ownerGeneration <= generation) closeLocked()
-        }
+        delegate?.stop(generation)
     }
 
-    private fun closeLocked() {
-        val current = session ?: return
-        session = null
-        ownerGeneration = 0L
-        activeTid = 0
-        runCatching { current.close() }
+    @RequiresApi(Build.VERSION_CODES.S)
+    private class Api31Delegate {
+        private val lock = Any()
+        private var session: PerformanceHintManager.Session? = null
+        private var ownerGeneration: Long = 0L
+        private var activeTid: Int = 0
+        private var lastPulseNs: Long = 0L
+        private var lastUnderruns: Long = 0L
+        private var lastLostFrames: Long = 0L
+        private var lastStalls: Long = 0L
+
+        fun start(generation: Long, feederTid: Int) {
+            val context = UsbDirectDevices.applicationContext() ?: return
+            synchronized(lock) {
+                if (session != null && ownerGeneration == generation && activeTid == feederTid) return
+                closeLocked()
+                runCatching {
+                    val mgr = context.getSystemService(PerformanceHintManager::class.java) ?: return@runCatching
+                    session = mgr.createHintSession(intArrayOf(feederTid), TARGET_WORK_NS)
+                    ownerGeneration = generation
+                    activeTid = feederTid
+                    lastPulseNs = 0L
+                    lastUnderruns = 0L
+                    lastLostFrames = 0L
+                    lastStalls = 0L
+                }
+            }
+        }
+
+        fun pulse(
+            generation: Long,
+            nowNs: Long,
+            lastTurnaroundUs: Long,
+            underruns: Long,
+            lostFrames: Long,
+            workerGapOver50ms: Long,
+        ) {
+            synchronized(lock) {
+                val active = session ?: return
+                if (ownerGeneration != generation) return
+                val faultGrew = underruns > lastUnderruns ||
+                    lostFrames > lastLostFrames ||
+                    workerGapOver50ms > lastStalls
+                if (!faultGrew && nowNs - lastPulseNs < PULSE_INTERVAL_NS) return
+                lastPulseNs = nowNs
+                lastUnderruns = underruns
+                lastLostFrames = lostFrames
+                lastStalls = workerGapOver50ms
+                val reportNs = computeReportWorkNs(faultGrew, lastTurnaroundUs)
+                runCatching { active.reportActualWorkDuration(reportNs) }
+            }
+        }
+
+        fun stop(generation: Long) {
+            synchronized(lock) {
+                if (ownerGeneration <= generation) closeLocked()
+            }
+        }
+
+        private fun closeLocked() {
+            val current = session ?: return
+            session = null
+            ownerGeneration = 0L
+            activeTid = 0
+            runCatching { current.close() }
+        }
     }
 }

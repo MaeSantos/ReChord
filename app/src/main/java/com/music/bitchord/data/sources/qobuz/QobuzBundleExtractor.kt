@@ -135,10 +135,13 @@ object QobuzBundleExtractor {
         return runCatching {
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 // HTTP 400 indicates Invalid Request Signature; 200/401/402 means the signature itself passed.
-                resp.code != 400
+                isAcceptedVerifyStatus(resp.code)
             }
         }.getOrDefault(false)
     }
+
+    internal fun isAcceptedVerifyStatus(code: Int): Boolean =
+        code == 200 || code == 401 || code == 402
 
     private fun fetchText(httpClient: OkHttpClient, url: String): String {
         val request = Request.Builder()

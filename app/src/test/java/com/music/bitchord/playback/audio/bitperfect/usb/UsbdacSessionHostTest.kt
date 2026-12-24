@@ -146,6 +146,24 @@ class UsbdacSessionHostTest {
     }
 
     @Test
+    fun hintSessionIsolatesApi31TypesFromOuterClass() {
+        val directHintFields = UsbdacHintSession::class.java.declaredFields.filter {
+            it.type.name.contains("PerformanceHintManager")
+        }
+        assertTrue("UsbdacHintSession must isolate API 31 types inside Api31Delegate", directHintFields.isEmpty())
+        UsbdacHintSession.start(generation = 1L, feederTid = 1234)
+        UsbdacHintSession.pulse(
+            generation = 1L,
+            nowNs = 1_000_000_000L,
+            lastTurnaroundUs = 1_500L,
+            underruns = 0L,
+            lostFrames = 0L,
+            workerGapOver50ms = 0L,
+        )
+        UsbdacHintSession.stop(generation = 1L)
+    }
+
+    @Test
     fun resolveDsdModeIsSafeByDefaultAndRespectsUserOverride() {
         val nativeAndDop = caps(
             nativeDsdRates = listOf(2_822_400, 5_644_800),

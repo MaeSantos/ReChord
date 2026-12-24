@@ -84,7 +84,7 @@ object JellyfinClient {
                 val info = runCatching { json.decodeFromString<PublicSystemInfo>(body) }.getOrNull()
                 info?.serverName?.takeIf { it.isNotBlank() }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun authenticateByName(
@@ -108,7 +108,7 @@ object JellyfinClient {
                     json.decodeFromString<PublicSystemInfo>(readBoundedBody(resp.body, MAX_SMALL_BODY_BYTES))
                         .serverName?.takeIf { it.isNotBlank() }
                 }
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
             val payload = json.encodeToString(
                 AuthRequest.serializer(),
@@ -141,7 +141,7 @@ object JellyfinClient {
                     serverName = serverName,
                 )
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -166,7 +166,7 @@ object JellyfinClient {
                 .post("".toRequestBody(null))
                 .build()
             shortClient.newCall(request).execute().close()
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun checkConnection(
@@ -196,7 +196,7 @@ object JellyfinClient {
                     throw IOException("Failed to reach Jellyfin (HTTP ${response.code})")
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun listAudioSongs(
