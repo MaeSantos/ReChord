@@ -1326,6 +1326,7 @@ class PlaybackService : MediaLibraryService() {
             dsp.activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
             dsp.applySpatialAudioEnabled()
             nerdStats.publishNerdStats()
+            AudioOutputStatus.onAudioInputFormat(nerdStats.audioFormatFor, decoderReuseEvaluation?.decoderName, decoderReuseEvaluation != null && decoderReuseEvaluation.result != DecoderReuseEvaluation.REUSE_RESULT_NO, measured.sampleRateHz, measured.channels)
             currentAudioInputFormat = format
             measuredOutputSource = nerdStats.audioFormatFor?.let { it to format }
             refreshRoute()
@@ -1337,7 +1338,7 @@ class PlaybackService : MediaLibraryService() {
             initializedTimestampMs: Long,
             initializationDurationMs: Long,
         ) {
-            AudioOutputStatus.publishDecoder(decoderName)
+            AudioOutputStatus.publishDecoder(decoderName, eventTime.mediaId())
             TrackLog.i(
                 "AUDIO_OUT",
                 "decoder=$decoderName initialized in ${initializationDurationMs}ms",

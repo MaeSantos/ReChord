@@ -115,7 +115,7 @@ internal class TrackChangeDispatcher(host: TrackChangeDispatcherHost) : TrackCha
         // A rendition discarded and fetched again comes back under the same
         // URI, so a size measured for the last track isn't kept past it.
         nerdStats.measuredBitrateCache.clear()
-        AudioOutputStatus.onTrackTransition()
+        AudioOutputStatus.onTrackTransition(mediaItem?.mediaId)
         // The entry this track is read from now counts as played — the only
         // kind the Cached songs folder lists. See [AudioCache.Origin].
         mediaItem?.let { AudioCache.notePlayed(it.toSong(), it.localConfiguration?.uri) }
