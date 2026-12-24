@@ -69,6 +69,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -117,12 +118,22 @@ object VolumeHud {
 fun handleDacVolumeKey(event: KeyEvent): Boolean {
     val code = event.keyCode
     if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-    if (DacVolume.level.value == null || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
+    val hasDac = DacVolume.level.value != null
+    val hasGuarded = !hasDac && BitPerfectOutput.guardedMediaLevel.value != null
+    if ((!hasDac && !hasGuarded) || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
         return false
     }
     if (event.action == KeyEvent.ACTION_DOWN) {
         val direction = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-        VolumeHud.pulse(direction, atLimit = !DacVolume.step(direction))
+        if (hasDac) {
+            VolumeHud.pulse(direction, atLimit = !DacVolume.step(direction))
+        } else {
+            when (BitPerfectOutput.stepGuardedMediaLevel(direction)) {
+                BitPerfectOutput.GuardedStepResult.NOT_ENGAGED -> return false
+                BitPerfectOutput.GuardedStepResult.MOVED -> VolumeHud.pulse(direction, atLimit = false)
+                BitPerfectOutput.GuardedStepResult.AT_LIMIT -> VolumeHud.pulse(direction, atLimit = true)
+            }
+        }
     }
     return true
 }
@@ -183,7 +194,12 @@ private fun DacVolumeHudOverlay(
     usePopup: Boolean,
 ) {
     val level by DacVolume.level.collectAsStateWithLifecycle()
-    val current = level ?: return
+    val guarded by BitPerfectOutput.guardedMediaLevel.collectAsStateWithLifecycle()
+    var dragging by remember { mutableStateOf(false) }
+    var lastActiveLevel by remember { mutableStateOf<Float?>(null) }
+    val liveLevel = level ?: guarded
+    if (liveLevel != null) lastActiveLevel = liveLevel
+    val current = liveLevel ?: (if (dragging) lastActiveLevel else null) ?: return
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     val haptics = LocalHapticFeedback.current
@@ -192,7 +208,6 @@ private fun DacVolumeHudOverlay(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
     var present by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
     var hideJob by remember { mutableStateOf<Job?>(null) }
     // Off-screen to the right, as a share of the HUD's own width plus its gap.
     val slide = remember { Animatable(1f) }
@@ -311,7 +326,7 @@ private fun DacVolumeHudOverlay(
                         onDragStart = {
                             dragging = true
                             hideJob?.cancel()
-                            start = DacVolume.level.value ?: 0f
+                            start = DacVolume.level.value ?: BitPerfectOutput.guardedMediaLevel.value ?: 0f
                             travelled = 0f
                         },
                         onDragEnd = {
@@ -334,7 +349,12 @@ private fun DacVolumeHudOverlay(
                         change.consume()
                         travelled -= dragAmount
                         val wanted = start + travelled / heightPx
-                        DacVolume.set(wanted.coerceIn(0f, 1f))
+                        val clamped = wanted.coerceIn(0f, 1f)
+                        if (DacVolume.level.value != null) {
+                            DacVolume.set(clamped)
+                        } else {
+                            BitPerfectOutput.adjustGuardedMediaLevel(clamped)
+                        }
                         // Past either end the capsule follows the finger a little,
                         // with diminishing give, then springs back on release.
                         val over = when {

@@ -103,6 +103,19 @@ class QobuzIntegrationTest {
     }
 
     @Test
+    fun `verifySecret status check accepts only 200, 401, and 402`() {
+        assertTrue(QobuzBundleExtractor.isAcceptedVerifyStatus(200))
+        assertTrue(QobuzBundleExtractor.isAcceptedVerifyStatus(401))
+        assertTrue(QobuzBundleExtractor.isAcceptedVerifyStatus(402))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(400))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(403))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(429))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(451))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(500))
+        assertFalse(QobuzBundleExtractor.isAcceptedVerifyStatus(503))
+    }
+
+    @Test
     fun `API error classifier detects geo-blocks without false positives`() {
         val wrongPwdBody = """{"status":"error","code":401,"message":"Invalid username or password"}"""
         val msg = com.music.bitchord.data.sources.qobuz.QobuzClient.parseApiErrorMessage(wrongPwdBody)

@@ -229,7 +229,10 @@ internal class DirectAudioTrackTransport private constructor(
                     )
                     throw BitPerfectTransportException(
                         BitPerfectOutput.DIRECT_ROUTED_TO_MIXER,
-                        kind = mixerDowngradeFailureKind(preferredAccepted),
+                        kind = mixerDowngradeFailureKind(
+                            preferredAccepted = preferredAccepted,
+                            usb = routing == DirectRouting.USB || routing == DirectRouting.PINNED,
+                        ),
                     )
                 }
                 built.setVolume(1f)
@@ -278,12 +281,15 @@ internal class DirectAudioTrackTransport private constructor(
             if (cachedWiredDepth) FailureKind.IO else FailureKind.FORMAT_REJECTED
 
         /**
-         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, the granted
-         * performance mode belongs to the competing route rather than the requested wired jack,
-         * so the rejection must stay transient (`IO`) instead of permanently blacklisting the jack.
+         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, or if the
+         * track was opened on USB (where route handoff / attach settle can momentarily route
+         * an unpinned or newly attached track to a mixer thread), keep the rejection transient
+         * (`IO`) instead of permanently blacklisting the DAC.
          */
-        internal fun mixerDowngradeFailureKind(preferredAccepted: Boolean): FailureKind =
-            if (preferredAccepted) FailureKind.FORMAT_REJECTED else FailureKind.IO
+        internal fun mixerDowngradeFailureKind(
+            preferredAccepted: Boolean,
+            usb: Boolean = false,
+        ): FailureKind = if (preferredAccepted && !usb) FailureKind.FORMAT_REJECTED else FailureKind.IO
 
         /**
          * Resolves the `(encoding, format)` pair to open for Direct PCM.

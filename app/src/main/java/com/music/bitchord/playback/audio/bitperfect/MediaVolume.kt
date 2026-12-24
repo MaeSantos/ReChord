@@ -30,6 +30,19 @@ internal class MediaVolumeRequest {
         if (settled != attachment) pending = true
     }
 
+    /** Re-arms [attachment] once so a pre-playback refusal can be retried after audio routes to USB. */
+    @Synchronized
+    fun rearmIfSettled(attachment: Any) {
+        if (settled == attachment) pending = true
+    }
+
+    /** Marks [attachment] handled without modifying system volume (e.g., fixed-volume endpoints). */
+    @Synchronized
+    fun settle(attachment: Any) {
+        pending = false
+        settled = attachment
+    }
+
     /** Whether [attachment] has had its request, so a volume seen on it is real. */
     @Synchronized
     fun isSettled(attachment: Any): Boolean = !pending && settled == attachment
@@ -77,6 +90,9 @@ internal class MediaVolumeRequest {
 internal class MediaVolumeGuard(private val gainBetween: (current: Int, target: Int) -> Float) {
     private var target: Int? = null
 
+    /** Android's step when the listener raised the held level to it; seeing it again is no change. */
+    private var unityAt: Int? = null
+
     /** The share of the signal ReChord lets through: 1 unless it is reducing. */
     @Volatile var gain = 1f
         private set
@@ -91,6 +107,7 @@ internal class MediaVolumeGuard(private val gainBetween: (current: Int, target: 
     @Synchronized
     fun engage(current: Int, defaultIndex: Int) {
         if (current <= defaultIndex) return
+        unityAt = null
         target = defaultIndex
         gain = gainBetween(current, defaultIndex)
     }
@@ -99,17 +116,41 @@ internal class MediaVolumeGuard(private val gainBetween: (current: Int, target: 
     @Synchronized
     fun onVolume(current: Int): Boolean {
         val goal = target ?: return false
+        if (current == unityAt) return false
         if (current <= goal) {
             release()
             return true
         }
+        unityAt = null
         gain = gainBetween(current, goal)
+        return false
+    }
+
+    /**
+     * Moves the held loudness target to [nextTarget] while Android remains at [current].
+     * At or above [current], clamps target to [current] with unity gain (`1f` — bit-exact)
+     * while staying engaged so dragging or stepping back down still works when Android
+     * refuses `STREAM_MUSIC` changes. Returns true when unity gain (`1f`) is reached.
+     */
+    @Synchronized
+    fun setTarget(current: Int, nextTarget: Int): Boolean {
+        if (target == null) return true
+        if (nextTarget >= current) {
+            unityAt = current
+            target = current
+            gain = 1f
+            return true
+        }
+        unityAt = null
+        target = nextTarget
+        gain = gainBetween(current, nextTarget)
         return false
     }
 
     @Synchronized
     fun release() {
         target = null
+        unityAt = null
         gain = 1f
     }
 

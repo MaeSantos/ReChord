@@ -4249,7 +4249,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             // placement, not composition or measurement, and keeps the
                             // credits on the deck's exact reveal frame without double-counting
                             // live [maxHeight] changes while [SlidingPlayerDeck] animates.
-                            lerp(collapsedTitleTop, lerp(expandedTitleTop, 0.dp, p()), playerDeckReveal.value)
+                            lerp(lerp(collapsedTitleTop, expandedTitleTop, playerDeckReveal.value), 0.dp, p())
                         } ?: regularTitleTop()
                         // Collapsed, the thumbnail is a music video's own shape at
                         // the header's height, as every list shows one — see

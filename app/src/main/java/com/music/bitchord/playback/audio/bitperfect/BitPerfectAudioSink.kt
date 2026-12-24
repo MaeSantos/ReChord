@@ -611,6 +611,8 @@ internal class BitPerfectAudioSink(
             if (!advancingReported && routeVerified) {
                 advancingReported = true
                 if (leadFrames > 0) outputs.leadInPlayed(active)
+                outputs.onTransportAdvancing(active)
+                presentedGain = gainOn(active)
                 val playedUs = Util.sampleCountToDurationUs(confirmedWireFrames - leadFrames, active.sampleRate)
                 listener?.onPositionAdvancing(System.currentTimeMillis() - playedUs / 1000)
                 publishStatus()

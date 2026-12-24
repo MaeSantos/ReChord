@@ -1006,6 +1006,7 @@ private fun AppSourceAndSystemDialogs(
     }
 
     if (pendingFixedVolumeApproval != null) {
+        BackHandler { BitPerfectOutput.dismissFixedVolumeApproval() }
         FixedVolumeAlert(
             hazeState = shell.hazeState,
             deviceLabel = pendingFixedVolumeApproval?.label,
