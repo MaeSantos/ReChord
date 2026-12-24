@@ -152,6 +152,8 @@ class OutputDiagnosticsTest {
             hold: Boolean = false,
             channels: Int? = 2,
             skips: List<SkipReason> = emptyList(),
+            exact: Boolean = false,
+            dacLimited: Boolean = false,
         ) = BitPerfectOutput.resolveBlockReason(
             configuredMode = configured,
             dolbyAtmos = dolbyAtmos,
@@ -171,17 +173,45 @@ class OutputDiagnosticsTest {
             systemOutputHold = hold,
             lastChannels = channels,
             lastPlanSkips = skips,
+            statusExact = exact,
+            statusDacLimited = dacLimited,
         )
 
-        // Clears when OFF, active Direct USB, or intentional Android 14+ USB Direct PCM
+        // Clears when OFF, active Direct USB, intentional Android 14+ USB, or exact Bit-Perfect fallback
         assertNull(resolve(configured = BitPerfectMode.OFF))
         assertNull(resolve(active = true, driver = BitPerfectDriver.USB_DIRECT.label))
         assertNull(resolve(configured = BitPerfectMode.USB_ANDROID, active = true, driver = BitPerfectDriver.DIRECT_PCM.label))
+        assertNull(
+            resolve(
+                configured = BitPerfectMode.USB_DIRECT,
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                exact = true,
+                dacLimited = false,
+            ),
+        )
+        assertNull(
+            resolve(
+                configured = BitPerfectMode.USB_DIRECT,
+                active = true,
+                driver = BitPerfectDriver.ANDROID_MIXER.label,
+                skips = listOf(SkipReason.UNSUPPORTED),
+                exact = true,
+                dacLimited = false,
+            ),
+        )
 
-        // Still surfaces block reason when USB_DIRECT fell back to Direct PCM due to fixed volume
+        // Still surfaces block reason when USB_DIRECT fell back to non-exact / DAC-limited Direct PCM
         assertEquals(
             DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED,
-            resolve(active = true, driver = BitPerfectDriver.DIRECT_PCM.label, volumeApprovalNeeded = true),
+            resolve(
+                active = true,
+                driver = BitPerfectDriver.DIRECT_PCM.label,
+                volumeApprovalNeeded = true,
+                exact = false,
+                dacLimited = true,
+            ),
         )
 
         // All 11 gates

@@ -675,11 +675,16 @@ internal object BitPerfectOutput {
         lastChannels: Int?,
         lastPlanSkips: List<SkipReason>,
         remoteSpeakerActive: Boolean = false,
+        statusExact: Boolean = false,
+        statusDacLimited: Boolean = false,
     ): DirectUsbBlockReason? {
         if (configuredMode == BitPerfectMode.OFF || remoteSpeakerActive) return null
         if (dolbyAtmos) return DirectUsbBlockReason.DOLBY_ATMOS
         if (statusActive) {
-            if (configuredMode != BitPerfectMode.USB_DIRECT || activeDriver == BitPerfectDriver.USB_DIRECT.label) {
+            if (configuredMode != BitPerfectMode.USB_DIRECT ||
+                activeDriver == BitPerfectDriver.USB_DIRECT.label ||
+                (statusExact && !statusDacLimited)
+            ) {
                 return null
             }
         }
@@ -736,7 +741,9 @@ internal object BitPerfectOutput {
         }
         val status = _status.value
         if (status.active &&
-            (configuredMode != BitPerfectMode.USB_DIRECT || status.driver == BitPerfectDriver.USB_DIRECT.label)
+            (configuredMode != BitPerfectMode.USB_DIRECT ||
+                status.driver == BitPerfectDriver.USB_DIRECT.label ||
+                (status.exact && !status.dacLimited))
         ) {
             _directUsbBlockReason.value = null
             return
@@ -785,6 +792,8 @@ internal object BitPerfectOutput {
             lastChannels = lastPlannedChannels,
             lastPlanSkips = lastDirectPlanSkips,
             remoteSpeakerActive = AudioRouting.remoteSpeakerActive,
+            statusExact = status.exact,
+            statusDacLimited = status.dacLimited,
         )
     }
 

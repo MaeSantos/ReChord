@@ -1908,6 +1908,68 @@ class BitPerfectAudioSinkTest {
             com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
         }
     }
+
+    @Test
+    fun resumeAfterDrainedRingWaitsForNewPcmBeforeStartingUsbTransport() {
+        var now = 1_000L
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val transport = outputs.opened.single()
+        assertTrue(transport.playing)
+
+        // All buffered frames finish playing, then user switches away (pause) and comes back (play).
+        transport.advance(441L)
+        sink.tick()
+        sink.pause()
+        assertFalse(transport.playing)
+
+        now += 100L
+        sink.play()
+        assertFalse("Must not call transport.play() on an empty drained ring", transport.playing)
+
+        // As soon as new PCM arrives, transport resumes immediately without reopening.
+        assertTrue(sink.handleBuffer(pcm16(441), 10_000, 1))
+        assertTrue(transport.playing)
+        assertEquals(1, outputs.opened.size)
+        assertFalse(transport.released)
+    }
+
+    @Test
+    fun prolongedUsbProducerStarvationAutoPausesAndResumesOnNextPcmWithoutClosing() {
+        var now = 5_000L
+        val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val transport = outputs.opened.single()
+        assertTrue(transport.playing)
+
+        // Ring empties while playing, simulating background/network starvation.
+        transport.advance(441L)
+        sink.tick()
+        assertTrue(transport.playing)
+
+        // Brief starvation (< 1500 ms) keeps playing.
+        now += BitPerfectAudioSink.USB_STARVATION_PAUSE_MS - 1L
+        sink.tick()
+        assertTrue(transport.playing)
+
+        // Prolonged starvation (>= 1500 ms) auto-pauses the USB stream without closing it.
+        now += 1L
+        sink.tick()
+        assertFalse(transport.playing)
+        assertFalse(transport.released)
+
+        // Next PCM buffer auto-resumes on the same open USB transport.
+        assertTrue(sink.handleBuffer(pcm16(441), 10_000, 1))
+        assertTrue(transport.playing)
+        assertEquals(1, outputs.opened.size)
+        assertFalse(transport.released)
+    }
 }
 
 /** Every AudioSink method as a harmless default, for fakes to override selectively. */
