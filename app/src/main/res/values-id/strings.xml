@@ -45,6 +45,7 @@
     <string name="remove_from_library">Hapus dari perpustakaan</string>
     <string name="download_all">Unduh semua</string>
     <string name="top_songs">Lagu teratas</string>
+    <string name="all_songs">Semua lagu</string>
     <string name="suggested">Disarankan</string>
     <string name="song_count">%1$d lagu</string>
     <plurals name="song_count_plural">
@@ -1504,9 +1505,6 @@
     <string name="home_trending">Sedang tren</string>
     <string name="diagnostics">Diagnostik</string>
     <string name="export_diagnostic_log">Ekspor log diagnostik</string>
-    <string name="usb_feedback_trace_title">Rekam jejak umpan balik USB</string>
-    <string name="usb_feedback_trace_subtitle">Catat detail clock dan timing USB untuk ekspor log diagnostik berikutnya</string>
-    <string name="usb_feedback_trace_ready">Jejak terekam — siap diekspor</string>
     <string name="diagnostic_report_error">Laporan diagnostik tidak dapat dibuka atau diekspor.</string>
     <string name="now_playing_layout">Tata letak pemutar</string>
     <string name="settings_app_appearance">Tampilan Aplikasi</string>
@@ -2047,6 +2045,13 @@
     <string name="playback_group_queue_behavior">Antrean &amp; Perilaku</string>
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Presisi</string>
+    <string name="audio_output_builtin_dac">DAC bawaan</string>
+    <string name="bit_perfect_action_match_dac_rate">Sesuaikan laju sampel DAC</string>
+    <string name="bit_perfect_action_retry_direct_usb">Coba lagi Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Coba DoP di DAC ini</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Ubah DAC ini ke DSD over PCM (konfirmasi volume dulu)</string>
+    <string name="usb_dop_confirm_title">Coba DoP di DAC ini?</string>
+    <string name="usb_dop_confirm_message">Kecilkan volume terlebih dahulu. DoP mengirim DSD di dalam aliran PCM 24-bit — jika DAC ini hanya mendukung PCM, akan terdengar desis keras dan Anda harus mengembalikan DSD lewat USB ke Otomatis atau PCM.</string>
     <string name="usb_group_direct_tuning">Penyetelan Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Musik di server Jellyfin Anda</string>
@@ -2056,4 +2061,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Putuskan</string>
     <string name="jellyfin_test_failed">Gagal terhubung: %1$s</string>
+    <string name="built_in_dac_mode_title">Deteksi jack headphone</string>
+    <string name="built_in_dac_mode_auto">Otomatis</string>
+    <string name="built_in_dac_mode_jack">Jack</string>
+    <string name="built_in_dac_mode_speaker">Speaker</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Otomatis (Terdeteksi: Jack kabel) · Jack headphone Anda terdeteksi langsung. Ubah hanya jika tampil sebagai Speaker ponsel.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Otomatis (Terdeteksi: Jack bawaan) · Pilih Speaker jika perangkat ini memiliki speaker biasa.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Otomatis (Terdeteksi: Speaker) · Pilih Jack jika output headphone pemutar musik Anda tampil sebagai Speaker ponsel.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Memperlakukan output bawaan sebagai jack headphone kabel. Pilih ini jika pemutar musik menampilkan outputnya sebagai Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Memperlakukan output bawaan sebagai speaker biasa saat headphone tidak terpasang.</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Memuat halaman masuk Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Masih memuat Qobuz… Jika tidak terbuka, periksa koneksi atau ubah VPN Anda lalu coba lagi.</string>
+    <string name="qobuz_web_load_failed">Tidak dapat memuat halaman masuk Qobuz (%1$s). Periksa koneksi atau VPN Anda lalu coba lagi.</string>
+    <string name="qobuz_webview_unavailable">Android WebView tidak tersedia di perangkat ini. Tutup layar ini dan masuk menggunakan Auth Token.</string>
+    <string name="native_aspect_cover_art">Rasio aspek sampul asli</string>
+    <string name="native_aspect_cover_art_subtitle">Menyesuaikan sampul non-persegi ke bentuk aslinya alih-alih memotongnya menjadi persegi</string>
 </resources>

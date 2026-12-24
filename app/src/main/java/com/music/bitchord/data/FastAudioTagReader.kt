@@ -59,7 +59,20 @@ object FastAudioTagReader {
         val isLossless: Boolean? = null,
         /** Non-null when container track headers were inspected (`true` if any video track exists). */
         val hasVideoTrack: Boolean? = null,
+        /** True when FLAC Vorbis comments identify an MQA-encoded stream (`MQAENCODER` / `MQAEncode`). */
+        val isMqa: Boolean = false,
+        /** Original studio sample rate in Hz reported by `ORIGINALSAMPLERATE` when [isMqa] is true. */
+        val mqaOriginalSampleRateHz: Int? = null,
     )
+
+    /** Parses MQA identity and original sample rate from uppercase Vorbis comment tags. */
+    internal fun parseMqaInfo(comments: Map<String, String>): Pair<Boolean, Int?> {
+        val mqa = comments.containsKey("MQAENCODER") ||
+            comments["ENCODER"]?.trim()?.startsWith("MQAEncode", ignoreCase = true) == true
+        if (!mqa) return false to null
+        val origRate = comments["ORIGINALSAMPLERATE"]?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+        return true to origRate
+    }
 
     private val DSD_EXTENSIONS = setOf("dsf", "dff")
 
@@ -300,6 +313,8 @@ object FastAudioTagReader {
         var rgAlbumDb: Float? = null
         var rgTrackPeak: Float? = null
         var rgAlbumPeak: Float? = null
+        var isMqa = false
+        var mqaOriginalSampleRateHz: Int? = null
 
         var bytesRead = 4
         while (bytesRead < MAX_HEADER_BYTES) {
@@ -355,6 +370,11 @@ object FastAudioTagReader {
                 rgAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: rgAlbumDb
                 rgTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]) ?: rgTrackPeak
                 rgAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]) ?: rgAlbumPeak
+                val (mqaDetected, mqaRate) = parseMqaInfo(comments)
+                if (mqaDetected) {
+                    isMqa = true
+                    mqaOriginalSampleRateHz = mqaRate ?: mqaOriginalSampleRateHz
+                }
                 if (durationMs != null) break // Got both STREAMINFO and VORBIS_COMMENT.
             } else {
                 // Skip PADDING, PICTURE, SEEKTABLE, etc. without allocating huge buffers.
@@ -386,6 +406,8 @@ object FastAudioTagReader {
             replayGainAlbumDb = rgAlbumDb,
             replayGainTrackPeak = rgTrackPeak,
             replayGainAlbumPeak = rgAlbumPeak,
+            isMqa = isMqa,
+            mqaOriginalSampleRateHz = mqaOriginalSampleRateHz,
         )
     }
 
@@ -422,6 +444,8 @@ object FastAudioTagReader {
         var rgAlbumDb: Float? = null
         var rgTrackPeak: Float? = null
         var rgAlbumPeak: Float? = null
+        var isMqa = false
+        var mqaOriginalSampleRateHz: Int? = null
         var gotVorbis = false
 
         val blockHeader = ByteArray(4)
@@ -478,6 +502,11 @@ object FastAudioTagReader {
                 rgAlbumDb = parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: rgAlbumDb
                 rgTrackPeak = parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"]) ?: rgTrackPeak
                 rgAlbumPeak = parseReplayGainPeak(comments["REPLAYGAIN_ALBUM_PEAK"]) ?: rgAlbumPeak
+                val (mqaDetected, mqaRate) = parseMqaInfo(comments)
+                if (mqaDetected) {
+                    isMqa = true
+                    mqaOriginalSampleRateHz = mqaRate ?: mqaOriginalSampleRateHz
+                }
                 gotVorbis = title != null || artist != null || album != null || albumArtist != null ||
                     titleSort != null || artistSort != null || albumSort != null || albumArtistSort != null ||
                     trackNumber != null || discNumber != null || genre != null || year != null ||
@@ -513,6 +542,8 @@ object FastAudioTagReader {
             replayGainTrackPeak = rgTrackPeak,
             replayGainAlbumPeak = rgAlbumPeak,
             hasMetadataBlock = gotVorbis,
+            isMqa = isMqa,
+            mqaOriginalSampleRateHz = mqaOriginalSampleRateHz,
         )
     }
 

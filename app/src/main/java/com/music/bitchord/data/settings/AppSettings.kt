@@ -95,14 +95,26 @@ enum class OutputPcmMode(val label: String) {
  */
 /** Preferred output driver for wired headphone / DAP built-in jacks. */
 enum class WiredHiResDriver {
-    /** Automatically uses AAudio Exclusive or Direct Hi-Res PCM when supported. */
+    /** Automatically uses AAudio Exclusive or Direct PCM when supported. */
     AUTO,
 
-    /** Android 10+: skips AAudio Exclusive and opens Direct Hi-Res PCM directly (LG Quad DAC / FiiO DAPs). */
+    /** Android 10+: skips AAudio Exclusive and opens Direct PCM directly (LG Quad DAC / FiiO DAPs). */
     DIRECT_PCM,
 
     /** Skips exclusive/direct and uses standard AudioTrack with full 32-bit float precision. */
     STANDARD_AUDIO_TRACK,
+}
+
+/** How ReChord classifies the device's built-in audio output when no explicit wired jack is listed. */
+enum class BuiltInDacMode {
+    /** Automatically detects known speakerless DAPs and standalone built-in DAC buses. */
+    AUTO,
+
+    /** Treats the built-in output as a wired headphone jack (for DAPs whose jack reports as Phone Speaker). */
+    BUILT_IN_DAC,
+
+    /** Always treats the built-in output as a regular speaker when no headphones are plugged in. */
+    PHONE_SPEAKER,
 }
 
 /** How DSF/DFF/DST DSD tracks are delivered when a Direct USB DAC is active. */
@@ -547,6 +559,9 @@ object AppSettings {
     /** Preferred driver for wired / DAP built-in headphone jacks. */
     val wiredHiResDriver = MutableStateFlow(WiredHiResDriver.AUTO)
 
+    /** Device-local override for built-in headphone jack vs phone speaker detection. */
+    val builtInDacMode = MutableStateFlow(BuiltInDacMode.AUTO)
+
     /** Remembers the user's chosen USB driver across Bit-Perfect Off/On toggles. */
     val usbBitPerfectDriver = MutableStateFlow(defaultBitPerfectMode())
 
@@ -919,6 +934,12 @@ object AppSettings {
      * [NowPlayingScreen][com.music.bitchord.ui.player.NowPlayingScreen].
      */
     val fullBleedArtwork = MutableStateFlow(true)
+    /**
+     * When [fullBleedArtwork] is off in the Default Now Playing layout, fits
+     * non-square album artwork to its native aspect ratio inside the available
+     * cover area instead of cropping it into a 1:1 square.
+     */
+    val nativeAspectArtwork = MutableStateFlow(false)
 
     /**
      * The album and playlist page's answer to [fullBleedArtwork]: the sleeve
@@ -1474,6 +1495,9 @@ object AppSettings {
         wiredHiResDriver.value = runCatching {
             WiredHiResDriver.valueOf(prefs.getString(KEY_WIRED_HIRES_DRIVER, null) ?: WiredHiResDriver.AUTO.name)
         }.getOrDefault(WiredHiResDriver.AUTO)
+        builtInDacMode.value = runCatching {
+            BuiltInDacMode.valueOf(prefs.getString(KEY_BUILT_IN_DAC_MODE, null) ?: BuiltInDacMode.AUTO.name)
+        }.getOrDefault(BuiltInDacMode.AUTO)
         usbSoftwareVolume.value = prefs.getBoolean("usb_software_volume", false)
         usbAllowFixedVolume.value = prefs.getBoolean(KEY_USB_ALLOW_FIXED_VOLUME, false)
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, true)
@@ -1645,6 +1669,7 @@ object AppSettings {
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
+        nativeAspectArtwork.value = prefs.getBoolean(KEY_NATIVE_ASPECT_ARTWORK, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         detailMeshBackground.value = prefs.getBoolean(KEY_DETAIL_MESH_BACKGROUND, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
@@ -1765,9 +1790,11 @@ object AppSettings {
         jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
         val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.originOf(jellyfinUrl.value)
         val savedTokenOrigin = authStore.jellyfinTokenOrigin
-        val tokenMatchesOrigin = currentOrigin != null &&
-            savedTokenOrigin != null &&
-            savedTokenOrigin.equals(currentOrigin, ignoreCase = true)
+        val tokenMatchesOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
+            .matchesSavedOrigin(jellyfinUrl.value, savedTokenOrigin)
+        if (tokenMatchesOrigin && currentOrigin != null && savedTokenOrigin != null && "://" !in savedTokenOrigin) {
+            authStore.jellyfinTokenOrigin = currentOrigin
+        }
         jellyfinToken.value = if (tokenMatchesOrigin) authStore.jellyfinToken.orEmpty() else ""
         jellyfinDeviceId.value = prefs.getString(KEY_JELLYFIN_DEVICE_ID, "").orEmpty().ifBlank {
             java.util.UUID.randomUUID().toString().also { generated ->
@@ -2653,6 +2680,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
     }
 
+    fun setNativeAspectArtwork(value: Boolean) {
+        nativeAspectArtwork.value = value
+        prefs.edit().putBoolean(KEY_NATIVE_ASPECT_ARTWORK, value).apply()
+    }
+
     fun setFullBleedDetailArtwork(value: Boolean) {
         fullBleedDetailArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
@@ -2674,6 +2706,7 @@ object AppSettings {
         canvasAutoHide: Boolean,
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
         speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
+        nativeAspect: Boolean = nativeAspectArtwork.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2683,6 +2716,7 @@ object AppSettings {
             .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
             .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
+            .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
             .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
@@ -2693,6 +2727,7 @@ object AppSettings {
         hideTapeDeckVolumeBar.value = tapeDeckHideVolume
         hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
+        nativeAspectArtwork.value = nativeAspect
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
@@ -2891,6 +2926,11 @@ object AppSettings {
     fun setWiredHiResDriver(value: WiredHiResDriver) {
         wiredHiResDriver.value = value
         prefs.edit().putString(KEY_WIRED_HIRES_DRIVER, value.name).apply()
+    }
+
+    fun setBuiltInDacMode(value: BuiltInDacMode) {
+        builtInDacMode.value = value
+        prefs.edit().putString(KEY_BUILT_IN_DAC_MODE, value.name).apply()
     }
 
     fun setUsbSoftwareVolume(value: Boolean) {
@@ -3921,6 +3961,7 @@ object AppSettings {
         "telemetry_retry_after_ms",
         "telemetry_fallback_id",
         KEY_FORCE_DOLBY_ATMOS,
+        KEY_BUILT_IN_DAC_MODE,
         KEY_LOCAL_ALL_FILES_PROMPT_SHOWN,
         KEY_JELLYFIN_DEVICE_ID,
     )
@@ -3975,6 +4016,7 @@ object AppSettings {
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
     private const val KEY_LAST_USB_DRIVER = "last_usb_bit_perfect_driver"
     private const val KEY_WIRED_HIRES_DRIVER = "wired_hires_driver"
+    private const val KEY_BUILT_IN_DAC_MODE = "built_in_dac_mode"
     private const val KEY_USB_ALLOW_FIXED_VOLUME = "usb_allow_fixed_volume"
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_USB_DSD_MODE = "usb_dsd_mode"
@@ -4070,6 +4112,7 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+    private const val KEY_NATIVE_ASPECT_ARTWORK = "native_aspect_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_DETAIL_MESH_BACKGROUND = "detail_mesh_background"
     private const val KEY_NOW_PLAYING_LAYOUT = "now_playing_layout"

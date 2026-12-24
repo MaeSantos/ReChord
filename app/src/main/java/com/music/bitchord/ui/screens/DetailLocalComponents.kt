@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -325,20 +326,21 @@ internal fun ArtworkCollageSleeve(
     onAllFailed: (() -> Unit)? = null,
     fallback: @Composable () -> Unit = {},
 ) {
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     val c0 = covers.getOrNull(0)
     val c1 = covers.getOrNull(1)
     val c2 = covers.getOrNull(2)
     val c3 = covers.getOrNull(3)
-    var s0 by remember(c0, decodePx) {
+    var s0 by remember(c0, decodePx, negativeRev) {
         mutableIntStateOf(if (c0.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s1 by remember(c1, decodePx) {
+    var s1 by remember(c1, decodePx, negativeRev) {
         mutableIntStateOf(if (c1.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s2 by remember(c2, decodePx) {
+    var s2 by remember(c2, decodePx, negativeRev) {
         mutableIntStateOf(if (c2.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
-    var s3 by remember(c3, decodePx) {
+    var s3 by remember(c3, decodePx, negativeRev) {
         mutableIntStateOf(if (c3.takeIfKnownArtwork() == null) COLLAGE_TILE_ERROR else COLLAGE_TILE_LOADING)
     }
     val allLoaded = s0 == COLLAGE_TILE_LOADED && s1 == COLLAGE_TILE_LOADED &&

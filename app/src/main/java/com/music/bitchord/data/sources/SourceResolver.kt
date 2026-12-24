@@ -339,7 +339,8 @@ object SourceResolver {
     fun directAddons(): List<MusicSource> {
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return emptyList()
-        return rankedAbove(youtube.configId, active).filter { it.kind == SourceKind.ADDON }
+        return rankedAbove(youtube.configId, active)
+            .filter { it.kind == SourceKind.QOBUZ || it.kind == SourceKind.ADDON }
     }
 
     private val addonTitleSeparators = Regex("[^\\p{L}\\p{M}\\p{N}]+")
@@ -531,7 +532,8 @@ object SourceResolver {
             driftSec = upgradeSlackSec(),
         ) { candidate, rendition ->
             !StreamContainer.isManifest(rendition.url) &&
-                (candidate.kind != SourceKind.ADDON || rendition.format.isLossless == true)
+                ((candidate.kind != SourceKind.ADDON && candidate.kind != SourceKind.QOBUZ) ||
+                    rendition.format.isLossless == true)
         } ?: return null
         TrackLog.d(
             TAG,
@@ -1109,9 +1111,9 @@ object SourceResolver {
     ): Pair<MusicSource, SourceStream>? = coroutineScope {
         val until = timeoutMs?.let { System.nanoTime() + it * 1_000_000 }
         val rank = sources.withIndex().associate { (index, source) -> source to index }
-        val running: MutableList<Deferred<Pair<MusicSource, SourceStream?>>> = sources
+        val running: MutableList<Pair<MusicSource, Deferred<Pair<MusicSource, SourceStream?>>>> = sources
             .map { source ->
-                async {
+                source to async {
                     source to matchAndStream(
                         source,
                         target,
@@ -1127,26 +1129,29 @@ object SourceResolver {
             }
             .toMutableList()
         var best: Pair<MusicSource, SourceStream>? = null
+        var qobuzGraceUntil: Long? = null
         try {
             while (running.isNotEmpty()) {
                 val awaiting = suspend {
                     select {
-                        running.forEach { candidate -> candidate.onAwait { candidate } }
+                        running.forEach { entry -> entry.second.onAwait { entry } }
                     }
                 }
-                val first = if (until == null) {
+                val qobuzPending = !waitForAll && best != null && running.any { it.first.kind == SourceKind.QOBUZ }
+                val stepDeadline = listOfNotNull(until, if (qobuzPending) qobuzGraceUntil else null).minOrNull()
+                val first = if (stepDeadline == null) {
                     awaiting()
                 } else {
-                    withTimeoutOrNull(remainingMs(until)) { awaiting() } ?: break
+                    withTimeoutOrNull(remainingMs(stepDeadline)) { awaiting() } ?: break
                 }
                 // Anything that crossed the line while that one was being waited
                 // on is already sitting there. Folding those in costs no time at
                 // all and is what lets rank break a tie between two sources that
                 // both answered quickly.
-                val ready = listOf(first) + running.filter { it !== first && it.isCompleted }
+                val ready = listOf(first) + running.filter { it !== first && it.second.isCompleted }
                 running -= ready.toSet()
-                for (done in ready) {
-                    val (source, stream) = done.await()
+                for ((_, deferred) in ready) {
+                    val (source, stream) = deferred.await()
                     if (stream == null) continue
                     if (!accept(source, stream)) continue
                     val held = best
@@ -1154,15 +1159,33 @@ object SourceResolver {
                         (!isBetter(held.second.format, stream.format) && rank.getValue(source) < rank.getValue(held.first))
                     if (wins) best = source to stream
                 }
-                // Playback needs the first usable answer so sound can start.
-                // An upgrade is different: it runs while audio is already
-                // playing, and its caller explicitly requested every source's
-                // patient result. Let every source finish so a fast lower tier
-                // cannot cancel a later, better rendition.
-                if (best != null && !waitForAll) break
+                // Fast-exit when Qobuz (rank #1) already returned a verified
+                // lossless/Hi-Res stream and Atmos is not requested — no need
+                // to keep waiting on slower addons during upgrades.
+                if (best != null && !atmosWanted() &&
+                    best.first.kind == SourceKind.QOBUZ &&
+                    best.second.format.isLossless == true
+                ) {
+                    break
+                }
+                // Playback needs the first usable answer so sound can start,
+                // EXCEPT when a signed-in Qobuz lookup is still running: hold
+                // any faster addon answer briefly (up to QOBUZ_PRIORITY_WAIT_MS)
+                // so Qobuz always wins at max quality when it has the track,
+                // while falling back immediately the instant Qobuz misses.
+                if (best != null && !waitForAll) {
+                    val stillWaitingForQobuz = best.first.kind != SourceKind.QOBUZ &&
+                        running.any { it.first.kind == SourceKind.QOBUZ }
+                    if (!stillWaitingForQobuz) {
+                        break
+                    }
+                    if (qobuzGraceUntil == null) {
+                        qobuzGraceUntil = System.nanoTime() + QOBUZ_PRIORITY_WAIT_MS * 1_000_000
+                    }
+                }
             }
         } finally {
-            running.forEach { it.cancel() }
+            running.forEach { it.second.cancel() }
         }
         best
     }
@@ -1438,7 +1461,9 @@ object SourceResolver {
         val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
         var settleFor: SourceStream? = null
         var best: SourceStream? = null
-        for (match in ordered.take(STREAM_ATTEMPTS)) {
+        val candidates = ordered.take(STREAM_ATTEMPTS)
+        for (index in candidates.indices) {
+            val match = candidates[index]
             if (best != null) {
                 // Past the first answer, only rows that could beat it: another
                 // lossless one. An immersive answer is beaten by nothing.
@@ -1467,6 +1492,14 @@ object SourceResolver {
                 )
                 if (!compareRows) return stream
                 if (best == null || isBetter(stream.format, best.format)) best = stream
+                // Avoid sequential getFileUrl probes on duplicate Qobuz album/reissue rows
+                // once we already have 24-bit Hi-Res or no remaining candidate is Hi-Res.
+                if (source.kind == SourceKind.QOBUZ && served.isLossless == true) {
+                    val hasRemainingHiRes = candidates.drop(index + 1).any {
+                        it.sourceQuality == ModuleSource.LOSSLESS && it.sourceHiRes
+                    }
+                    if ((served.bitDepth ?: 0) >= 24 || !hasRemainingHiRes) return best
+                }
                 continue
             }
             TrackLog.d(
@@ -1662,4 +1695,11 @@ object SourceResolver {
      * much smaller would start firing on differences no one can hear.
      */
     private const val UPGRADE_MIN_GAIN_KBPS = 96
+
+    /**
+     * Maximum extra wait for an in-flight Qobuz lookup after a faster addon has
+     * already answered, so Qobuz wins at max quality without stalling playback
+     * when Qobuz is unreachable.
+     */
+    private const val QOBUZ_PRIORITY_WAIT_MS = 3_500L
 }

@@ -46,6 +46,7 @@
     <string name="remove_from_library">Kitaplıktan kaldır</string>
     <string name="download_all">Tümünü indir</string>
     <string name="top_songs">En çok dinlenen şarkılar</string>
+    <string name="all_songs">Tüm şarkılar</string>
     <string name="suggested">Önerilen</string>
     <string name="song_count">%1$d şarkı</string>
     <plurals name="song_count_plural">
@@ -1488,9 +1489,6 @@
     <string name="home_trending">Trendler</string>
     <string name="diagnostics">Tanılama</string>
     <string name="export_diagnostic_log">Tanılama günlüğünü dışa aktar</string>
-    <string name="usb_feedback_trace_title">USB geri bildirim izini yakala</string>
-    <string name="usb_feedback_trace_subtitle">Bir sonraki tanılama günlüğü dışa aktarımı için USB saat ve zamanlama ayrıntılarını kaydet</string>
-    <string name="usb_feedback_trace_ready">İz yakalandı — dışa aktarmaya hazır</string>
     <string name="diagnostic_report_error">Tanılama raporu açılamadı veya dışa aktarılamadı.</string>
     <string name="now_playing_layout">Şimdi çalıyor düzeni</string>
     <string name="settings_app_appearance">Uygulama Görünümü</string>
@@ -2037,6 +2035,13 @@
     <string name="playback_group_queue_behavior">Sıra ve Davranış</string>
     <string name="usb_group_output_volume">Çıkış ve Ses Düzeyi</string>
     <string name="usb_group_driver_precision">Sürücü ve Hassasiyet</string>
+    <string name="audio_output_builtin_dac">Dahili DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC örnekleme hızına uydur</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB\'yi yeniden dene</string>
+    <string name="bit_perfect_action_try_dop">Bu DAC\'ta DoP dene</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Bu DAC\'ı DSD over PCM moduna geçir (önce sesi kısın)</string>
+    <string name="usb_dop_confirm_title">Bu DAC\'ta DoP denensin mi?</string>
+    <string name="usb_dop_confirm_message">Önce ses seviyesini düşürün. DoP, DSD\'yi 24-bit PCM akışı içinde gönderir — bu DAC yalnızca PCM destekliyorsa yüksek parazit duyarsınız; bu durumda USB üzerinden DSD\'yi Otomatik veya PCM\'ye geri alın.</string>
     <string name="usb_group_direct_tuning">Direct USB İnce Ayarı</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin sunucunuzdaki müzikler</string>
@@ -2046,4 +2051,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Bağlantıyı kes</string>
     <string name="jellyfin_test_failed">Bağlanılamadı: %1$s</string>
+    <string name="built_in_dac_mode_title">Kulaklık jakı algılama</string>
+    <string name="built_in_dac_mode_auto">Oto</string>
+    <string name="built_in_dac_mode_jack">Jak</string>
+    <string name="built_in_dac_mode_speaker">Hoparlör</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Oto (Algılanan: Kablolu jak) · Kulaklık jakınız doğrudan algılanıyor. Yalnızca Telefon Hoparlörü görünüyorsa değiştirin.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Oto (Algılanan: Dahili jak) · Bu cihazda normal hoparlör varsa Hoparlör seçin.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Oto (Algılanan: Hoparlör) · Müzik çalarınızın kulaklık çıkışı Telefon Hoparlörü görünüyorsa Jak seçin.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Dahili çıkışı kablolu kulaklık jakı olarak kullanır. Müzik çalarınız çıkışı Hoparlör olarak gösteriyorsa bunu seçin.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Kulaklık takılı değilken dahili çıkışı normal hoparlör olarak kullanır.</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Qobuz oturum açma yükleniyor…</string>
+    <string name="qobuz_web_slow_hint">Qobuz hâlâ yükleniyor… Açılmazsa bağlantınızı kontrol edin veya VPN\'i açıp kapatarak tekrar deneyin.</string>
+    <string name="qobuz_web_load_failed">Qobuz oturum açma yüklenemedi (%1$s). Bağlantınızı veya VPN\'inizi kontrol edip tekrar deneyin.</string>
+    <string name="qobuz_webview_unavailable">Bu cihazda Android WebView kullanılamıyor. Bu ekranı kapatın ve bunun yerine Auth Token ile oturum açın.</string>
+    <string name="native_aspect_cover_art">Orijinal kapak en-boy oranı</string>
+    <string name="native_aspect_cover_art_subtitle">Kare olmayan kapakları kareye kırpmak yerine orijinal oranında sığdırır</string>
 </resources>

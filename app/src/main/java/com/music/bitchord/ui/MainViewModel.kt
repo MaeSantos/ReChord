@@ -1840,6 +1840,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tapping a tab should leave any pushed page behind. */
     fun clearDetail() {
+        artistDiscographyHydrator.cancelAll()
         if (_detailStack.value.isNotEmpty()) _detailStack.value = emptyList()
         navigator.onDetailStackShrunk(0)
     }
@@ -2121,6 +2122,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
+    private val artistDiscographyHydrator = ArtistDiscographyHydrator(viewModelScope, _detailStack)
+    val artistAllSongsLoading: StateFlow<Set<String>> = artistDiscographyHydrator.loading
+
+    fun loadAllArtistSongs(browseId: String) = artistDiscographyHydrator.loadAll(browseId)
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -2276,6 +2282,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     YtMusicRepository.browseSongs(browseId).fold(
                         onSuccess = { page ->
                             if (playlistListener != null) firstPlaylistPage = page
+                            sections = page.sections
                             // Free here — the page that returned these rows is
                             // the one thing that states who made the playlist,
                             // so its own menu never has to go and ask. Recorded
@@ -2761,13 +2768,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun closeDetail(): Boolean {
         val stack = _detailStack.value
         if (stack.isEmpty()) return false
-        _detailStack.value = stack.dropLast(1)
-        navigator.onDetailStackShrunk(_detailStack.value.size)
+        val popped = stack.last()
+        val next = stack.dropLast(1)
+        _detailStack.value = next
+        if (next.none { it.browseId == popped.browseId }) {
+            artistDiscographyHydrator.cancel(popped.browseId)
+        }
+        navigator.onDetailStackShrunk(next.size)
         return true
     }
 
     /** Removes every open detail page for [browseId] from anywhere in the stack (e.g. after delete). */
     fun closeDetailsFor(browseId: String) {
+        artistDiscographyHydrator.cancel(browseId)
         val next = _detailStack.value.filterNot { it.browseId == browseId }
         if (next.size == _detailStack.value.size) return
         _detailStack.value = next

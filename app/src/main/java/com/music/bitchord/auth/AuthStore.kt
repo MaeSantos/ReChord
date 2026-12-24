@@ -384,6 +384,95 @@ class AuthStore(context: Context) {
         BrowserSession.clearGoogleCookies()
     }
 
+    // ── Qobuz account & web-bundle credentials ──────────────────────────
+
+    var qobuzUserAuthToken: String?
+        get() = prefs.getString(KEY_QOBUZ_USER_AUTH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_USER_AUTH_TOKEN)
+            else putString(KEY_QOBUZ_USER_AUTH_TOKEN, value.trim())
+        }.apply()
+
+    var qobuzUserId: String?
+        get() = prefs.getString(KEY_QOBUZ_USER_ID, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_USER_ID)
+            else putString(KEY_QOBUZ_USER_ID, value.trim())
+        }.apply()
+
+    var qobuzDisplayName: String?
+        get() = prefs.getString(KEY_QOBUZ_DISPLAY_NAME, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_DISPLAY_NAME)
+            else putString(KEY_QOBUZ_DISPLAY_NAME, value.trim())
+        }.apply()
+
+    var qobuzSubscriptionLabel: String?
+        get() = prefs.getString(KEY_QOBUZ_SUBSCRIPTION_LABEL, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_SUBSCRIPTION_LABEL)
+            else putString(KEY_QOBUZ_SUBSCRIPTION_LABEL, value.trim())
+        }.apply()
+
+    var qobuzCanStream: Boolean
+        get() = prefs.getBoolean(KEY_QOBUZ_CAN_STREAM, true)
+        set(value) = prefs.edit().putBoolean(KEY_QOBUZ_CAN_STREAM, value).apply()
+
+    var qobuzAppId: String?
+        get() = prefs.getString(KEY_QOBUZ_APP_ID, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_APP_ID)
+            else putString(KEY_QOBUZ_APP_ID, value.trim())
+        }.apply()
+
+    var qobuzAppSecret: String?
+        get() = prefs.getString(KEY_QOBUZ_APP_SECRET, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(KEY_QOBUZ_APP_SECRET)
+            else putString(KEY_QOBUZ_APP_SECRET, value.trim())
+        }.apply()
+
+    fun saveQobuzSession(
+        userAuthToken: String,
+        userId: String?,
+        displayName: String?,
+        subscriptionLabel: String?,
+        canStream: Boolean,
+        appId: String? = null,
+        appSecret: String? = null,
+    ) {
+        prefs.edit().apply {
+            putString(KEY_QOBUZ_USER_AUTH_TOKEN, userAuthToken.trim())
+            if (userId.isNullOrBlank()) remove(KEY_QOBUZ_USER_ID) else putString(KEY_QOBUZ_USER_ID, userId.trim())
+            if (displayName.isNullOrBlank()) remove(KEY_QOBUZ_DISPLAY_NAME) else putString(KEY_QOBUZ_DISPLAY_NAME, displayName.trim())
+            if (subscriptionLabel.isNullOrBlank()) remove(KEY_QOBUZ_SUBSCRIPTION_LABEL) else putString(KEY_QOBUZ_SUBSCRIPTION_LABEL, subscriptionLabel.trim())
+            putBoolean(KEY_QOBUZ_CAN_STREAM, canStream)
+            if (!appId.isNullOrBlank()) putString(KEY_QOBUZ_APP_ID, appId.trim())
+            if (!appSecret.isNullOrBlank()) putString(KEY_QOBUZ_APP_SECRET, appSecret.trim())
+        }.apply()
+    }
+
+    fun saveQobuzAppCredentials(appId: String, appSecret: String) {
+        prefs.edit()
+            .putString(KEY_QOBUZ_APP_ID, appId.trim())
+            .putString(KEY_QOBUZ_APP_SECRET, appSecret.trim())
+            .apply()
+    }
+
+    fun clearQobuzSession(clearAppCredentials: Boolean = false) {
+        prefs.edit().apply {
+            remove(KEY_QOBUZ_USER_AUTH_TOKEN)
+            remove(KEY_QOBUZ_USER_ID)
+            remove(KEY_QOBUZ_DISPLAY_NAME)
+            remove(KEY_QOBUZ_SUBSCRIPTION_LABEL)
+            remove(KEY_QOBUZ_CAN_STREAM)
+            if (clearAppCredentials) {
+                remove(KEY_QOBUZ_APP_ID)
+                remove(KEY_QOBUZ_APP_SECRET)
+            }
+        }.apply()
+    }
+
     companion object {
         /**
          * Whether a cookie header carries a secret Innertube requests can be
@@ -429,6 +518,13 @@ class AuthStore(context: Context) {
         private const val KEY_SMB_PASSWORD = "smb_password"
         private const val KEY_JELLYFIN_TOKEN = "jellyfin_token"
         private const val KEY_JELLYFIN_TOKEN_ORIGIN = "jellyfin_token_origin"
+        private const val KEY_QOBUZ_USER_AUTH_TOKEN = "qobuz_user_auth_token"
+        private const val KEY_QOBUZ_USER_ID = "qobuz_user_id"
+        private const val KEY_QOBUZ_DISPLAY_NAME = "qobuz_display_name"
+        private const val KEY_QOBUZ_SUBSCRIPTION_LABEL = "qobuz_subscription_label"
+        private const val KEY_QOBUZ_CAN_STREAM = "qobuz_can_stream"
+        private const val KEY_QOBUZ_APP_ID = "qobuz_app_id"
+        private const val KEY_QOBUZ_APP_SECRET = "qobuz_app_secret"
         private const val SETTING_PREFIX = "setting."
     }
 }

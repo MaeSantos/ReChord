@@ -46,6 +46,7 @@
     <string name="remove_from_library">लाइब्रेरी से हटाएं</string>
     <string name="download_all">सभी डाउनलोड करें</string>
     <string name="top_songs">टॉप गाने</string>
+    <string name="all_songs">सभी गाने</string>
     <string name="suggested">सुझाए गए</string>
     <string name="song_count">%1$d गाना</string>
     <plurals name="song_count_plural">
@@ -1531,9 +1532,6 @@
     <string name="home_trending">चर्चित</string>
     <string name="diagnostics">निदान</string>
     <string name="export_diagnostic_log">निदान लॉग निर्यात करें</string>
-    <string name="usb_feedback_trace_title">USB फीडबैक ट्रेस कैप्चर करें</string>
-    <string name="usb_feedback_trace_subtitle">अगले निदान लॉग निर्यात के लिए USB क्लॉक और टाइमिंग विवरण रिकॉर्ड करें</string>
-    <string name="usb_feedback_trace_ready">ट्रेस कैप्चर हो गया — निर्यात के लिए तैयार</string>
     <string name="diagnostic_report_error">निदान रिपोर्ट खोली या निर्यात नहीं की जा सकी।</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>
     <string name="settings_app_appearance">ऐप का रूप</string>
@@ -2080,6 +2078,13 @@
     <string name="playback_group_queue_behavior">क्यू और व्यवहार</string>
     <string name="usb_group_output_volume">आउटपुट और वॉल्यूम</string>
     <string name="usb_group_driver_precision">ड्राइवर और सटीकता</string>
+    <string name="audio_output_builtin_dac">बिल्ट-इन DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC सैंपल रेट मिलाएं</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB फिर से आज़माएं</string>
+    <string name="bit_perfect_action_try_dop">इस DAC पर DoP आज़माएं</string>
+    <string name="bit_perfect_action_try_dop_subtitle">इस DAC को DSD over PCM पर स्विच करें (पहले वॉल्यूम जांचें)</string>
+    <string name="usb_dop_confirm_title">इस DAC पर DoP आज़माएं?</string>
+    <string name="usb_dop_confirm_message">पहले वॉल्यूम कम करें। DoP 24-बिट PCM स्ट्रीम के भीतर DSD भेजता है — यदि यह DAC केवल PCM सपोर्ट करता है, तो तेज़ शोर सुनाई देगा और आपको USB पर DSD को Auto या PCM पर वापस करना चाहिए।</string>
     <string name="usb_group_direct_tuning">Direct USB ट्यूनिंग</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">आपके Jellyfin सर्वर पर संगीत</string>
@@ -2089,4 +2094,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">डिस्कनेक्ट करें</string>
     <string name="jellyfin_test_failed">कनेक्ट नहीं हो सका: %1$s</string>
+    <string name="built_in_dac_mode_title">हेडफ़ोन जैक पहचान</string>
+    <string name="built_in_dac_mode_auto">ऑटो</string>
+    <string name="built_in_dac_mode_jack">जैक</string>
+    <string name="built_in_dac_mode_speaker">स्पीकर</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">ऑटो (पहचाना गया: वायर्ड जैक) · आपका हेडफ़ोन जैक सीधे पहचाना गया है। केवल तब बदलें जब यह फ़ोन स्पीकर दिखे।</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">ऑटो (पहचाना गया: बिल्ट-इन जैक) · यदि इस डिवाइस में सामान्य स्पीकर है, तो स्पीकर चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">ऑटो (पहचाना गया: स्पीकर) · यदि आपके म्यूज़िक प्लेयर का हेडफ़ोन आउटपुट फ़ोन स्पीकर दिखता है, तो जैक चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_jack">बिल्ट-इन आउटपुट को वायर्ड हेडफ़ोन जैक मानता है। यदि आपका प्लेयर आउटपुट को फ़ोन स्पीकर दिखाता है तो इसे चुनें।</string>
+    <string name="built_in_dac_mode_subtitle_speaker">हेडफ़ोन न जुड़े होने पर बिल्ट-इन आउटपुट को सामान्य स्पीकर मानता है।</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Qobuz साइन-इन लोड हो रहा है…</string>
+    <string name="qobuz_web_slow_hint">Qobuz अभी भी लोड हो रहा है… यदि यह नहीं खुलता है, तो अपना कनेक्शन जांचें या VPN टॉगल करके फिर से प्रयास करें।</string>
+    <string name="qobuz_web_load_failed">Qobuz साइन-इन लोड नहीं हो सका (%1$s)। अपना कनेक्शन या VPN जांचें और फिर से प्रयास करें।</string>
+    <string name="qobuz_webview_unavailable">इस डिवाइस पर Android WebView उपलब्ध नहीं है। इस स्क्रीन को बंद करें और इसके बजाय Auth Token से साइन इन करें।</string>
+    <string name="native_aspect_cover_art">मूल कवर आस्पेक्ट रेशियो</string>
+    <string name="native_aspect_cover_art_subtitle">गैर-वर्गाकार आर्टवर्क को चौकोर काटने के बजाय उसके मूल आकार में फिट करता है</string>
 </resources>

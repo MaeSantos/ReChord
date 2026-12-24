@@ -16,6 +16,7 @@ import com.music.bitchord.playback.audio.OutputNegotiator
 import com.music.bitchord.playback.audio.PcmEncoding
 import com.music.bitchord.playback.audio.SourceDescriptor
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
 import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
 
@@ -73,6 +74,22 @@ internal class OutputRouter(
      */
     fun apply() {
         val manager = audioManager ?: return
+        val carProjection = BitPerfectOutput.isCarProjectionNow(context, manager)
+        if (carProjection) {
+            players().forEach { it.setPreferredAudioDevice(null) }
+            appliedDeviceId = null
+            onRouteKind(AudioRouting.Kind.OTHER)
+            AudioOutputStatus.publish(
+                manager = manager,
+                requestedPcmMode = AppSettings.outputPcmMode.value,
+                preferred = null,
+                floatEnabled = false,
+                routeKind = AudioRouting.Kind.OTHER,
+                directSupport = DirectAudioProbe.DirectSupport.NONE,
+                bluetoothTelemetry = null,
+            )
+            return
+        }
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         val preferred = chosen ?: AudioRouting.takeover(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
         players().forEach { it.setPreferredAudioDevice(preferred.takeUnless { useSystemOutput }) }
@@ -124,6 +141,9 @@ internal class OutputRouter(
         publishTelemetry: Boolean = true,
     ): PcmEncoding? {
         val manager = audioManager ?: return null
+        if (BitPerfectOutput.isCarProjectionNow(context, manager)) {
+            return PcmEncoding.PCM_16BIT
+        }
         val activeDevice = activeDevice()
         val routeKind = routeKind(activeDevice)
 
@@ -226,6 +246,7 @@ internal class OutputRouter(
 
     fun activeDevice(): AudioDeviceInfo? {
         val manager = audioManager ?: return null
+        if (BitPerfectOutput.isCarProjectionNow(context, manager)) return null
         val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         return chosen ?: AudioRouting.takeover(infos) ?: AudioRouting.activeOf(infos, null)
@@ -240,17 +261,47 @@ internal class OutputRouter(
     }
 
     fun routeKind(device: AudioDeviceInfo?): AudioRouting.Kind {
-        if (device == null) return AudioRouting.Kind.PHONE
-        return AudioRouting.kindOf(device.type) ?: AudioRouting.Kind.PHONE
+        val allInfos = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+        return effectiveRouteKind(device, allInfos).first
+    }
+
+    /**
+     * Resolves the effective route kind and whether a hidden/handing-back USB DAC
+     * promoted a fallback `PHONE` readout back to `Kind.USB`. Shared by [apply],
+     * [preferredEncoding], and [floatOutput] so normal fallback keeps Float32 when
+     * Direct USB owns or just released the DAC, while never overriding an explicit
+     * Phone selection or Android Auto car projection.
+     */
+    private fun effectiveRouteKind(
+        device: AudioDeviceInfo?,
+        allInfos: Array<out AudioDeviceInfo>,
+    ): Pair<AudioRouting.Kind, Boolean> {
+        val rawKind = device?.let { AudioRouting.kindOf(it, allInfos) } ?: AudioRouting.Kind.PHONE
+        if (rawKind != AudioRouting.Kind.PHONE) return rawKind to false
+        val picked = AudioRouting.selectedKind
+        val usbAllowed = picked == null || picked == AudioRouting.Kind.USB
+        val usbOwnsOrHandingBack = BitPerfectOutput.hasActiveDirectUsb ||
+            BitPerfectOutput.directHandbackRecent ||
+            BitPerfectOutput.targetsDirectUsb
+        if (usbAllowed && usbOwnsOrHandingBack &&
+            !BitPerfectOutput.isCarProjectionNow(context, audioManager)
+        ) {
+            return AudioRouting.Kind.USB to true
+        }
+        return AudioRouting.Kind.PHONE to false
     }
 
     fun floatOutput(): Boolean {
+        if (BitPerfectOutput.isCarProjectionNow(context, audioManager)) return false
         val activeDevice = activeDevice()
-        val routeKind = routeKind(activeDevice)
+        val allInfos = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+        val (routeKind, usbHiddenFallback) = effectiveRouteKind(activeDevice, allInfos)
         val encodings = activeDevice?.encodings ?: intArrayOf()
         val directSupport = audioManager?.let { mgr ->
             DirectAudioProbe.probeDirectSupport(mgr, 48000, 2, activeDevice)
         }
+        val isBuiltInPromoted = activeDevice != null &&
+            AudioRouting.isBuiltInDapSink(activeDevice.type, allInfos.map { it.type })
         return AudioPathPlanner.shouldEnableFloatOutput(
             requestedMode = AppSettings.outputPcmMode.value,
             routeKind = routeKind,
@@ -258,6 +309,9 @@ internal class OutputRouter(
             directFloatSupported = directSupport?.supportsFloat == true,
             directPcm24Or32Supported = directSupport?.supportsPcm24 == true,
             bluetoothCodecBitDepth = bluetoothCodecBitDepth(routeKind),
+            isDedicatedDap = routeKind == AudioRouting.Kind.WIRED &&
+                (isBuiltInPromoted || DeviceProfiles.isDedicatedDap()),
+            usbHiddenFallback = usbHiddenFallback,
         )
     }
 

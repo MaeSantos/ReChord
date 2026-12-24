@@ -7,6 +7,8 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles
 import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +125,7 @@ object LosslessOutput {
         bluetoothCodec: String?,
         bluetoothSampleRateHz: Int? = null,
         bluetoothActive: Boolean = false,
+        speakerlessDap: Boolean = DeviceProfiles.isSpeakerlessDap(),
     ): State {
         // A connected DAC does not make A2DP lossless. When Android says A2DP
         // is the active route, only the Bluetooth codec decides.
@@ -132,6 +135,7 @@ object LosslessOutput {
             outputTypes.any { it in USB } -> Kind.USB
             outputTypes.any { it in HDMI } -> Kind.HDMI
             outputTypes.any { it in DOCK } -> Kind.DOCK
+            outputTypes.any { AudioRouting.isBuiltInDapSink(it, outputTypes, speakerlessDap) } -> Kind.WIRED
             else -> null
         }
         if (cabled != null) return State(capable = true, via = cabled, bluetoothCodec = bluetoothCodec)
@@ -194,7 +198,6 @@ object LosslessOutput {
     private val USB = setOf(
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_USB_DEVICE,
-        AudioDeviceInfo.TYPE_USB_ACCESSORY,
     )
     private val HDMI = setOf(
         AudioDeviceInfo.TYPE_HDMI,

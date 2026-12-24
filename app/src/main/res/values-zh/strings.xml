@@ -45,6 +45,7 @@
     <string name="remove_from_library">从资料库中移除</string>
     <string name="download_all">全部下载</string>
     <string name="top_songs">热门歌曲</string>
+    <string name="all_songs">所有歌曲</string>
     <string name="suggested">推荐内容</string>
     <string name="song_count">%1$d 首歌曲</string>
     <plurals name="song_count_plural">
@@ -1504,9 +1505,6 @@
     <string name="home_trending">热门趋势</string>
     <string name="diagnostics">诊断</string>
     <string name="export_diagnostic_log">导出诊断日志</string>
-    <string name="usb_feedback_trace_title">捕获 USB 反馈追踪</string>
-    <string name="usb_feedback_trace_subtitle">记录 USB 时钟与时序详情以供下次导出诊断日志</string>
-    <string name="usb_feedback_trace_ready">已捕获追踪 — 可导出</string>
     <string name="diagnostic_report_error">无法打开或导出诊断报告。</string>
     <string name="now_playing_layout">正在播放布局</string>
     <string name="settings_app_appearance">应用外观</string>
@@ -2047,6 +2045,13 @@
     <string name="playback_group_queue_behavior">队列与行为</string>
     <string name="usb_group_output_volume">输出与音量</string>
     <string name="usb_group_driver_precision">驱动与精度</string>
+    <string name="audio_output_builtin_dac">内置 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">匹配 DAC 采样率</string>
+    <string name="bit_perfect_action_retry_direct_usb">重试 Direct USB</string>
+    <string name="bit_perfect_action_try_dop">在此 DAC 上尝试 DoP</string>
+    <string name="bit_perfect_action_try_dop_subtitle">将此 DAC 切换为 DSD over PCM（请先确认音量）</string>
+    <string name="usb_dop_confirm_title">在此 DAC 上尝试 DoP？</string>
+    <string name="usb_dop_confirm_message">请先调低音量。DoP 会在 24-bit PCM 流中传输 DSD——如果此 DAC 仅支持 PCM，会发出较大的白噪声，届时请将 USB DSD 切回自动或 PCM。</string>
     <string name="usb_group_direct_tuning">Direct USB 调校</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin 服务器上的音乐</string>
@@ -2056,4 +2061,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">断开连接</string>
     <string name="jellyfin_test_failed">无法连接：%1$s</string>
+    <string name="built_in_dac_mode_title">耳机接口检测</string>
+    <string name="built_in_dac_mode_auto">自动</string>
+    <string name="built_in_dac_mode_jack">耳机口</string>
+    <string name="built_in_dac_mode_speaker">扬声器</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">自动（已检测：有线接口）· 已直接识别耳机接口。仅在误识别为手机扬声器时更改。</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">自动（已检测：内置接口）· 如果此设备配有常规扬声器，请切换为扬声器。</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">自动（已检测：扬声器）· 如果播放器的耳机输出显示为手机扬声器，请选择耳机口。</string>
+    <string name="built_in_dac_mode_subtitle_jack">将内置输出视为有线耳机接口。如果播放器将耳机输出显示为扬声器，请选择此项。</string>
+    <string name="built_in_dac_mode_subtitle_speaker">未插入耳机时，将内置输出视为常规扬声器。</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">正在加载 Qobuz 登录页面…</string>
+    <string name="qobuz_web_slow_hint">仍在加载 Qobuz… 如果无法打开，请检查网络连接或切换 VPN 后重试。</string>
+    <string name="qobuz_web_load_failed">无法加载 Qobuz 登录页面（%1$s）。请检查网络连接或 VPN 后重试。</string>
+    <string name="qobuz_webview_unavailable">此设备无法使用 Android WebView。请关闭此页面并改用认证令牌登录。</string>
+    <string name="native_aspect_cover_art">原始封面比例</string>
+    <string name="native_aspect_cover_art_subtitle">按非方形封面的原始比例显示，而非裁剪为正方形</string>
 </resources>

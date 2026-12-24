@@ -77,6 +77,7 @@ internal class SessionPlayer(
     /** Whether an output failure left the player needing to be prepared again. */
     private val stoppedByOutput: (Player) -> Boolean,
     private val onStationPivot: () -> Unit = {},
+    private val onRemoteSpeakerActiveChanged: (Boolean) -> Unit = {},
     private val getSubtitle: () -> String?,
 ) : ForwardingPlayer(player), CastSink {
 
@@ -378,6 +379,7 @@ internal class SessionPlayer(
     }
 
     override fun onRemoteRouteChanged() {
+        onRemoteSpeakerActiveChanged(cast.active)
         onQueueUndoRouteChanged()
         val info = getDeviceInfo()
         listeners.forEach { it.onDeviceInfoChanged(info) }

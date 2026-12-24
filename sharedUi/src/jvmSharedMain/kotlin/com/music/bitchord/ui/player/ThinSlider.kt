@@ -19,6 +19,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -104,6 +105,12 @@ fun ThinSlider(
      * are — see [vibrantChrome]. The colours are then the dodge's ink.
      */
     vibrant: Boolean = false,
+    /**
+     * When true (used by volume bars), ignores taps and vertical swipes and
+     * adjusts the value smoothly via relative horizontal drag so accidental
+     * touches never jump the volume.
+     */
+    dragOnly: Boolean = false,
 ) {
     // In the player the defaults follow the current sleeve; outside it the
     // composition local is white, preserving the original generic slider.
@@ -158,35 +165,66 @@ fun ThinSlider(
         label = "fillFactor",
     )
 
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             // Generous invisible touch target — the visible bar is only ~7dp.
             .height(activeHeight + 22.dp)
-            // One gesture loop for both taps and drags. Two separate detectors
-            // — a drag one plus a tap one — meant taps never landed: the drag
-            // detector took the pointer and a tap has no drag to report.
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    dragging = true
-                    onValueChange((down.position.x / size.width).coerceIn(0f, 1f))
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!pointer.pressed) {
-                            pointer.consume()
-                            break
-                        }
-                        if (pointer.positionChanged()) {
-                            onValueChange((pointer.position.x / size.width).coerceIn(0f, 1f))
-                            pointer.consume()
-                        }
+            // Volume bars use relative horizontal drag only so accidental taps
+            // or vertical swipes never jump volume; scrubbers keep tap + drag.
+            .pointerInput(dragOnly) {
+                if (dragOnly) {
+                    var currentLevel = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            currentLevel = latestValue.coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            latestOnValueChangeFinished?.invoke()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            latestOnValueChangeFinished?.invoke()
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        currentLevel = stepRelativeSlider(
+                            current = currentLevel,
+                            dragDeltaPx = dragAmount,
+                            widthPx = size.width.toFloat(),
+                        )
+                        latestOnValueChange(currentLevel)
                     }
+                } else {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        dragging = true
+                        if (size.width > 0) {
+                            latestOnValueChange((down.position.x / size.width).coerceIn(0f, 1f))
+                        }
 
-                    dragging = false
-                    onValueChangeFinished?.invoke()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!pointer.pressed) {
+                                pointer.consume()
+                                break
+                            }
+                            if (pointer.positionChanged() && size.width > 0) {
+                                latestOnValueChange((pointer.position.x / size.width).coerceIn(0f, 1f))
+                                pointer.consume()
+                            }
+                        }
+
+                        dragging = false
+                        latestOnValueChangeFinished?.invoke()
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
@@ -285,6 +323,21 @@ fun ThinSlider(
             MixSheen(height = height, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeTint)
         }
     }
+}
+
+/**
+ * Advances a relative drag-only slider by [dragDeltaPx] across a track of [widthPx],
+ * clamping each step to `0f..1f` so reversing direction after hitting either end has
+ * zero dead-zone and a zero-width layout never produces `NaN`.
+ */
+internal fun stepRelativeSlider(
+    current: Float,
+    dragDeltaPx: Float,
+    widthPx: Float,
+): Float {
+    val clamped = if (current.isFinite()) current.coerceIn(0f, 1f) else 0f
+    if (!widthPx.isFinite() || widthPx <= 0f || !dragDeltaPx.isFinite()) return clamped
+    return (clamped + dragDeltaPx / widthPx).coerceIn(0f, 1f)
 }
 
 private const val SHEEN_BAND_FRACTION = 0.34f

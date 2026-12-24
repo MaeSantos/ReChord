@@ -45,6 +45,7 @@
     <string name="remove_from_library">ライブラリから削除</string>
     <string name="download_all">すべてダウンロード</string>
     <string name="top_songs">よく聴いた曲</string>
+    <string name="all_songs">すべての曲</string>
     <string name="suggested">おすすめ</string>
     <string name="song_count">%1$d曲</string>
     <plurals name="song_count_plural">
@@ -1505,9 +1506,6 @@
     <string name="home_trending">急上昇</string>
     <string name="diagnostics">診断</string>
     <string name="export_diagnostic_log">診断ログをエクスポート</string>
-    <string name="usb_feedback_trace_title">USB フィードバックトレースを記録</string>
-    <string name="usb_feedback_trace_subtitle">次回の診断ログ出力用に USB クロックとタイミング詳細を記録します</string>
-    <string name="usb_feedback_trace_ready">トレース記録済み — エクスポート可能</string>
     <string name="diagnostic_report_error">診断レポートを開くかエクスポートできませんでした。</string>
     <string name="now_playing_layout">再生画面のレイアウト</string>
     <string name="settings_app_appearance">アプリの外観</string>
@@ -2048,6 +2046,13 @@
     <string name="playback_group_queue_behavior">キューと動作</string>
     <string name="usb_group_output_volume">出力と音量</string>
     <string name="usb_group_driver_precision">ドライバと精度</string>
+    <string name="audio_output_builtin_dac">内蔵 DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">DAC のサンプルレートに合わせる</string>
+    <string name="bit_perfect_action_retry_direct_usb">Direct USB を再試行</string>
+    <string name="bit_perfect_action_try_dop">この DAC で DoP を試す</string>
+    <string name="bit_perfect_action_try_dop_subtitle">この DAC を DSD over PCM に切替（先に音量を下げてください）</string>
+    <string name="usb_dop_confirm_title">この DAC で DoP を試しますか？</string>
+    <string name="usb_dop_confirm_message">先に音量を下げてください。DoP は 24-bit PCM ストリーム内に DSD を送ります。PCM のみ対応の DAC では大きなノイズが鳴るため、その場合は USB の DSD を自動または PCM に戻してください。</string>
     <string name="usb_group_direct_tuning">Direct USB 調整</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Jellyfin サーバー上の音楽</string>
@@ -2057,4 +2062,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">切断</string>
     <string name="jellyfin_test_failed">接続できませんでした: %1$s</string>
+    <string name="built_in_dac_mode_title">ヘッドホンジャック検出</string>
+    <string name="built_in_dac_mode_auto">自動</string>
+    <string name="built_in_dac_mode_jack">ジャック</string>
+    <string name="built_in_dac_mode_speaker">スピーカー</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">自動（検出: 有線ジャック）· ヘッドホンジャックを直接検出しています。スピーカーと誤認識される場合のみ変更してください。</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">自動（検出: 内蔵ジャック）· 通常のスピーカーを搭載した端末ではスピーカーに切り替えてください。</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">自動（検出: スピーカー）· DAPのヘッドホン出力がスピーカーと表示される場合はジャックを選択してください。</string>
+    <string name="built_in_dac_mode_subtitle_jack">内蔵出力を有線ヘッドホンジャックとして扱います。DAPでスピーカーと表示される場合に選択してください。</string>
+    <string name="built_in_dac_mode_subtitle_speaker">ヘッドホン未接続時に内蔵出力を通常のスピーカーとして扱います。</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Qobuz サインインを読み込み中…</string>
+    <string name="qobuz_web_slow_hint">Qobuz を読み込み中です… 開かない場合は通信環境や VPN のオン／オフを確認して再試行してください。</string>
+    <string name="qobuz_web_load_failed">Qobuz サインインを読み込めませんでした（%1$s）。通信環境または VPN を確認して再試行してください。</string>
+    <string name="qobuz_webview_unavailable">この端末では Android WebView を利用できません。この画面を閉じて認証トークンでサインインしてください。</string>
+    <string name="native_aspect_cover_art">カバーの元の比率を維持</string>
+    <string name="native_aspect_cover_art_subtitle">正方形以外のジャケットを正方形に切り抜かず、元の比率で収めます</string>
 </resources>

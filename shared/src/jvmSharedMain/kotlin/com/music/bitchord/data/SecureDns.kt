@@ -148,15 +148,7 @@ object SecureDns : Dns {
         }
     }
 
-    private val LOCAL_SUFFIXES = listOf(
-        ".localhost",
-        ".local",
-        ".lan",
-        ".home",
-        ".home.arpa",
-        ".internal",
-        ".localdomain",
-    )
+    private val LOCAL_SUFFIXES: List<String> get() = CleartextGuard.LOCAL_SUFFIXES
 }
 
 internal class SecureDnsResolver(

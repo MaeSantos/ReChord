@@ -156,6 +156,10 @@ internal object LocalArtwork {
     /** Lock-free in-memory check (zero disk I/O) for URLs already known to have no decodable art. */
     fun isKnownMissing(url: String): Boolean = LocalArtworkNegativeCache.isKnownMissing(url)
 
+    /** Reactive revision incremented whenever the negative cache loads, records, or clears entries. */
+    val negativeCacheRevision: kotlinx.coroutines.flow.StateFlow<Int>
+        get() = LocalArtworkNegativeCache.revision
+
     internal fun markKnownMissingForTest(url: String) = LocalArtworkNegativeCache.markForTest(url)
 
     internal fun clearKnownMissingForTest() = LocalArtworkNegativeCache.clearForTest()

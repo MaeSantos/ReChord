@@ -48,6 +48,7 @@
     <string name="remove_from_library">Убрать из библиотеки</string>
     <string name="download_all">Загрузить всё</string>
     <string name="top_songs">Топ песен</string>
+    <string name="all_songs">Все песни</string>
     <string name="suggested">Рекомендации</string>
     <string name="song_count">%1$d песня</string>
     <plurals name="song_count_plural">
@@ -1571,9 +1572,6 @@
     <string name="home_trending">В тренде</string>
     <string name="diagnostics">Диагностика</string>
     <string name="export_diagnostic_log">Экспортировать журнал диагностики</string>
-    <string name="usb_feedback_trace_title">Запись трассировки обратной связи USB</string>
-    <string name="usb_feedback_trace_subtitle">Записывать данные тактирования и таймингов USB для следующего экспорта журнала</string>
-    <string name="usb_feedback_trace_ready">Трассировка записана — готова к экспорту</string>
     <string name="diagnostic_report_error">Не удалось открыть или экспортировать отчёт о диагностике.</string>
     <string name="now_playing_layout">Вид проигрывателя</string>
     <string name="settings_app_appearance">Оформление приложения</string>
@@ -2132,6 +2130,13 @@
     <string name="playback_group_queue_behavior">Очередь и поведение</string>
     <string name="usb_group_output_volume">Вывод и громкость</string>
     <string name="usb_group_driver_precision">Драйвер и точность</string>
+    <string name="audio_output_builtin_dac">Встроенный ЦАП</string>
+    <string name="bit_perfect_action_match_dac_rate">Подобрать частоту под ЦАП</string>
+    <string name="bit_perfect_action_retry_direct_usb">Повторить Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Попробовать DoP на этом ЦАП</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Переключить этот ЦАП на DSD over PCM (сначала уменьшите громкость)</string>
+    <string name="usb_dop_confirm_title">Попробовать DoP на этом ЦАП?</string>
+    <string name="usb_dop_confirm_message">Сначала уменьшите громкость. DoP передаёт DSD внутри 24-битного потока PCM — если этот ЦАП поддерживает только PCM, вы услышите громкий шум и нужно вернуть DSD по USB в режим Авто или PCM.</string>
     <string name="usb_group_direct_tuning">Тонкая настройка Direct USB</string>
     <string name="jellyfin">Jellyfin</string>
     <string name="jellyfin_subtitle">Музыка на сервере Jellyfin</string>
@@ -2141,4 +2146,38 @@
     <string name="jellyfin_server_url_hint">https://jellyfin.example.com</string>
     <string name="jellyfin_disconnect">Отключить</string>
     <string name="jellyfin_test_failed">Не удалось подключиться: %1$s</string>
+    <string name="built_in_dac_mode_title">Определение разъёма наушников</string>
+    <string name="built_in_dac_mode_auto">Авто</string>
+    <string name="built_in_dac_mode_jack">Разъём</string>
+    <string name="built_in_dac_mode_speaker">Динамик</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Авто (Найдено: Проводной разъём) · Разъём определяется напрямую. Меняйте только если он показан как Динамик.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Авто (Найдено: Встроенный разъём) · Выберите Динамик, если у устройства есть обычный динамик.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Авто (Найдено: Динамик) · Выберите Разъём, если выход плеера отображается как Динамик телефона.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Считает встроенный выход проводным разъёмом наушников. Выберите, если плеер определяет выход как Динамик.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Считает встроенный выход обычным динамиком, когда наушники не подключены.</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Загрузка входа в Qobuz…</string>
+    <string name="qobuz_web_slow_hint">Qobuz всё ещё загружается… Если страница не открывается, проверьте подключение или переключите VPN и повторите попытку.</string>
+    <string name="qobuz_web_load_failed">Не удалось загрузить страницу входа Qobuz (%1$s). Проверьте подключение или VPN и повторите попытку.</string>
+    <string name="qobuz_webview_unavailable">Android WebView недоступен на этом устройстве. Закройте этот экран и войдите с помощью токена авторизации.</string>
+    <string name="native_aspect_cover_art">Исходные пропорции обложки</string>
+    <string name="native_aspect_cover_art_subtitle">Показывает неквадратные обложки в их исходных пропорциях вместо обрезки в квадрат</string>
 </resources>

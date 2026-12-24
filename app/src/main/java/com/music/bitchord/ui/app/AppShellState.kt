@@ -81,9 +81,8 @@ import com.music.bitchord.ui.components.HeldItem
 import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.components.QueueActionNotice
-import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
+import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
@@ -180,6 +179,8 @@ internal class AppChromeModals {
     var showJellyfinEditor by mutableStateOf(false)
     var showDiscordLogin by mutableStateOf(false)
     var showSpotifyLogin by mutableStateOf(false)
+    var showQobuzAccount by mutableStateOf(false)
+    var showQobuzLogin by mutableStateOf(false)
     var discordDialog by mutableStateOf<DiscordDialog?>(null)
     var songActions by mutableStateOf<Song?>(null)
     var showLyricsOffset by mutableStateOf(false)
@@ -200,8 +201,6 @@ internal class AppShellState(
     val artworkScroll: NestedScrollConnection,
     val playerDock: PlayerDock,
     val playerSheetMotion: PlayerSheetMotion,
-    val playerBackdrop: SnapshotBackdrop,
-    val livePlayerBackdrop: LayerBackdrop,
     val pageBackdrop: SnapshotBackdrop,
     val chromeModals: AppChromeModals,
     val homeListState: LazyListState,
@@ -288,7 +287,6 @@ internal class AppShellState(
     var menuFromHistory by mutableStateOf(false)
     var songMenuOrigin by mutableStateOf<HeldItem?>(null)
     var songMenuAnchor by mutableStateOf<Rect?>(null)
-    var playerLiveCanvas by mutableStateOf(false)
     var linksLoading by mutableStateOf(false)
     var playlistTarget by mutableStateOf<Song?>(null)
     var albumPlaylistTarget by mutableStateOf<BrowseTarget?>(null)
@@ -343,15 +341,23 @@ internal class AppShellState(
     fun openSongMenu(song: Song) {
         menuFromPlayer = false
         menuFromQueue = false
-        songMenuOrigin = LongPressOrigin.consume()
+        val origin = LongPressOrigin.consume()
+        songMenuOrigin = origin
         songMenuAnchor = MenuAnchor.consume()
+        if (origin == null && !AppSettings.reduceDynamicBlur.value && isGlassSupported()) {
+            pageBackdrop.capture()
+        }
         chromeModals.songActions = song
     }
 
     fun openBrowseMenu(target: BrowseTarget) {
-        browseMenuOrigin = LongPressOrigin.consume()
+        val origin = LongPressOrigin.consume()
+        browseMenuOrigin = origin
         browseMenuAnchor = MenuAnchor.consume()
         browseRenameInSheet = false
+        if (origin == null && !AppSettings.reduceDynamicBlur.value && isGlassSupported()) {
+            pageBackdrop.capture()
+        }
         browseActions = target
     }
 
@@ -399,8 +405,6 @@ internal fun rememberAppShellState(): AppShellState {
     val activeJamInviteServerState = rememberSaveable { mutableStateOf<String?>(null) }
 
     val chromeModals = remember { AppChromeModals() }
-    val playerBackdrop = rememberSnapshotBackdrop()
-    val livePlayerBackdrop = rememberLayerBackdrop()
     val pageBackdrop = rememberSnapshotBackdrop()
 
     val homeListState = rememberLazyListState()
@@ -421,8 +425,6 @@ internal fun rememberAppShellState(): AppShellState {
             artworkScroll = artworkScroll,
             playerDock = playerDock,
             playerSheetMotion = playerSheetMotion,
-            playerBackdrop = playerBackdrop,
-            livePlayerBackdrop = livePlayerBackdrop,
             pageBackdrop = pageBackdrop,
             chromeModals = chromeModals,
             homeListState = homeListState,

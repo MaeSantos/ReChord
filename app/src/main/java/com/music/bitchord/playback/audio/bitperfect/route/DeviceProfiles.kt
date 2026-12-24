@@ -1,6 +1,14 @@
 package com.music.bitchord.playback.audio.bitperfect.route
 
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.media.AudioDeviceInfo
 import android.os.Build
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BuiltInDacMode
+import com.music.bitchord.playback.AudioRouting
 
 /** Per-device quirks as data, so a new one never becomes a branch in the planner. */
 internal data class DeviceProfile(
@@ -49,12 +57,116 @@ internal object DeviceProfiles {
         "LM-G71", "LM-G81", "LM-G82", "LM-G85",
     )
 
-    private val DAP_MANUFACTURERS = setOf("FIIO", "HIBY", "SHANLING", "IBASSO", "CAYIN", "ASTELL&KERN")
+    private val DAP_MANUFACTURERS = setOf(
+        "FIIO",
+        "HIBY",
+        "SHANLING",
+        "IBASSO",
+        "CAYIN",
+        "ASTELL&KERN",
+        "IRIVER",
+        "HIDIZS",
+        "TEMPOTEC",
+        "ACTIVO",
+    )
+
+    /** Dedicated Android DAPs known to carry a built-in speaker (do not promote speaker to wired DAC). */
+    private val SPEAKER_EQUIPPED_DAP_MODELS = listOf(
+        "M300",
+        "HIBY M300",
+    )
+
+    /** Hardware form-factor flags populated once from [Context]; defaults fail-safe for JVM unit tests. */
+    @Volatile var hasTelephony: Boolean = true
+    @Volatile var isAutomotive: Boolean = false
+    @Volatile var isTv: Boolean = false
+    @Volatile var isTablet: Boolean = false
+
+    fun init(context: Context) {
+        val app = context.applicationContext
+        val pm = app.packageManager
+        hasTelephony = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) }.getOrDefault(true)
+        isAutomotive = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE) }.getOrDefault(false)
+        val uiMode = runCatching {
+            app.getSystemService(UiModeManager::class.java)?.currentModeType
+        }.getOrNull()
+        isTv = runCatching {
+            @Suppress("DEPRECATION")
+            pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+        }.getOrDefault(false) || uiMode == Configuration.UI_MODE_TYPE_TELEVISION
+        val swDp = runCatching { app.resources.configuration.smallestScreenWidthDp }.getOrDefault(0)
+        isTablet = swDp >= 600
+        AudioRouting.refreshCarMode(app)
+    }
+
+    fun isDedicatedDap(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        model: String = Build.MODEL.orEmpty(),
+    ): Boolean {
+        val mfg = manufacturer.trim().uppercase()
+        val mdl = model.trim().uppercase()
+        return mfg in DAP_MANUFACTURERS ||
+            (mfg == "SONY" && mdl.startsWith("NW-")) ||
+            (mfg == "ONKYO" && mdl.startsWith("DP-")) ||
+            (mfg == "PIONEER" && mdl.startsWith("XDP-"))
+    }
+
+    /**
+     * Dedicated Android DAPs with no built-in phone speaker whose primary built-in DAC
+     * headphone/line stage may be exposed under `TYPE_BUILTIN_SPEAKER` or `TYPE_BUS`
+     * (e.g. FiiO M33 R2R, FiiO M11/M15/M17/M21/M23, iBasso DX, Cayin, Shanling M, A&K).
+     */
+    fun isSpeakerlessDap(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        model: String = Build.MODEL.orEmpty(),
+    ): Boolean {
+        if (!isDedicatedDap(manufacturer, model)) return false
+        val mdl = model.trim().uppercase()
+        return SPEAKER_EQUIPPED_DAP_MODELS.none { mdl == it || mdl.startsWith("$it ") || mdl.startsWith("$it-") }
+    }
+
+    /**
+     * Single source of truth for whether a built-in sink (`TYPE_BUILTIN_SPEAKER` or `TYPE_BUS`)
+     * represents a wired Hi-Res built-in DAC output when no explicit wired jack is listed.
+     *
+     * Automotive head units and active car projection are always blocked, even under manual
+     * override, so car bus audio is never hijacked. In [BuiltInDacMode.AUTO], only confirmed
+     * speakerless DAPs and standalone `TYPE_BUS` sinks on non-phone/tablet/TV/car hardware are
+     * promoted — preventing false positives on Wi-Fi tablets, Chromebooks, and TV boxes.
+     */
+    fun isBuiltInDapSink(
+        type: Int,
+        allTypes: Collection<Int>,
+        mode: BuiltInDacMode = AppSettings.builtInDacMode.value,
+        speakerlessDap: Boolean = isSpeakerlessDap(),
+        hasTelephony: Boolean = this.hasTelephony,
+        isAutomotive: Boolean = this.isAutomotive,
+        isTv: Boolean = this.isTv,
+        isTablet: Boolean = this.isTablet,
+        isCarMode: Boolean = AudioRouting.isCarMode,
+    ): Boolean {
+        if (isAutomotive || isCarMode) return false
+        if (allTypes.any(AudioRouting::isExplicitWiredType)) return false
+        if (type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && type != AudioDeviceInfo.TYPE_BUS) return false
+        return when (mode) {
+            BuiltInDacMode.PHONE_SPEAKER -> false
+            BuiltInDacMode.BUILT_IN_DAC -> true
+            BuiltInDacMode.AUTO -> when {
+                speakerlessDap -> true
+                type == AudioDeviceInfo.TYPE_BUS &&
+                    !hasTelephony && !isTv && !isTablet &&
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER !in allTypes -> true
+                else -> false
+            }
+        }
+    }
 
     fun forUsbOutput(productName: String): DeviceProfile = usbOverrides[productName] ?: DeviceProfile()
 
     fun forWiredJack(
         productName: String,
+        isPromotedBuiltInSink: Boolean = false,
         manufacturer: String = Build.MANUFACTURER.orEmpty(),
         model: String = Build.MODEL.orEmpty(),
     ): DeviceProfile {
@@ -65,7 +177,7 @@ internal object DeviceProfiles {
         ) {
             return LG_QUAD_DAC_PROFILE
         }
-        if (mfg in DAP_MANUFACTURERS || (mfg == "SONY" && mdl.startsWith("NW-"))) {
+        if (isPromotedBuiltInSink || isDedicatedDap(manufacturer, model)) {
             return ANDROID_DAP_PROFILE
         }
         return usbOverrides[productName] ?: DeviceProfile()

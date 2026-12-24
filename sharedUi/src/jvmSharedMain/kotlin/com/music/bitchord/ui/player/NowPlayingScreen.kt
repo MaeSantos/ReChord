@@ -352,7 +352,27 @@ internal data class PortraitExpandedLayout(
     val slack: Dp,
     val artTop: Dp,
     val titleTop: Dp,
+    val artAreaTop: Dp = artTop,
+    val artAreaHeight: Dp = fullArt,
 )
+
+/**
+ * Fits artwork with native aspect ratio [aspect] (`width / height`) strictly
+ * inside `[maxWidth] × [maxHeight]` with zero overflow or overlap.
+ */
+internal fun fitNativeAspectBox(
+    maxWidth: Float,
+    maxHeight: Float,
+    aspect: Float,
+): Size {
+    if (!maxWidth.isFinite() || !maxHeight.isFinite() || maxWidth <= 0f || maxHeight <= 0f) {
+        return Size.Zero
+    }
+    val ratio = if (aspect.isFinite() && aspect > 0f) aspect.coerceIn(0.45f, 2.5f) else 1f
+    val fitW = minOf(maxWidth, maxHeight * ratio)
+    val fitH = (fitW / ratio).coerceAtMost(maxHeight)
+    return Size(fitW, fitH)
+}
 
 /**
  * Computes expanded Portrait Default vertical geometry.
@@ -379,13 +399,16 @@ internal fun computePortraitExpandedLayout(
     val titleTop = (maxHeight - expandedHeaderHeight).coerceAtLeast(0.dp)
     val artAreaTop = -topLift
     val artAreaBottom = (titleTop - artTitleGap).coerceAtLeast(artAreaTop)
-    val artTop = artAreaTop + ((artAreaBottom - artAreaTop - fullArt).coerceAtLeast(0.dp) / 2)
+    val artAreaHeight = (artAreaBottom - artAreaTop).coerceAtLeast(0.dp)
+    val artTop = artAreaTop + ((artAreaHeight - fullArt).coerceAtLeast(0.dp) / 2)
     return PortraitExpandedLayout(
         wantArt = wantArt,
         fullArt = fullArt,
         slack = slack,
         artTop = artTop,
         titleTop = titleTop,
+        artAreaTop = artAreaTop,
+        artAreaHeight = artAreaHeight,
     )
 }
 
@@ -1126,6 +1149,7 @@ fun NowPlayingScreen(
     layoutPreview: Boolean = false,
     previewHideVolume: Boolean? = null,
     previewFullBleedArtwork: Boolean? = null,
+    previewNativeAspectArtwork: Boolean? = null,
     previewPlayerTheme: PlayerTheme? = null,
     wantsPlayback: Boolean = isPlaying,
 ) {
@@ -1206,6 +1230,7 @@ fun NowPlayingScreen(
             layoutPreview = layoutPreview,
             previewHideVolume = previewHideVolume,
             previewFullBleedArtwork = previewFullBleedArtwork,
+            previewNativeAspectArtwork = previewNativeAspectArtwork,
             previewPlayerTheme = previewPlayerTheme,
             wantsPlayback = wantsPlayback,
         ),
@@ -1288,6 +1313,7 @@ private class NowPlayingArgs(
     val layoutPreview: Boolean,
     val previewHideVolume: Boolean?,
     val previewFullBleedArtwork: Boolean?,
+    val previewNativeAspectArtwork: Boolean?,
     val previewPlayerTheme: PlayerTheme?,
     val wantsPlayback: Boolean,
 )
@@ -1327,6 +1353,7 @@ private class NowPlayingPrefs(
     val portraitHeaderHeight: Dp,
     val portraitOriginHeight: Dp,
     val fullBleedArt: Boolean,
+    val nativeAspectArt: Boolean,
     val playerTheme: PlayerTheme,
     val posterAnimatedArtwork: Boolean,
 )
@@ -1348,6 +1375,7 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
     val spotifyCanvasAutoHide by PlayerSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
     val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     val savedFullBleed by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val savedNativeAspect by PlayerSettings.nativeAspectArtwork.collectAsStateWithLifecycle()
     val savedPlayerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
     val posterAnimatedArtwork by PlayerSettings.posterAnimatedArtwork.collectAsStateWithLifecycle()
 
@@ -1392,6 +1420,7 @@ private fun rememberNowPlayingPrefs(args: NowPlayingArgs): NowPlayingPrefs {
         portraitHeaderHeight = portraitHeaderHeight,
         portraitOriginHeight = portraitOriginHeight,
         fullBleedArt = args.previewFullBleedArtwork ?: savedFullBleed,
+        nativeAspectArt = args.previewNativeAspectArtwork ?: savedNativeAspect,
         playerTheme = args.previewPlayerTheme ?: savedPlayerTheme,
         posterAnimatedArtwork = posterAnimatedArtwork,
     )
@@ -3303,9 +3332,11 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         queueOpen -> PlayerPane.Queue
                         else -> PlayerPane.Main
                     },
-                    artworkAspect = if (videoPresentation) {
-                        if (squareVideo) 1f else videoAspectState.value.coerceIn(MIN_VIDEO_CONTAINER_ASPECT, MAX_VIDEO_CONTAINER_ASPECT)
-                    } else 1f,
+                    artworkAspect = when {
+                        videoPresentation -> if (squareVideo) 1f else videoAspectState.value.coerceIn(MIN_VIDEO_CONTAINER_ASPECT, MAX_VIDEO_CONTAINER_ASPECT)
+                        nativeAspectArt && !landscapeFullBleed -> art.nativeAspect
+                        else -> 1f
+                    },
                     fullBleed = landscapeFullBleed,
                     layoutPreview = layoutPreview,
                     handleModifier = layoutHold,
@@ -4343,12 +4374,26 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 ),
                                 size = Size(side, side),
                             )
-                            if (!videoMode || squareVideo) return@with square
-                            val video = inlineVideoRect()
+                            val useNativeAspect = nativeAspectArt && !heroMode && !videoMode && !spotifyCanvasPresentation
+                            if (!useNativeAspect && (!videoMode || squareVideo)) return@with square
+                            val expandedRect = if (useNativeAspect) {
+                                val maxArtW = minOf(boxWidthPx.toFloat(), maxArtWidth.toPx())
+                                val availH = expandedLayout.artAreaHeight.toPx()
+                                val fitted = fitNativeAspectBox(maxArtW, availH, art.nativeAspect)
+                                Rect(
+                                    offset = Offset(
+                                        (boxWidthPx - fitted.width) / 2f,
+                                        expandedLayout.artAreaTop.toPx() + (availH - fitted.height) / 2f,
+                                    ),
+                                    size = fitted,
+                                )
+                            } else {
+                                inlineVideoRect()
+                            }
                             val thumbW = thumbWidth.roundToPx().toFloat()
                             val thumbH = THUMB_SIZE.roundToPx().toFloat()
                             val thumb = Rect(Offset(fromStart(0f, thumbW), 0f), Size(thumbW, thumbH))
-                            lerp(video, thumb, p())
+                            lerp(expandedRect, thumb, p())
                         }
                         fun sleeveRect(): Rect {
                             val card = cardRect()

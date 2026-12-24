@@ -7,6 +7,8 @@ package com.music.bitchord.playback.audio.bitperfect.usb
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import android.os.Looper
+import android.os.SystemClock
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.settings.UsbBufferProfile
@@ -55,15 +57,22 @@ internal data class PersistedDsdCapabilities(
     val channels: Set<Int>,
     val nativeDsdBitRates: Set<Int>,
     val dopMaxDsdBitRate: Int?,
+    val compatibilityMode: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD,
+    val explicitDop: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("ch=").append(channels.sorted().joinToString(","))
         append(";native=").append(nativeDsdBitRates.sorted().joinToString(","))
         dopMaxDsdBitRate?.takeIf { it > 0 }?.let { append(";dop=").append(it) }
+        append(";compat=").append(compatibilityMode.name)
+        if (explicitDop) append(";edop=1")
     }
 
     companion object {
-        fun from(capabilities: DacCapabilities): PersistedDsdCapabilities = PersistedDsdCapabilities(
+        fun from(
+            capabilities: DacCapabilities,
+            compatibilityMode: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD,
+        ): PersistedDsdCapabilities = PersistedDsdCapabilities(
             channels = capabilities.channelCounts.filter { it in 1..2 }.toSet(),
             nativeDsdBitRates = if (capabilities.supportsNativeDsd) {
                 capabilities.nativeDsdBitRates.filter { it > 0 }.toSet()
@@ -71,6 +80,8 @@ internal data class PersistedDsdCapabilities(
                 emptySet()
             },
             dopMaxDsdBitRate = capabilities.dopMaxDsdBitRate?.takeIf { capabilities.supportsDop && it > 0 },
+            compatibilityMode = compatibilityMode,
+            explicitDop = capabilities.altSettings.any { it.format == dev.usbdac.AltFormat.DOP },
         )
 
         fun decode(encoded: String?): PersistedDsdCapabilities? {
@@ -78,6 +89,8 @@ internal data class PersistedDsdCapabilities(
             var channels: Set<Int> = emptySet()
             var nativeRates: Set<Int> = emptySet()
             var dopMax: Int? = null
+            var compat = UsbCompatibilityMode.STANDARD
+            var explicitDop = false
             var sawChannels = false
             for (part in encoded.split(';')) {
                 when {
@@ -95,13 +108,22 @@ internal data class PersistedDsdCapabilities(
                     part.startsWith("dop=") -> {
                         dopMax = part.substringAfter("dop=").toIntOrNull()?.takeIf { it > 0 }
                     }
+                    part.startsWith("compat=") -> {
+                        val parsed = UsbCompatibilityMode.entries
+                            .firstOrNull { it.name == part.substringAfter("compat=") }
+                        if (parsed != null) compat = parsed
+                    }
+                    part == "edop=1" -> explicitDop = true
                 }
             }
             if (!sawChannels) return null
-            return PersistedDsdCapabilities(channels, nativeRates, dopMax)
+            return PersistedDsdCapabilities(channels, nativeRates, dopMax, compat, explicitDop)
         }
     }
 }
+
+/** Whether cached [DacCapabilities] confirm exact PCM support, require a live probe, or rule it out. */
+internal enum class ExactPcmSupport { SUPPORTED, UNCERTAIN, UNSUPPORTED }
 
 /** Pure session tuning resolved per USB DAC attachment. */
 internal data class UsbdacSessionOptions(
@@ -110,7 +132,7 @@ internal data class UsbdacSessionOptions(
     val strictClockVerification: Boolean = false,
     val bufferProfile: UsbBufferProfile = UsbBufferProfile.BALANCED,
     val requireHardwareVolume: Boolean = true,
-    val captureFeedbackTrace: Boolean = false,
+    val captureFeedbackTrace: Boolean = true,
 )
 
 /**
@@ -146,6 +168,14 @@ internal object UsbdacSessionHost {
     /** Format keys where UAC3 legacy-config fallback was already rejected on this attachment. */
     private val uac3LegacyRejectedByDeviceId = ConcurrentHashMap<Int, MutableSet<String>>()
 
+    /** Per-device negative cooldown after a failed cold-start capability probe. */
+    private val probeCooldownUntilByDeviceId = ConcurrentHashMap<Int, Long>()
+
+    /** Serializes concurrent cold-start probes for the same attached UsbDevice. */
+    private val probeLocksByDeviceId = ConcurrentHashMap<Int, Any>()
+
+    internal const val PROBE_FAILURE_COOLDOWN_MS = 30_000L
+
     private val cleanupExecutor by lazy {
         Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "ReChord-usb-cleanup").apply { isDaemon = true }
@@ -157,12 +187,12 @@ internal object UsbdacSessionHost {
     internal const val LOG_LEVEL_WARN = 2
     internal const val LOG_LEVEL_DEBUG = 4
 
-    internal fun desiredNativeLogLevel(isDebugBuild: Boolean, captureEnabled: Boolean): Int =
-        if (isDebugBuild || captureEnabled) LOG_LEVEL_DEBUG else LOG_LEVEL_WARN
+    internal fun desiredNativeLogLevel(isDebugBuild: Boolean): Int =
+        if (isDebugBuild) LOG_LEVEL_DEBUG else LOG_LEVEL_WARN
 
-    fun applyNativeLogLevel(captureEnabled: Boolean) {
+    fun applyNativeLogLevel() {
         if (!UsbdacNativeGuard.available) return
-        val level = desiredNativeLogLevel(BuildConfig.DEBUG, captureEnabled)
+        val level = desiredNativeLogLevel(BuildConfig.DEBUG)
         if (appliedNativeLogLevel.getAndSet(level) != level) {
             runCatching { UsbDac.setLogLevel(level) }
         }
@@ -185,6 +215,8 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.remove(deviceId)
         uac3LegacyRejectedByDeviceId.remove(deviceId)
         lastCleanupErrorByDeviceId.remove(deviceId)
+        probeCooldownUntilByDeviceId.remove(deviceId)
+        probeLocksByDeviceId.remove(deviceId)
         pendingCleanupsByDeviceId[deviceId]?.let { entry ->
             // Run any USB hand-back finish off the BroadcastReceiver / main thread.
             cleanupExecutor.execute {
@@ -194,11 +226,58 @@ internal object UsbdacSessionHost {
         }
     }
 
+    fun forgetCapabilities(deviceId: Int) {
+        capabilitiesByDeviceId.remove(deviceId)
+        uac3LegacyRejectedByDeviceId.remove(deviceId)
+        probeCooldownUntilByDeviceId.remove(deviceId)
+    }
+
     fun clearCapabilities() {
         capabilitiesByDeviceId.clear()
         userConfirmedDbByDeviceId.clear()
         uac3LegacyRejectedByDeviceId.clear()
         lastCleanupErrorByDeviceId.clear()
+        probeCooldownUntilByDeviceId.clear()
+        probeLocksByDeviceId.clear()
+    }
+
+    internal fun isProbeCoolingDown(deviceId: Int, nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
+        (probeCooldownUntilByDeviceId[deviceId] ?: 0L) > nowMs
+
+    internal fun noteProbeFailed(deviceId: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
+        probeCooldownUntilByDeviceId[deviceId] = nowMs + PROBE_FAILURE_COOLDOWN_MS
+    }
+
+    /**
+     * One-shot off-main-thread descriptor probe for a newly attached USB DAC whose
+     * capabilities have not been cached or persisted yet, so the very first DSD track
+     * can negotiate Native DSD / DoP without falling back to PCM.
+     */
+    fun probeCapabilitiesOnce(
+        context: Context,
+        device: UsbDevice,
+        options: UsbdacSessionOptions,
+    ): DacCapabilities? {
+        cachedCapabilities(device.deviceId)?.let { return it }
+        if (!UsbdacNativeGuard.available) return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        if (isProbeCoolingDown(device.deviceId)) return null
+        val lock = probeLocksByDeviceId.computeIfAbsent(device.deviceId) { Any() }
+        synchronized(lock) {
+            cachedCapabilities(device.deviceId)?.let { return it }
+            if (isProbeCoolingDown(device.deviceId)) return null
+            var session: DacSession? = null
+            return try {
+                session = openSession(context, device, options.copy(requireHardwareVolume = false))
+                probeCooldownUntilByDeviceId.remove(device.deviceId)
+                session.capabilities
+            } catch (_: Throwable) {
+                noteProbeFailed(device.deviceId)
+                null
+            } finally {
+                runCatching { session?.close() }
+            }
+        }
     }
 
     internal fun isUac3LegacyRejected(deviceId: Int, rate: Int, channels: Int, sourceBits: Int): Boolean =
@@ -438,7 +517,7 @@ internal object UsbdacSessionHost {
         if (!UsbdacNativeGuard.available) {
             throw BitPerfectTransportException("unsupported", kind = FailureKind.FORMAT_REJECTED)
         }
-        applyNativeLogLevel(options.captureFeedbackTrace)
+        applyNativeLogLevel()
         ensureNoPendingCleanup(device.deviceId)
         val info = UsbDac.describe(device)
             ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
@@ -473,7 +552,7 @@ internal object UsbdacSessionHost {
         if (!UsbdacNativeGuard.available) {
             throw BitPerfectTransportException("unsupported", kind = FailureKind.FORMAT_REJECTED)
         }
-        applyNativeLogLevel(options.captureFeedbackTrace)
+        applyNativeLogLevel()
         ensureNoPendingCleanup(device.deviceId)
         val info = UsbDac.describe(device)
             ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
@@ -529,6 +608,7 @@ internal object UsbdacSessionHost {
             channelsAvailable = caps.channelCounts,
             nativeDsdBitRates = if (caps.supportsNativeDsd) caps.nativeDsdBitRates else emptyList(),
             dopMaxDsdBitRate = caps.dopMaxDsdBitRate?.takeIf { caps.supportsDop },
+            explicitDop = caps.altSettings.any { it.format == dev.usbdac.AltFormat.DOP },
             dsdBitRate = dsdBitRate,
             channels = channels,
             mode = mode,
@@ -546,6 +626,7 @@ internal object UsbdacSessionHost {
             channelsAvailable = caps.channels,
             nativeDsdBitRates = caps.nativeDsdBitRates,
             dopMaxDsdBitRate = caps.dopMaxDsdBitRate,
+            explicitDop = caps.explicitDop,
             dsdBitRate = dsdBitRate,
             channels = channels,
             mode = mode,
@@ -556,6 +637,7 @@ internal object UsbdacSessionHost {
         channelsAvailable: Collection<Int>,
         nativeDsdBitRates: Collection<Int>,
         dopMaxDsdBitRate: Int?,
+        explicitDop: Boolean,
         dsdBitRate: Int,
         channels: Int,
         mode: UsbDsdMode,
@@ -568,24 +650,60 @@ internal object UsbdacSessionHost {
         val nativeOk = dsdBitRate in nativeDsdBitRates
         val dopOk = (dopMaxDsdBitRate ?: 0) >= dsdBitRate
         return when (mode) {
-            UsbDsdMode.AUTO, UsbDsdMode.NATIVE -> if (nativeOk) DsdTransportMode.NATIVE_DSD else DsdTransportMode.NONE
+            UsbDsdMode.AUTO -> when {
+                nativeOk -> DsdTransportMode.NATIVE_DSD
+                // Auto-select DoP only when the DAC explicitly advertises AltFormat.DOP so
+                // PCM-only 192/384 kHz dongles are never sent DoP markers (which play as static).
+                explicitDop && dopOk -> DsdTransportMode.DOP
+                else -> DsdTransportMode.NONE
+            }
+            UsbDsdMode.NATIVE -> if (nativeOk) DsdTransportMode.NATIVE_DSD else DsdTransportMode.NONE
             UsbDsdMode.DOP -> if (dopOk) DsdTransportMode.DOP else DsdTransportMode.NONE
             UsbDsdMode.PCM -> DsdTransportMode.NONE
         }
     }
 
-    /** Whether [capabilities] advertises an exact PCM alternate for ([rate], [channels], [sourceBits]). */
-    fun supportsExactPcm(capabilities: DacCapabilities, rate: Int, channels: Int, sourceBits: Int): Boolean {
-        if (!capabilities.supportsPcm || channels !in 1..2) return false
-        return capabilities.altSettings.any { alt ->
-            (alt.format == dev.usbdac.AltFormat.PCM || alt.format == dev.usbdac.AltFormat.PCM_FLOAT32) &&
-                (alt.channels == channels || (channels == 1 && alt.channels == 2)) &&
-                alt.validBits >= sourceBits &&
-                (rate in alt.sampleRates || alt.rateRanges.any { r ->
-                    rate in r.minHz..r.maxHz && (r.stepHz <= 0 || (rate - r.minHz) % r.stepHz == 0)
-                })
+    /**
+     * Evaluates whether [capabilities] explicitly support ([ExactPcmSupport.SUPPORTED]),
+     * optimistically warrant trying ([ExactPcmSupport.UNCERTAIN], e.g. untried UAC3 legacy
+     * fallback or empty dynamic UAC2 rate lists), or rule out ([ExactPcmSupport.UNSUPPORTED])
+     * an exact PCM stream for ([rate], [channels], [sourceBits]).
+     */
+    fun supportsExactPcmState(
+        capabilities: DacCapabilities,
+        rate: Int,
+        channels: Int,
+        sourceBits: Int,
+        allowUac3LegacyFallback: Boolean = false,
+    ): ExactPcmSupport {
+        if (channels !in 1..2) return ExactPcmSupport.UNSUPPORTED
+        if (capabilities.supportsPcm) {
+            val matchingAlts = capabilities.altSettings.filter { alt ->
+                (alt.format == dev.usbdac.AltFormat.PCM || alt.format == dev.usbdac.AltFormat.PCM_FLOAT32) &&
+                    (alt.channels == channels || (channels == 1 && alt.channels == 2)) &&
+                    alt.validBits >= sourceBits
+            }
+            if (matchingAlts.any { alt ->
+                    rate in alt.sampleRates || alt.rateRanges.any { r ->
+                        rate in r.minHz..r.maxHz && (r.stepHz <= 0 || (rate - r.minHz) % r.stepHz == 0)
+                    }
+                }
+            ) {
+                return ExactPcmSupport.SUPPORTED
+            }
+            if (matchingAlts.any { it.sampleRates.isEmpty() && it.rateRanges.isEmpty() }) {
+                return ExactPcmSupport.UNCERTAIN
+            }
         }
+        if (capabilities.uacVersion == dev.usbdac.UacVersion.V3 && allowUac3LegacyFallback) {
+            return ExactPcmSupport.UNCERTAIN
+        }
+        return ExactPcmSupport.UNSUPPORTED
     }
+
+    /** Whether [capabilities] advertises an exact PCM alternate for ([rate], [channels], [sourceBits]). */
+    fun supportsExactPcm(capabilities: DacCapabilities, rate: Int, channels: Int, sourceBits: Int): Boolean =
+        supportsExactPcmState(capabilities, rate, channels, sourceBits) == ExactPcmSupport.SUPPORTED
 
     internal fun resolveRestoreLimitDb(limitDb: Double, minDb: Double, maxDb: Double): Double {
         val safe = if (limitDb.isFinite()) limitDb else STARTUP_CAP_DB
@@ -611,22 +729,27 @@ internal object UsbdacSessionHost {
         )
     }
 
+    internal fun failureKindFor(code: DacErrorCode): FailureKind = when (code) {
+        DacErrorCode.UNSUPPORTED,
+        DacErrorCode.IMPLICIT_FEEDBACK_UNSUPPORTED,
+        DacErrorCode.CLOCK_UNVERIFIED,
+        DacErrorCode.INVALID_ARGUMENT,
+        DacErrorCode.CONFIGURATION_UNAVAILABLE,
+        DacErrorCode.CONFIGURATION_SELECTION_FAILED,
+        -> FailureKind.FORMAT_REJECTED
+        DacErrorCode.DEVICE_LOST,
+        DacErrorCode.PERMISSION_DENIED,
+        -> FailureKind.ROUTE_CHANGED
+        DacErrorCode.RECONFIGURE_DRAIN_TIMEOUT -> FailureKind.TIMEOUT
+        else -> FailureKind.IO
+    }
+
     fun mapException(error: DacException, claimed: Boolean): BitPerfectTransportException {
-        val kind = when (error.code) {
-            DacErrorCode.UNSUPPORTED,
-            DacErrorCode.IMPLICIT_FEEDBACK_UNSUPPORTED,
-            DacErrorCode.CLOCK_UNVERIFIED,
-            DacErrorCode.INVALID_ARGUMENT,
-            -> FailureKind.FORMAT_REJECTED
-            DacErrorCode.DEVICE_LOST,
-            DacErrorCode.PERMISSION_DENIED,
-            -> FailureKind.ROUTE_CHANGED
-            DacErrorCode.RECONFIGURE_DRAIN_TIMEOUT -> FailureKind.TIMEOUT
-            else -> FailureKind.IO
-        }
+        val kind = failureKindFor(error.code)
+        val transientContention = error.code == DacErrorCode.BUSY || error.code == DacErrorCode.EXCLUSIVE_UNAVAILABLE
         val codeMessage = when (error.code) {
             DacErrorCode.VOLUME_UNAVAILABLE -> "volume_unavailable"
-            DacErrorCode.BUSY -> UsbdacDirectTransport.CLOSING_MESSAGE
+            DacErrorCode.BUSY, DacErrorCode.EXCLUSIVE_UNAVAILABLE -> UsbdacDirectTransport.CLOSING_MESSAGE
             DacErrorCode.OPEN_FAILED, DacErrorCode.CLAIM -> UsbdacDirectTransport.CANNOT_OPEN_MESSAGE
             DacErrorCode.UNSUPPORTED -> UsbdacDirectTransport.RATE_NOT_OFFERED
             else -> error.code.name.lowercase()
@@ -636,7 +759,7 @@ internal object UsbdacSessionHost {
             cause = error,
             kind = kind,
             awaitsHandback = claimed,
-            retrySame = error.code == DacErrorCode.BUSY,
+            retrySame = transientContention,
         )
     }
 }

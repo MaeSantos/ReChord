@@ -235,6 +235,7 @@ object ListenTogether {
                 connectTimeout(15, TimeUnit.SECONDS)
                 pingInterval(20, TimeUnit.SECONDS)
                 retryOnConnectionFailure(true)
+                addNetworkInterceptor(com.music.bitchord.data.CleartextGuard.interceptor)
             }
         }
         install(ContentNegotiation) { json(json) }

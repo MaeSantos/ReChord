@@ -5,10 +5,15 @@ import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -123,6 +128,7 @@ import androidx.compose.material3.TextButton
 import com.music.bitchord.data.model.HomeSections
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -196,11 +202,13 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.BuiltInDacMode
 import com.music.bitchord.data.settings.UsbBufferProfile
 import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.data.settings.UsbDsdMode
 import com.music.bitchord.data.settings.WiredHiResDriver
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.AudioFidelity
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
@@ -470,7 +478,7 @@ internal fun SettingsPlaybackSection(
     val context = LocalContext.current
     val rawBlockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
     with(prefs) {
-        LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, softwareVolumeEnabled) {
+        LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, builtInDacMode, softwareVolumeEnabled) {
             BitPerfectOutput.refreshDacAttached(context)
         }
         val blockReason = rawBlockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF }
@@ -793,7 +801,7 @@ internal fun SettingsUsbDacAudioSection(
     val context = LocalContext.current
     val rawBlockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
     with(prefs) {
-        LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, softwareVolumeEnabled) {
+        LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, builtInDacMode, softwareVolumeEnabled) {
             BitPerfectOutput.refreshDacAttached(context)
         }
         val blockReason = rawBlockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF }
@@ -966,6 +974,74 @@ internal fun SettingsUsbDacAudioSection(
                     options = wiredLabels,
                     selectedIndex = wiredModes.indexOf(wiredHiResDriver).coerceAtLeast(0),
                     onSelect = { AppSettings.setWiredHiResDriver(wiredModes[it]) },
+                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
+            val builtInDacTitle = stringResource(R.string.built_in_dac_mode_title)
+            row(
+                builtInDacTitle,
+                "jack", "headphone", "built-in", "dac", "dap", "speaker", "detection", "override", "fiio", "hiby",
+            ) {
+                var outputDevicesRevision by remember { mutableStateOf(0) }
+                DisposableEffect(context) {
+                    val audio = context.getSystemService(AudioManager::class.java)
+                    val cb = object : AudioDeviceCallback() {
+                        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                            outputDevicesRevision++
+                        }
+
+                        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                            outputDevicesRevision++
+                        }
+                    }
+                    audio?.registerAudioDeviceCallback(cb, Handler(Looper.getMainLooper()))
+                    onDispose { audio?.unregisterAudioDeviceCallback(cb) }
+                }
+                val autoDetection = remember(
+                    builtInDacMode,
+                    outputDevicesRevision,
+                    outputStatus.routeKind,
+                    outputStatus.activeDeviceId,
+                    dacAttached,
+                ) {
+                    AudioRouting.detectBuiltInAutoState(context)
+                }
+                val builtInDacSubtitle = when (builtInDacMode) {
+                    BuiltInDacMode.AUTO -> when (autoDetection) {
+                        AudioRouting.BuiltInAutoDetection.WIRED_JACK ->
+                            stringResource(R.string.built_in_dac_mode_subtitle_auto_wired)
+                        AudioRouting.BuiltInAutoDetection.BUILT_IN_JACK ->
+                            stringResource(R.string.built_in_dac_mode_subtitle_auto_builtin)
+                        AudioRouting.BuiltInAutoDetection.SPEAKER ->
+                            stringResource(R.string.built_in_dac_mode_subtitle_auto_speaker)
+                    }
+                    BuiltInDacMode.BUILT_IN_DAC -> stringResource(R.string.built_in_dac_mode_subtitle_jack)
+                    BuiltInDacMode.PHONE_SPEAKER -> stringResource(R.string.built_in_dac_mode_subtitle_speaker)
+                }
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = builtInDacTitle,
+                    subtitle = builtInDacSubtitle,
+                )
+                val modes = listOf(
+                    BuiltInDacMode.AUTO,
+                    BuiltInDacMode.BUILT_IN_DAC,
+                    BuiltInDacMode.PHONE_SPEAKER,
+                )
+                SegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.built_in_dac_mode_auto),
+                        stringResource(R.string.built_in_dac_mode_jack),
+                        stringResource(R.string.built_in_dac_mode_speaker),
+                    ),
+                    selectedIndex = modes.indexOf(builtInDacMode).coerceAtLeast(0),
+                    onSelect = { index ->
+                        val next = modes[index]
+                        if (next != builtInDacMode) {
+                            AppSettings.setBuiltInDacMode(next)
+                            BitPerfectOutput.onBuiltInDacModeChanged(context)
+                        }
+                    },
                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }

@@ -45,6 +45,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -357,19 +358,23 @@ internal fun rememberMediaPermissionStarter(
 
 @Composable
 internal fun rememberDetailChromePalette(topDetail: DetailPage?) = run {
+    val meshEnabled by AppSettings.detailMeshBackground.collectAsStateWithLifecycle()
+    val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
-    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
-        topDetail?.takeIf { it.type == BrowseType.ARTIST }
+    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion, meshEnabled) {
+        if (!meshEnabled) null
+        else topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
-    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs) {
-        topDetail?.thumbnailUrl?.takeIf {
+    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs, meshEnabled, negativeRev) {
+        if (!meshEnabled) null
+        else topDetail?.thumbnailUrl?.takeIf {
             it.isNotBlank() && !LocalArtwork.isKnownMissing(it)
         } ?: (topDetail?.songs as? UiState.Success)?.data?.let(LocalGroups::bestCover)
     }
     rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: detailFallbackArt,
-        keyColors = detailApple?.keyColors(),
+        imageUrl = if (meshEnabled) (detailApple?.heroUrl ?: detailFallbackArt) else null,
+        keyColors = if (meshEnabled) detailApple?.keyColors() else null,
     )
 }
 
@@ -386,6 +391,7 @@ internal fun rememberBackfilledPlayerSong(
         shell.linksLoading = false
         if (!playerShowing) return@LaunchedEffect
         val current = currentSong ?: return@LaunchedEffect
+        if (!current.hasYouTubeIdentity()) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
         shell.linksLoading = true
         links = YtMusicRepository.trackLinks(current.videoId).getOrNull()

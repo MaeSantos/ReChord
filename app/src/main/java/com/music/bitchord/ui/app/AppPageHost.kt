@@ -641,6 +641,7 @@ private fun AppReleaseDetailPage(
         )
     }
     val reordering = shell.reorderTarget?.takeIf { it.effectiveBrowseId() == page.browseId }
+    val artistAllSongsLoading by viewModel.artistAllSongsLoading.collectAsStateWithLifecycle()
     DetailScreen(
         page = page,
         currentSong = player.song,
@@ -651,6 +652,8 @@ private fun AppReleaseDetailPage(
             if (shelf != null) navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
             else navigator.pop()
         },
+        allArtistSongsLoading = page.browseId in artistAllSongsLoading,
+        onLoadAllArtistSongs = { viewModel.loadAllArtistSongs(page.browseId) },
         onSongClick = playDetailSongs,
         onSongLongPress = { shell.openSongMenu(withAlbum(it)) },
         onSongSwipe = { actions.onSongSwipe(withAlbum(it)) },
@@ -1357,6 +1360,7 @@ internal fun SettingsAndIntegrationRoute(
                 onEditSource = { editingSource = it },
                 onImportSources = { importingSources = true },
                 onChooseSourceQuality = { choosingSourceQuality = it },
+                onOpenQobuzAccount = { showQobuzAccount = true },
                 onEditWebDav = { showWebDavEditor = true },
                 onEditSmb = { showSmbEditor = true },
                 onEditJellyfin = { showJellyfinEditor = true },

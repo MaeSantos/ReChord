@@ -1127,6 +1127,44 @@ class QueueShuffleTierTest {
         assertEquals("c1", state.items[1].mediaId)
         assertTrue(state.replaceCalls.all { it.first >= 2 })
     }
+
+    @Test
+    fun `song-backed setCanonicalContext resolves provenance and restores order without MediaItem allocations`() {
+        val songs = (0 until 5).map { idx -> testSong("track-$idx", QueueTier.CONTEXT, "e$idx") }
+        QueueShuffle.setCanonicalContext(songs, contextToken = "tok1")
+        assertEquals(5, QueueShuffle.canonicalContextSize)
+
+        val m0 = testSong("track-0", QueueTier.CONTEXT, "context:tok1:0").toMediaItem()
+        val m1 = testSong("track-1", QueueTier.CONTEXT, "context:tok1:1").toMediaItem()
+        val m2 = testSong("track-2", QueueTier.CONTEXT, "context:tok1:2").toMediaItem()
+        val m3 = testSong("track-3", QueueTier.CONTEXT, "context:tok1:3").toMediaItem()
+        val m4 = testSong("track-4", QueueTier.CONTEXT, "context:tok1:4").toMediaItem()
+
+        assertEquals(0, QueueShuffle.getCanonicalIndex(m0))
+        assertEquals(3, QueueShuffle.getCanonicalIndex(m3))
+        // MediaId fallback when entryId differs
+        val mediaIdFallback = testSong("track-4", QueueTier.CONTEXT, "other-entry").toMediaItem()
+        assertEquals(4, QueueShuffle.getCanonicalIndex(mediaIdFallback))
+
+        val state = MockPlayerState(mutableListOf(m0, m4, m2, m3, m1), currentIndex = 0)
+        assertTrue(QueueShuffle.isCanonicalContextValid(state.player))
+        QueueShuffle.setEnabled(true)
+
+        QueueShuffle.toggle(state.player)
+        assertFalse(QueueShuffle.enabled.value)
+        assertEquals(listOf("track-0", "track-1", "track-2", "track-3", "track-4"), state.items.map { it.mediaId })
+    }
+
+    @Test
+    fun `buildCanonicalContext indexes 10k songs cleanly with O(1) lookup`() {
+        val songs = (0 until 10_000).map { idx -> testSong("local-$idx", QueueTier.CONTEXT, "entry-$idx") }
+        val built = QueueShuffle.buildCanonicalContext(songs, contextToken = "lib")
+        assertNotNull(built)
+        assertEquals(10_000, built!!.size)
+        assertEquals(0, built.byEntry["context:lib:0"])
+        assertEquals(9_999, built.byEntry["context:lib:9999"])
+        assertEquals(5_432, built.byMediaId["local-5432"])
+    }
 }
 
 

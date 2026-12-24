@@ -123,8 +123,7 @@ import com.music.bitchord.playback.queue.SessionQueue
 import com.music.bitchord.playback.queue.saveQueueSnapshot
 import com.music.bitchord.playback.queue.saveQueueSnapshotImmediately
 import com.music.bitchord.playback.queue.savePlaybackState
-import com.music.bitchord.playback.queue.restoreLastQueue
-import com.music.bitchord.playback.queue.restoreBoundedQueueOrLast
+import com.music.bitchord.playback.queue.startInitialRestore
 import com.music.bitchord.playback.queue.invalidateQueueUndo
 import com.music.bitchord.playback.queue.checkQueueUndoValidity
 import com.music.bitchord.playback.queue.isQueueUndoRestoring
@@ -247,7 +246,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
-    private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
+    private val bluetoothTracker by lazy { BluetoothAudioTracker(applicationContext) }
     private var currentAudioInputFormat: Format? = null
 
     private val outputRouter: OutputRouter by lazy {
@@ -340,9 +339,9 @@ class PlaybackService : MediaLibraryService() {
 
     private val bluetoothLoss = BluetoothLossGuard(
         outputListed = { kind ->
+            val allOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
-                audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    ?.any { AudioRouting.kindOf(it.type) == kind } == true
+                allOutputs?.any { AudioRouting.kindOf(it, allOutputs) == kind } == true
         },
         pause = {
             playerRebuilder.onPlayIntent(false)
@@ -380,20 +379,18 @@ class PlaybackService : MediaLibraryService() {
 
     /** The output failed, not the track: no cache, retry budget or skip is spent on it. */
     private fun recoverFromOutputError(failed: ExoPlayer) {
-        val step = audioErrorRecovery.next()
-        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step $step")
+        val rawDsd = failed.playerError?.let(AudioErrorRecovery::findRawDsdFallback)
+        if (rawDsd?.disconnected == true) return
+        val step = if (rawDsd != null && audioErrorRecovery.allowRawDsdFallback()) null else audioErrorRecovery.next()
+        TrackLog.w("BitChord", "audio output error ${failed.playerError?.errorCodeName}; recovery step ${step ?: "RAW_DSD_PCM"}")
         if (step == AudioErrorRecovery.Step.STOP) return
         val failedOn = outputRevision
         scope.launch {
             delay(RECOVERY_DELAY_MS)
-            // Never start normal AudioTrack before Android's USB driver finishes re-attaching
-            // a recently released DAC, or playback will route out the phone speaker.
-            withTimeoutOrNull(HANDBACK_WAIT_MS) {
-                while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50)
+            if (step != null || !BitPerfectOutput.targetsDirectUsb) {
+                withTimeoutOrNull(HANDBACK_WAIT_MS) { while (BitPerfectOutput.normalOutputPending(this@PlaybackService)) delay(50) }
             }
-            // A newer output change reroutes and prepares the player itself.
             if (failedOn != outputRevision || failed !== player || !stoppedByOutput(failed)) return@launch
-            // A new round of failures begins with the wanted output again.
             outputRouter.useSystemOutput = step == AudioErrorRecovery.Step.SYSTEM_DEFAULT
             refreshRoute()
             failed.prepare()
@@ -500,6 +497,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val queue: SessionQueue by lazy { SessionQueue(this, scope, queueHost) }
+    private var isApplyingInitialRestore = false
+    private var serviceDestroyed = false
 
     private val queueHost: SessionQueue.Host = object : SessionQueue.Host {
         override val player: ExoPlayer?
@@ -535,7 +534,10 @@ class PlaybackService : MediaLibraryService() {
             get() = this@PlaybackService.castPlayback
         override val carControllers: MutableSet<MediaSession.ControllerInfo>
             get() = buttons.carControllers
+        override val autoCompanionControllers: MutableSet<MediaSession.ControllerInfo>
+            get() = buttons.autoCompanionControllers
 
+        override fun onAutoProjectionChanged(connected: Boolean) = outputTriggers.onAutoProjectionChanged(connected)
         override fun canLike(item: MediaItem?) = buttons.canLike(item)
 
         override fun refreshCustomLayouts() = buttons.refreshCustomLayouts()
@@ -1109,6 +1111,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (isApplyingInitialRestore) return
             queue.invalidateQueueUndo()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -1179,7 +1182,10 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlayerError(error: PlaybackException) {
             recordPlaybackMemory("error")
-            AppDiagnostics.record("Playback error ${error.errorCode}", error)
+            val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
+            if (rawDsd != null) AppDiagnostics.recordUsb(
+                "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
+            ) else AppDiagnostics.record("Playback error ${error.errorCode}", error)
             crossfade?.cancelAutoMixVisual()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -1250,6 +1256,7 @@ class PlaybackService : MediaLibraryService() {
          * timeline has changed.
          */
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (isApplyingInitialRestore) return
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -1395,6 +1402,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         nerdStats.localBitrateCache.clear()
         nerdStats.measuredBitrateCache.clear()
+        nerdStats.localMqaCache.clear()
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
@@ -1525,6 +1533,7 @@ class PlaybackService : MediaLibraryService() {
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
         // The watch, when it is the speaker, reads tracks through this same chain.
         WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))
+        AudioRouting.setAutoCompanionConnected(false); AudioRouting.setRemoteSpeakerActive(false)
 
         configuredFloatOutput = outputRouter.floatOutput()
         configuredBitPerfectMode = AppSettings.bitPerfectMode.value
@@ -1553,31 +1562,9 @@ class PlaybackService : MediaLibraryService() {
         observeSettings()
         presence.observe()
         progress.watchSleepTimer()
-        val restored = if (PartyPersonalQueueStash.hasStash()) {
-            val stashed = PartyPersonalQueueStash.load()
-            PartyPersonalQueueStash.clear()
-            if (stashed != null && stashed.songs.isNotEmpty()) {
-                queue.persistedQueueStart = 0
-                exoPlayer.setMediaItems(stashed.songs.map { it.toMediaItem() }, stashed.index, stashed.positionMs)
-                true
-            } else {
-                queue.restoreLastQueue(exoPlayer)
-            }
-        } else {
-            queue.restoreBoundedQueueOrLast(exoPlayer)
-        }
-        if (restored) {
-            dsp.setupLoudness(exoPlayer.currentMediaItem?.mediaId)
-            readAhead.prepareDirectCurrent(exoPlayer)
-            publishWidgetState()
-        } else {
-            MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
-            MediaWidget.refresh(this)
-        }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
         exoPlayer.addListener(playbackListener)
-        if (restored) readAhead.convertVideosAround(exoPlayer)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(
@@ -1641,10 +1628,28 @@ class PlaybackService : MediaLibraryService() {
             .build()
         buttons.refreshCustomLayouts()
 
-        // Last, so a receiver that outlived the app is adopted by a service
-        // whose queue is already restored.
+        // Restore the last queue off the main thread, then attach Cast once
+        // settled so an outlived receiver adopts a service with its queue ready.
         CastController.ensureStarted(this)
-        CastController.attach(castPlayback)
+        queue.startInitialRestore(
+            exoPlayer = exoPlayer,
+            onCommit = { items, index, positionMs ->
+                isApplyingInitialRestore = true
+                try { exoPlayer.setMediaItems(items, index, positionMs) } finally { isApplyingInitialRestore = false }
+                dsp.setupLoudness(exoPlayer.currentMediaItem?.mediaId)
+                readAhead.prepareDirectCurrent(exoPlayer)
+                readAhead.convertVideosAround(exoPlayer)
+                publishWidgetState()
+                buttons.refreshCustomLayouts()
+                WearBridge.republish(this, exoPlayer)
+                queue.loadAutoplayForCurrentTrack()
+            },
+            onEmpty = {
+                MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
+                MediaWidget.refresh(this)
+            },
+            onFinished = { if (!serviceDestroyed) CastController.attach(castPlayback) },
+        )
     }
 
     /**
@@ -1695,6 +1700,7 @@ class PlaybackService : MediaLibraryService() {
         onPlayIntent = { playing -> playerRebuilder.onPlayIntent(playing) },
         stoppedByOutput = ::stoppedByOutput,
         onStationPivot = { queue.clearBoundedContext() },
+        onRemoteSpeakerActiveChanged = { outputTriggers.onRemoteSpeakerActiveChanged(it) },
     ) { lyrics.subtitle }
 
     /**
@@ -2129,7 +2135,7 @@ class PlaybackService : MediaLibraryService() {
     /**
      * The service's side of [playerRebuilder], which orders these steps and runs
      * them again after a failure. The old AudioTrack is released only after the
-     * MediaSession points at the new player, unless Direct USB is being left.
+     * MediaSession points at the new player, unless Direct USB is active or being left.
      */
     private val rebuildHost: PlayerRebuilder.Host<ExoPlayer, MediaItem> = object : PlayerRebuilder.Host<ExoPlayer, MediaItem> {
         private var retiringActive: ExoPlayer? = null
@@ -2167,6 +2173,9 @@ class PlaybackService : MediaLibraryService() {
                 BitPerfectOutput.status.value.dacOutputVerified) &&
                 (nextMode != BitPerfectMode.USB_DIRECT || !BitPerfectOutput.targetsDirectUsb)
         }
+
+        override fun releasesDirectBeforeBuild(): Boolean =
+            configuredBitPerfectMode == BitPerfectMode.USB_DIRECT || BitPerfectOutput.hasActiveDirectUsb
 
         override fun releaseOld() {
             retiringActive?.let(::releaseBufferedPlayer)
@@ -2358,6 +2367,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig); outputTriggers.onCarUiModeChanged()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (com.music.bitchord.shouldTrimUiMemory(level)) {
@@ -2383,8 +2396,10 @@ class PlaybackService : MediaLibraryService() {
         outputTriggers.close()
         outputRouter.useSystemOutput = false
         partySync?.stop()
+        serviceDestroyed = true
         partySync = null
         player?.let { queue.saveQueueSnapshotImmediately(it) }
+        queue.cancelInitialRestore()
         // And to leave the widgets showing a play button. Nothing else reports a
         // swipe-away, so a widget left on the home screen would sit there with a
         // pause glyph on a service that no longer exists.
@@ -2411,6 +2426,7 @@ class PlaybackService : MediaLibraryService() {
         crossfade = null
         mediaSession?.release()
         mediaSession = null
+        buttons.autoCompanionControllers.clear(); AudioRouting.setAutoCompanionConnected(false); AudioRouting.setRemoteSpeakerActive(false); AudioRouting.refreshCarMode(this); com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices.syncAttachPrompt(this)
         player?.removeListener(playbackListener)
         player?.removeAnalyticsListener(formatListener)
         player?.let(::releaseBufferedPlayer)
@@ -2427,6 +2443,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         nerdStats.localBitrateCache.clear()
         nerdStats.measuredBitrateCache.clear()
+        nerdStats.localMqaCache.clear()
         super.onDestroy()
     }
 

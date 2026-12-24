@@ -61,6 +61,7 @@ internal object OutputRoutePlanner {
             hasBluetoothOutput = device.hasBluetooth,
             sdkInt = device.sdkInt,
             isCarProjection = device.isCarProjection,
+            remoteSpeakerActive = device.remoteSpeakerActive,
         )
         val steps = Steps(blocked)
         if (format.channels in 1..2 && format.sampleRate > 0 && format.sourceBits > 0) {
@@ -164,10 +165,14 @@ internal object OutputRoutePlanner {
             }
         }
 
-        /** Only for a DAC without the exact format: where it has it, the exact candidate speaks for it. */
+        /**
+         * Only for a DAC without the exact format, or when exact support is uncertain
+         * (e.g. untried UAC3 legacy fallback or dynamic rate tables) so a rejected exact
+         * open still falls back cleanly to Direct USB conversion instead of AudioTrack.
+         */
         fun usbDirectConverted(usb: UsbDirectSnapshot, format: StreamFormat) {
             val driver = BitPerfectDriver.USB_DIRECT
-            if (!usb.permitted || usb.formatSupported || !usb.convertedSupported) return
+            if (!usb.permitted || (usb.formatSupported && !usb.exactUncertain) || !usb.convertedSupported) return
             if (usb.convertedVolumeMode == null) {
                 skip(driver, SkipReason.VOLUME_APPROVAL_NEEDED)
             } else {
@@ -214,6 +219,16 @@ internal object OutputRoutePlanner {
         }
 
         fun wiredConverted(wired: WiredSnapshot, sdkInt: Int, format: StreamFormat, skipAaudio: Boolean = false) {
+            // A runtime stall on an exact wired format (e.g. Direct PCM timeout) must not
+            // cascade into upsampling or bit-depth reduction; only genuine format rejection
+            // falls through to converted wired candidates.
+            val exactWiredStalled = list.any { step ->
+                step is RouteStep.Skip &&
+                    step.skip.reason == SkipReason.STALLED &&
+                    (step.skip.driver == BitPerfectDriver.DIRECT_PCM ||
+                        step.skip.driver == BitPerfectDriver.AAUDIO_EXCLUSIVE)
+            }
+            if (exactWiredStalled) return
             val preferDirect = !skipAaudio && wired.profile.preferDirectPcm && sdkInt >= DIRECT_PCM_SDK
             fun offerDirectConverted() {
                 if (sdkInt < DIRECT_PCM_SDK) return

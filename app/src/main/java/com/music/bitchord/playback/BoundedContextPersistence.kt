@@ -256,11 +256,7 @@ object BoundedContextPersistence {
                 entries = winStored.entries,
                 currentIndex = winStored.currentIndex,
                 positionMs = winStored.positionMs,
-            ).toState()?.also { state ->
-                val fp = contextFingerprint(state)
-                writtenContextKey = fp
-                validatedContextKey = fp
-            }
+            ).toState()
         }.getOrNull()
     }
 
@@ -282,18 +278,40 @@ object BoundedContextPersistence {
             .apply()
     }
 
-    /** A malformed snapshot is treated as absent by design. */
-    @Synchronized
+    /**
+     * A malformed snapshot is treated as absent by design.
+     * File reads and JSON parsing run outside the monitor so main-thread
+     * [clear] or [savePlaybackState] calls never block behind a cold-start load.
+     */
     fun load(): State? {
-        val state = storageDir?.let(::loadFromSplitFiles)
-            ?: runCatching { prefs.getString(KEY_STATE, null) }.getOrNull()?.let(::decode)
+        val (dir, startGen, legacyRaw) = synchronized(this) {
+            val d = storageDir
+            val raw = if (d == null) runCatching { prefs.getString(KEY_STATE, null) }.getOrNull() else null
+            Triple(d, generation, raw)
+        }
+        val splitState = dir?.let(::loadFromSplitFiles)
+        val state = splitState
+            ?: if (dir != null) {
+                runCatching { prefs.getString(KEY_STATE, null) }.getOrNull()?.let(::decode)
+            } else {
+                legacyRaw?.let(::decode)
+            }
             ?: return null
-        val currentEntryId = state.entries[state.currentIndex].song.queueEntryId
-        val scalarEntryId = runCatching { prefs.getString(KEY_CURRENT_ENTRY_ID, null) }.getOrNull()
-        if (currentEntryId != scalarEntryId) return state
-        val positionMs = runCatching { prefs.getLong(KEY_POSITION, state.positionMs) }.getOrNull()
-            ?: return state
-        return state.copy(positionMs = positionMs.coerceAtLeast(0L))
+
+        val fp = if (splitState != null) contextFingerprint(state) else null
+        return synchronized(this) {
+            if (generation != startGen) return@synchronized null
+            if (fp != null) {
+                writtenContextKey = fp
+                validatedContextKey = fp
+            }
+            val currentEntryId = state.entries[state.currentIndex].song.queueEntryId
+            val scalarEntryId = runCatching { prefs.getString(KEY_CURRENT_ENTRY_ID, null) }.getOrNull()
+            if (currentEntryId != scalarEntryId) return@synchronized state
+            val positionMs = runCatching { prefs.getLong(KEY_POSITION, state.positionMs) }.getOrNull()
+                ?: return@synchronized state
+            state.copy(positionMs = positionMs.coerceAtLeast(0L))
+        }
     }
 
     @Synchronized

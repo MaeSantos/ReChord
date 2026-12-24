@@ -206,6 +206,41 @@ class OutputDiagnosticsTest {
         assertEquals(DirectUsbBlockReason.MULTICHANNEL, resolve(channels = 6))
         assertEquals(DirectUsbBlockReason.TEMPORARY_HOLD, resolve(hold = true))
         assertEquals(DirectUsbBlockReason.UNSUPPORTED_FORMAT, resolve(skips = listOf(SkipReason.UNSUPPORTED)))
+        // Wired/built-in jack with no USB DAC attached must never show a "Direct USB waiting" banner.
+        assertNull(
+            resolve(
+                effective = BitPerfectMode.DAP_EXCLUSIVE,
+                newest = AudioRouting.Kind.WIRED,
+                hasDirect = false,
+                hasAndroidUsb = false,
+                hasWired = true,
+                skips = listOf(SkipReason.UNSUPPORTED),
+            ),
+        )
+        // Active remote speaker (Cast / Wear OS Watch Speaker) suppresses Direct USB waiting banners.
+        assertNull(
+            BitPerfectOutput.resolveBlockReason(
+                configuredMode = BitPerfectMode.USB_DIRECT,
+                dolbyAtmos = false,
+                effectiveMode = BitPerfectMode.OFF,
+                statusActive = false,
+                activeDriver = null,
+                nativeAvailable = true,
+                isCarProjection = false,
+                selectedOutputKind = null,
+                newestOutputKind = AudioRouting.Kind.USB,
+                hasUsbDirectDevice = true,
+                hasAndroidUsbDevice = true,
+                hasWiredHiResDevice = false,
+                wiredHiResDriver = WiredHiResDriver.AUTO,
+                directPermitted = false,
+                volumeApprovalNeeded = false,
+                systemOutputHold = false,
+                lastChannels = 2,
+                lastPlanSkips = listOf(SkipReason.PERMISSION_NEEDED),
+                remoteSpeakerActive = true,
+            ),
+        )
     }
 
     @Test
@@ -277,9 +312,9 @@ class OutputDiagnosticsTest {
     @Test
     fun feedbackTraceRetainsLatestNonEmptyJsonAcrossDisconnectsAndAppearsInUsbSection() {
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
-        assertFalse(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals(null, com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":96000}")
-        assertTrue(com.music.bitchord.data.AppDiagnostics.hasUsbFeedbackTrace.value)
+        assertEquals("{\"rate\":96000}", com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace())
         // Null/blank after disconnect must not wipe a previously captured trace.
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(null)
         com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("   ")
@@ -290,5 +325,29 @@ class OutputDiagnosticsTest {
         // Crash section (includePrevious = false) omits the verbose feedback JSON.
         assertFalse(com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false).contains("USB feedback trace (JSON)"))
         com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
+
+    @Test
+    fun failureFeedbackTraceSurvivesLaterHealthySessionTrace() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"fault\":\"lost\"}", isFailure = true)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace("{\"rate\":48000}", isFailure = false)
+        val section = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = true)
+        assertTrue(section.contains("USB feedback trace (last failure)"))
+        assertTrue(section.contains("{\"fault\":\"lost\"}"))
+        assertTrue(section.contains("USB feedback trace (JSON)"))
+        assertTrue(section.contains("{\"rate\":48000}"))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
+
+    @Test
+    fun openFailureDimensionsUseCandidateDepthForDirectPcmAndSourceForOtherDrivers() {
+        val source = com.music.bitchord.playback.audio.bitperfect.route.StreamFormat(176_400, 2, 24)
+        val direct32 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 32, convert = false)
+        val direct24 = RouteCandidate(BitPerfectDriver.DIRECT_PCM, "usb:1", 176_400, 2, 24, convert = false)
+        val usbDirect = RouteCandidate(BitPerfectDriver.USB_DIRECT, "usb:1", 176_400, 2, 32, convert = false)
+        assertEquals(176_400 to 32, BitPerfectOutput.openFailureDimensions(direct32, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(direct24, source))
+        assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(usbDirect, source))
     }
 }

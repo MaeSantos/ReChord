@@ -984,14 +984,16 @@ internal class WatchSpeaker(
         loading = false
         finished = false
         onWatch = emptyList()
+        wantsPlay = false
+        // Clear remoteSpeakerActive BEFORE resuming local playback so an attached USB/wired DAC
+        // is eligible immediately when ExoPlayer opens its sink.
+        sink?.onRemoteRouteChanged()
         localPlayer()?.let { player ->
             val index = s?.mediaId?.let { indexOf(player, it) }
             if (index != null) player.seekTo(index, position) else player.seekTo(position)
             if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
             if (resumeHere && wasPlaying) player.play()
         }
-        wantsPlay = false
-        sink?.onRemoteRouteChanged()
         changed()
     }
 

@@ -1,12 +1,20 @@
 package com.music.bitchord.playback
 
+import android.app.UiModeManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
+import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BuiltInDacMode
+import com.music.bitchord.playback.audio.AudioPathPlanner
 import com.music.bitchord.playback.audio.OutputArrivals
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
+import com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,6 +90,8 @@ object AudioRouting {
         val isActive: Boolean = false,
         /** For a [Kind.BLUETOOTH] device, what it is you listen with — see [formOf]. */
         val form: Form = Form.UNKNOWN,
+        /** True when this row is a speakerless DAP's built-in Hi-Res DAC promoted to [Kind.WIRED]. */
+        val isBuiltInDap: Boolean = false,
     )
 
     /** What shape of thing a Bluetooth sink is, as far as can be told. */
@@ -119,6 +129,24 @@ object AudioRouting {
     }
 
     /**
+     * Drops a remembered Phone or Built-in DAC pick when the user changes
+     * [AppSettings.builtInDacMode] so a stale `PHONE` pick never disables a
+     * newly promoted Built-in DAC (and vice versa).
+     */
+    fun clearBuiltInOutputSelection() {
+        val pick = selectedKey ?: return
+        if (pick.kind == Kind.PHONE || pick.name == BUILT_IN_DAP_KEY_NAME) {
+            forget()
+        }
+    }
+
+    internal fun seedSelectionForTest(id: Int, kind: Kind, builtInDap: Boolean = false) {
+        val key = if (builtInDap) OutputArrivals.Key(Kind.WIRED, BUILT_IN_DAP_KEY_NAME) else OutputArrivals.Key(kind, "test")
+        listed[id] = key
+        select(id)
+    }
+
+    /**
      * Records the outputs connected now. A newly connected one takes over from any
      * earlier choice, and a choice whose device has gone is dropped. [usbHeld]
      * keeps an attached DAC present while Direct USB hides it from Android, so
@@ -135,7 +163,9 @@ object AudioRouting {
         val arrived = arrivalOrder.update(current)
         _newest.value = arrivalOrder.newest
         val pick = selectedKey
-        if (arrived || (pick != null && pick.kind != Kind.PHONE && pick !in current)) forget()
+        if (arrived || (pick != null && pick.kind != Kind.PHONE && pick.name != BUILT_IN_DAP_KEY_NAME && pick !in current)) {
+            forget()
+        }
         return arrived
     }
 
@@ -154,6 +184,7 @@ object AudioRouting {
      * output, and some players stall when a lone USB DAC is forced.
      */
     fun takeover(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? {
+        if (isCarMode || remoteSpeakerActive) return null
         val external = infos.filter { kindOf(it.type).let { kind -> kind != null && kind != Kind.PHONE } }
         if (external.map(::keyOf).distinct().size < 2) return null
         _newest.value?.let { return deviceFor(infos, it) }
@@ -162,8 +193,13 @@ object AudioRouting {
         return external.firstOrNull { kindOf(it.type) == Kind.USB }
     }
 
-    private fun deviceFor(infos: Array<AudioDeviceInfo>, key: OutputArrivals.Key): AudioDeviceInfo? =
-        infos.filter { keyOf(it) == key }.minByOrNull { preferenceWithin(it.type) }
+    private fun deviceFor(infos: Array<AudioDeviceInfo>, key: OutputArrivals.Key): AudioDeviceInfo? {
+        if (key.name == BUILT_IN_DAP_KEY_NAME) {
+            val allTypes = infos.map { it.type }
+            return infos.firstOrNull { isBuiltInDapSink(it.type, allTypes) }
+        }
+        return infos.filter { keyOf(it) == key }.minByOrNull { preferenceWithin(it.type) }
+    }
 
     /** A DAC is known by kind alone: Direct USB and Android name it differently. */
     private fun keyOf(info: AudioDeviceInfo): OutputArrivals.Key? {
@@ -178,12 +214,18 @@ object AudioRouting {
         val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
             .getOrNull()
             ?: return emptyList()
+        val allTypes = infos.map { it.type }
         val active = activeOf(infos, _selectedId.value)
         val devices = infos
-            .mapNotNull { info -> kindOf(info.type)?.let { info to it } }
+            .mapNotNull { info -> kindOfType(info.type, allTypes)?.let { info to it } }
             .map { (info, kind) ->
+                val builtInDap = isBuiltInDapSink(info.type, allTypes)
                 val name = nameOf(info, kind)
-                keyOf(info)?.let { listed[info.id] = it }
+                if (!builtInDap) {
+                    keyOf(info)?.let { listed[info.id] = it }
+                } else {
+                    listed[info.id] = OutputArrivals.Key(Kind.WIRED, BUILT_IN_DAP_KEY_NAME)
+                }
                 Device(
                     id = info.id,
                     type = info.type,
@@ -191,12 +233,13 @@ object AudioRouting {
                     kind = kind,
                     isActive = info.id == active?.id,
                     form = if (kind == Kind.BLUETOOTH) formOf(info, name) else Form.UNKNOWN,
+                    isBuiltInDap = builtInDap,
                 )
             }
             // One row per physical device. Several entries under one name is
             // normal, and which one survives matters: see [preferenceWithin],
             // and the class comment for what happens when it is the wrong one.
-            .groupBy { it.name to it.kind }
+            .groupBy { Triple(it.name, it.kind, it.isBuiltInDap) }
             .map { (_, sameDevice) -> sameDevice.minByOrNull { preferenceWithin(it.type) }!! }
             .sortedBy { it.kind.ordinal }
         val held = BitPerfectOutput.heldUsbName
@@ -238,20 +281,20 @@ object AudioRouting {
         else -> 2
     }
 
-    private fun systemDefault(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? =
-        infos.firstOrNull { kindOf(it.type) == Kind.BLUETOOTH }
-            ?: infos.firstOrNull { kindOf(it.type) == Kind.WIRED }
+    private const val BUILT_IN_DAP_KEY_NAME = "__builtin_dap__"
+
+    private fun systemDefault(infos: Array<AudioDeviceInfo>): AudioDeviceInfo? {
+        val allTypes = infos.map { it.type }
+        return infos.firstOrNull { kindOf(it.type) == Kind.BLUETOOTH }
+            ?: infos.firstOrNull { isExplicitWiredType(it.type) }
             ?: infos.firstOrNull { kindOf(it.type) == Kind.USB }
             ?: infos.firstOrNull { kindOf(it.type) == Kind.HDMI }
+            ?: infos.firstOrNull { isBuiltInDapSink(it.type, allTypes) }
             ?: infos.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    }
 
-    /**
-     * Null for the sinks that are not somewhere music is listened to — the
-     * telephony earpiece, a remote submix, the virtual sink a screen recorder
-     * opens. Offering those as a choice is offering silence.
-     */
-    internal fun kindOf(type: Int): Kind? = when (type) {
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Kind.PHONE
+    /** True for explicitly wired headphone, headset, line, aux, or dock sinks. */
+    internal fun isExplicitWiredType(type: Int): Boolean = when (type) {
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_LINE_ANALOG,
@@ -259,27 +302,222 @@ object AudioRouting {
         AudioDeviceInfo.TYPE_AUX_LINE,
         AudioDeviceInfo.TYPE_DOCK,
         AudioDeviceInfo.TYPE_DOCK_ANALOG,
-        -> Kind.WIRED
-        AudioDeviceInfo.TYPE_USB_DEVICE,
-        AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_USB_ACCESSORY,
-        -> Kind.USB
+        -> true
+        else -> false
+    }
+
+    /** Updated on startup, device changes, and [BitPerfectOutput.isCarProjection] so all classifiers agree. */
+    @Volatile internal var isCarMode: Boolean = false
+
+    /** True while an Android Auto companion controller (`gearhead`) is bound to [PlaybackService]. */
+    @Volatile internal var autoCompanionConnected: Boolean = false
+
+    /** True while Chromecast or Wear OS Watch Speaker owns playback. */
+    @Volatile internal var remoteSpeakerActive: Boolean = false
+
+    internal fun setAutoCompanionConnected(connected: Boolean): Boolean {
+        if (autoCompanionConnected == connected) return false
+        autoCompanionConnected = connected
+        return true
+    }
+
+    internal fun setRemoteSpeakerActive(active: Boolean): Boolean {
+        if (remoteSpeakerActive == active) return false
+        remoteSpeakerActive = active
+        return true
+    }
+
+    internal fun refreshCarMode(
+        context: Context,
+        audioManager: AudioManager? = context.getSystemService(AudioManager::class.java),
+    ): Boolean {
+        val uiMode = runCatching {
+            context.getSystemService(UiModeManager::class.java)?.currentModeType
+        }.getOrNull() ?: Configuration.UI_MODE_TYPE_NORMAL
+        val outTypes = runCatching {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }
+        }.getOrNull().orEmpty()
+        return AudioPathPlanner.isCarProjectionRoute(
+            uiModeType = uiMode,
+            outputDeviceTypes = outTypes,
+            autoCompanionConnected = autoCompanionConnected,
+        ).also { isCarMode = it }
+    }
+
+    /**
+     * True when [type] is the built-in Hi-Res DAC output of a speakerless DAP or
+     * user-overridden device with no separate explicit wired output listed.
+     */
+    internal fun isBuiltInDapSink(
+        type: Int,
+        allTypes: Collection<Int>,
+        speakerlessDap: Boolean = DeviceProfiles.isSpeakerlessDap(),
+        isCarMode: Boolean = this.isCarMode,
+        mode: BuiltInDacMode = AppSettings.builtInDacMode.value,
+        hasTelephony: Boolean = DeviceProfiles.hasTelephony,
+        isAutomotive: Boolean = DeviceProfiles.isAutomotive,
+        isTv: Boolean = DeviceProfiles.isTv,
+        isTablet: Boolean = DeviceProfiles.isTablet,
+    ): Boolean = DeviceProfiles.isBuiltInDapSink(
+        type = type,
+        allTypes = allTypes,
+        mode = mode,
+        speakerlessDap = speakerlessDap,
+        hasTelephony = hasTelephony,
+        isAutomotive = isAutomotive,
+        isTv = isTv,
+        isTablet = isTablet,
+        isCarMode = isCarMode,
+    )
+
+    /** Single-sink check for route verification callbacks where `allTypes` is unavailable. */
+    internal fun isBuiltInDapCandidate(
+        type: Int,
+        speakerlessDap: Boolean = DeviceProfiles.isSpeakerlessDap(),
+        isCarMode: Boolean = this.isCarMode,
+        mode: BuiltInDacMode = AppSettings.builtInDacMode.value,
+    ): Boolean = isBuiltInDapSink(
+        type = type,
+        allTypes = listOf(type),
+        speakerlessDap = speakerlessDap,
+        isCarMode = isCarMode,
+        mode = mode,
+    )
+
+    /** Live status shown in Settings for Auto headphone jack detection. */
+    enum class BuiltInAutoDetection { WIRED_JACK, BUILT_IN_JACK, SPEAKER }
+
+    internal fun detectBuiltInAutoState(
+        context: Context,
+        manager: AudioManager? = context.getSystemService(AudioManager::class.java),
+    ): BuiltInAutoDetection {
+        refreshCarMode(context, manager)
+        val types = runCatching {
+            manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }
+        }.getOrNull().orEmpty()
+        if (types.any(::isExplicitWiredType)) return BuiltInAutoDetection.WIRED_JACK
+        val detectedBuiltIn = types.any { type ->
+            isBuiltInDapSink(type = type, allTypes = types, mode = BuiltInDacMode.AUTO)
+        }
+        return if (detectedBuiltIn) BuiltInAutoDetection.BUILT_IN_JACK else BuiltInAutoDetection.SPEAKER
+    }
+
+    /**
+     * Privacy-safe fixed-token summary of attached Android output sinks and jack detection
+     * state for exported diagnostics. Never includes device product names or serial numbers.
+     */
+    internal fun diagnosticSinkSummary(
+        context: Context,
+        manager: AudioManager? = context.getSystemService(AudioManager::class.java),
+    ): String {
+        refreshCarMode(context, manager)
+        val infos = runCatching {
+            manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.filter { it.isSink }
+        }.getOrNull().orEmpty()
+        val types = infos.map { it.type }
+        val mode = AppSettings.builtInDacMode.value
+        val sinks = infos.take(12).joinToString(", ") { info ->
+            val enc = info.encodings.map(OutputDiagnostics::encodingName).distinct().joinToString(",")
+            val maxRate = info.sampleRates.maxOrNull() ?: 0
+            "${sinkTypeToken(info.type)}(enc=[$enc],maxRate=$maxRate)"
+        }.ifEmpty { "none" }
+        val promoted = types.any { isBuiltInDapSink(it, types, mode = mode) }
+        return "sinks: $sinks\n" +
+            "jackDetection: mode=${mode.name}, promoted=${if (promoted) "yes" else "no"}, " +
+            "knownDap=${if (DeviceProfiles.isSpeakerlessDap()) "yes" else "no"}, " +
+            "telephony=${if (DeviceProfiles.hasTelephony) "yes" else "no"}, " +
+            "tablet=${if (DeviceProfiles.isTablet) "yes" else "no"}, " +
+            "tv=${if (DeviceProfiles.isTv) "yes" else "no"}, " +
+            "auto=${if (DeviceProfiles.isAutomotive) "yes" else "no"}, " +
+            "car=${if (isCarMode) "yes" else "no"}, " +
+            "aaController=${if (autoCompanionConnected) "yes" else "no"}, " +
+            "remoteSpeaker=${if (remoteSpeakerActive) "yes" else "no"}"
+    }
+
+    private fun sinkTypeToken(type: Int): String = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired_hp"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_hs"
+        AudioDeviceInfo.TYPE_LINE_ANALOG -> "line_analog"
+        AudioDeviceInfo.TYPE_LINE_DIGITAL -> "line_digital"
+        AudioDeviceInfo.TYPE_AUX_LINE -> "aux_line"
+        AudioDeviceInfo.TYPE_DOCK -> "dock"
+        AudioDeviceInfo.TYPE_DOCK_ANALOG -> "dock_analog"
+        AudioDeviceInfo.TYPE_BUS -> "bus"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "usb_dev"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "usb_hs"
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "usb_acc"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bt_a2dp"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bt_sco"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "ble_hs"
+        AudioDeviceInfo.TYPE_BLE_SPEAKER -> "ble_spk"
+        AudioDeviceInfo.TYPE_HDMI -> "hdmi"
+        AudioDeviceInfo.TYPE_HDMI_ARC -> "hdmi_arc"
+        AudioDeviceInfo.TYPE_HDMI_EARC -> "hdmi_earc"
+        AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "submix"
+        else -> "t$type"
+    }
+
+    /** Route kind accounting for a speakerless DAP's built-in Hi-Res DAC when no explicit wired sink is listed. */
+    internal fun kindOfType(
+        type: Int,
+        allTypes: Collection<Int>,
+        speakerlessDap: Boolean = DeviceProfiles.isSpeakerlessDap(),
+        isCarMode: Boolean = this.isCarMode,
+        mode: BuiltInDacMode = AppSettings.builtInDacMode.value,
+        hasTelephony: Boolean = DeviceProfiles.hasTelephony,
+        isAutomotive: Boolean = DeviceProfiles.isAutomotive,
+        isTv: Boolean = DeviceProfiles.isTv,
+        isTablet: Boolean = DeviceProfiles.isTablet,
+    ): Kind? = if (isBuiltInDapSink(
+            type = type,
+            allTypes = allTypes,
+            speakerlessDap = speakerlessDap,
+            isCarMode = isCarMode,
+            mode = mode,
+            hasTelephony = hasTelephony,
+            isAutomotive = isAutomotive,
+            isTv = isTv,
+            isTablet = isTablet,
+        )
+    ) {
+        Kind.WIRED
+    } else {
+        kindOf(type)
+    }
+
+    internal fun kindOf(
+        info: AudioDeviceInfo,
+        allInfos: Array<out AudioDeviceInfo>,
+        speakerlessDap: Boolean = DeviceProfiles.isSpeakerlessDap(),
+        isCarMode: Boolean = this.isCarMode,
+    ): Kind? = kindOfType(info.type, allInfos.map { it.type }, speakerlessDap, isCarMode)
+
+    /**
+     * Null for the sinks that are not somewhere music is listened to — the
+     * telephony earpiece, a remote submix, the virtual sink a screen recorder
+     * opens. Offering those as a choice is offering silence.
+     */
+    internal fun kindOf(type: Int): Kind? = when {
+        type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Kind.PHONE
+        isExplicitWiredType(type) -> Kind.WIRED
+        type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET -> Kind.USB
         // Compile-time constants, so naming the newer ones costs nothing on an
         // older device — see [bitchord-minsdk-api-landmines]; the sinks they
         // name simply never appear there.
         // TYPE_BLUETOOTH_SCO is deliberately absent: it is the telephony
         // profile, it cannot play music, and offering it is what made
         // switching to headphones come out of the phone speaker instead.
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        AudioDeviceInfo.TYPE_BLE_BROADCAST,
-        AudioDeviceInfo.TYPE_HEARING_AID,
-        -> Kind.BLUETOOTH
-        AudioDeviceInfo.TYPE_HDMI,
-        AudioDeviceInfo.TYPE_HDMI_ARC,
-        AudioDeviceInfo.TYPE_HDMI_EARC,
-        -> Kind.HDMI
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+            type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+            type == AudioDeviceInfo.TYPE_BLE_BROADCAST ||
+            type == AudioDeviceInfo.TYPE_HEARING_AID -> Kind.BLUETOOTH
+        type == AudioDeviceInfo.TYPE_HDMI ||
+            type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+            type == AudioDeviceInfo.TYPE_HDMI_EARC -> Kind.HDMI
         else -> null
     }
 

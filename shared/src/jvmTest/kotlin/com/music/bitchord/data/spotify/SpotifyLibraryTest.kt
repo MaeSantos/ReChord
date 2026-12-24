@@ -65,4 +65,30 @@ class SpotifyLibraryTest {
         assertNull(SpotifyImporter.extractPlaylistId("https://open.spotify.com/playlist/short"))
         assertNull(SpotifyImporter.extractPlaylistId(""))
     }
+
+    @Test
+    fun matchTrackPropagatesTransientSearchFailureInsteadOfReturningNull() {
+        val sample = SpotifyTrack(
+            id = "t1",
+            title = "Face Down",
+            artist = "The Red Jumpsuit Apparatus",
+            album = null,
+            durationMs = 0,
+            imageUrl = null,
+        )
+        var threw = false
+        try {
+            kotlinx.coroutines.runBlocking {
+                SpotifyImporter.matchTrackWith(sample) { Result.failure(java.io.IOException("timeout")) }
+            }
+        } catch (_: java.io.IOException) {
+            threw = true
+        }
+        kotlin.test.assertTrue(threw, "Transient search errors must throw so playlists stay pending instead of missing")
+
+        val cleanMiss = kotlinx.coroutines.runBlocking {
+            SpotifyImporter.matchTrackWith(sample) { Result.success(emptyList()) }
+        }
+        assertNull(cleanMiss)
+    }
 }

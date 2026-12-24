@@ -542,6 +542,7 @@ private fun VolumeRow(routeKey: Any) {
             },
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            dragOnly = true,
             modifier = Modifier.weight(1f),
         )
     }

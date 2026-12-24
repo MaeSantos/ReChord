@@ -76,6 +76,7 @@
     <string name="unsubscribe">Unsubscribe</string>
     <string name="download_all">Download all</string>
     <string name="top_songs">Top songs</string>
+    <string name="all_songs">All songs</string>
     <string name="suggested">Suggested</string>
     <string name="song_count">%1$d song</string>
     <plurals name="song_count_plural">
@@ -1158,8 +1159,8 @@
     <string name="usb_allow_fixed_volume_subtitle">Otherwise such a DAC plays through normal output</string>
     <string name="usb_allow_fixed_volume_confirm_title">Play at full scale?</string>
     <string name="usb_allow_fixed_volume_confirm_message">ReChord can\'t set this kind of DAC\'s volume, so it plays at full scale and only the DAC\'s own knob, if it has one, controls loudness. This can be dangerously loud with sensitive headphones.</string>
-    <string name="convert_for_limited_dac">Resample above DAC limit</string>
-    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples only when a track exceeds your DAC\'s top sample rate.</string>
+    <string name="convert_for_limited_dac">Match DAC sample rate</string>
+    <string name="convert_for_limited_dac_subtitle">USB and wired. Resamples when a track\'s sample rate isn\'t supported by your DAC (such as 44.1 kHz on a 48 kHz-only dongle or rates above the DAC\'s limit).</string>
     <string name="advanced_audio">Advanced audio</string>
     <string name="advanced_audio_subtitle">USB driver, wired output, and precision settings</string>
     <string name="usb_dac_driver">USB DAC driver</string>
@@ -1449,9 +1450,6 @@
     <string name="home_trending">Trending</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="export_diagnostic_log">Export diagnostic log</string>
-    <string name="usb_feedback_trace_title">Capture USB feedback trace</string>
-    <string name="usb_feedback_trace_subtitle">Record USB clock and timing details for your next diagnostic log export</string>
-    <string name="usb_feedback_trace_ready">Trace captured — ready to export</string>
     <string name="diagnostic_report_error">Could not open or export the diagnostic report.</string>
     <string name="now_playing_layout">Now Playing layout</string>
     <string name="settings_app_appearance">App Appearance</string>
@@ -1918,7 +1916,7 @@
     <string name="artwork_crop_hint">Drag to reposition · Pinch to zoom</string>
     <string name="artwork_reset_crop">Reset crop</string>
     <string name="usb_dsd_mode">DSD over USB</string>
-    <string name="usb_dsd_mode_subtitle">Auto sends Native DSD only when your DAC advertises it, else clean 176.4 kHz PCM. Saved for this DAC.</string>
+    <string name="usb_dsd_mode_subtitle">Auto uses Native DSD (or advertised DoP), else clean 176.4 kHz PCM for safety. Pick DoP manually if your DAC supports DSD over PCM. Saved for this DAC.</string>
     <string name="usb_dsd_auto">Auto</string>
     <string name="usb_dsd_native">Native</string>
     <string name="usb_dsd_dop">DoP</string>
@@ -1966,5 +1964,46 @@
     <string name="playback_group_queue_behavior">Queue &amp; Behavior</string>
     <string name="usb_group_output_volume">Output &amp; Volume</string>
     <string name="usb_group_driver_precision">Driver &amp; Precision</string>
+    <string name="audio_output_builtin_dac">Built-in DAC</string>
+    <string name="bit_perfect_action_match_dac_rate">Match DAC sample rate</string>
+    <string name="bit_perfect_action_retry_direct_usb">Retry Direct USB</string>
+    <string name="bit_perfect_action_try_dop">Try DoP on this DAC</string>
+    <string name="bit_perfect_action_try_dop_subtitle">Switch this DAC to DSD over PCM (confirm volume first)</string>
+    <string name="usb_dop_confirm_title">Try DoP on this DAC?</string>
+    <string name="usb_dop_confirm_message">Lower your volume first. DoP sends DSD inside a 24-bit PCM stream — if this DAC only supports PCM, you will hear loud static and should switch DSD over USB back to Auto or PCM.</string>
     <string name="usb_group_direct_tuning">Direct USB Tuning</string>
+    <string name="built_in_dac_mode_title">Headphone jack detection</string>
+    <string name="built_in_dac_mode_auto">Auto</string>
+    <string name="built_in_dac_mode_jack">Jack</string>
+    <string name="built_in_dac_mode_speaker">Speaker</string>
+    <string name="built_in_dac_mode_subtitle_auto_wired">Auto (Detected: Wired jack) · Your headphone jack is detected directly. Override only if it shows as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_auto_builtin">Auto (Detected: Built-in jack) · Switch to Speaker if this device has a regular speaker.</string>
+    <string name="built_in_dac_mode_subtitle_auto_speaker">Auto (Detected: Speaker) · Choose Jack if your music player\'s headphone output shows as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_jack">Treats the built-in output as a wired headphone jack. Choose this if your music player shows its headphone output as Phone Speaker.</string>
+    <string name="built_in_dac_mode_subtitle_speaker">Treats the built-in output as a regular speaker when no headphones are plugged in.</string>
+
+    <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
+    <string name="qobuz_account_title">Qobuz</string>
+    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+    <string name="qobuz_method_token">Auth Token</string>
+    <string name="qobuz_token_label">User auth token</string>
+    <string name="qobuz_show_advanced">Advanced app credentials</string>
+    <string name="qobuz_hide_advanced">Hide advanced credentials</string>
+    <string name="qobuz_advanced_hint">Optional. Only needed if Qobuz is blocked in your country and you extracted your own app ID and secret.</string>
+    <string name="qobuz_app_id_label">App ID</string>
+    <string name="qobuz_app_secret_label">App Secret</string>
+    <string name="qobuz_vpn_regional_note">Qobuz sign-in is only available in Qobuz-supported countries. If your region isn\'t supported, turn on a VPN to a supported country to sign in once — after signing in, streaming usually works without a VPN.</string>
+    <string name="qobuz_geo_blocked_banner">Qobuz blocked sign-in in your region (this is a Qobuz regional restriction, not a ReChord issue). Connect a VPN to a Qobuz-supported country and retry, or close this page to sign in with an Auth Token.</string>
+    <string name="qobuz_geo_blocked_error">Qobuz isn\'t available in your current region (not a ReChord issue). Turn on a VPN to a Qobuz-supported country to sign in once, or enter your own App ID and Secret under Advanced.</string>
+    <string name="qobuz_no_subscription_warning">No active Qobuz streaming subscription detected. 30-second previews are skipped automatically.</string>
+    <string name="qobuz_priority_note">Qobuz is checked first at maximum quality even when addons are installed, falling back to addons and YouTube when a track isn\'t available.</string>
+
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="qobuz_web_loading">Loading Qobuz sign-in…</string>
+    <string name="qobuz_web_slow_hint">Still loading Qobuz… If it doesn\'t open, check your connection or toggle your VPN and try again.</string>
+    <string name="qobuz_web_load_failed">Could not load Qobuz sign-in (%1$s). Check your connection or VPN and try again.</string>
+    <string name="qobuz_webview_unavailable">Android WebView is unavailable on this device. Close this screen and sign in with an Auth Token instead.</string>
+    <string name="native_aspect_cover_art">Native cover aspect ratio</string>
+    <string name="native_aspect_cover_art_subtitle">Fits non-square artwork to its original shape instead of cropping to a square</string>
 </resources>
