@@ -124,5 +124,39 @@ class AudioPipelineVerdictTest {
             val altered = verifiedPcm.copy(exact = false, verification = TransportVerification(tier))
             assertEquals("No — transport altered decoded PCM", verdict(false, null, bitPerfect = altered))
         }
+
+        // Verified matched platform/direct/exclusive paths report "Yes", while mediaGuard
+        // attenuation (`selectedVolumeMode = null, appliedGain < 1`) reports software scaling.
+        val matchedDirectPcm = directPcm.copy(
+            exclusiveOutputVerified = true,
+            sourceRateHz = 44_100,
+            sampleRateHz = 44_100,
+            sourceBits = 24,
+            outputBits = 24,
+            validOutputBits = 24,
+        )
+        assertEquals("Yes — Direct PCM to KA13", verdict(false, null, bitPerfect = matchedDirectPcm))
+
+        val narrowedDirectPcm = matchedDirectPcm.copy(outputBits = 16, validOutputBits = 16)
+        assertEquals("Requested — direct PCM path", verdict(false, null, bitPerfect = narrowedDirectPcm))
+
+        val matchedPlatform = platform.copy(
+            androidMixerOutputVerified = true,
+            sourceRateHz = 96_000,
+            sampleRateHz = 96_000,
+            sourceBits = 24,
+            outputBits = 32,
+            validOutputBits = 24,
+        )
+        assertEquals("Yes — Android 14+ bit-perfect to KA13", verdict(false, null, bitPerfect = matchedPlatform))
+
+        val matchedExclusive = verifiedPcm.copy(
+            exclusiveOutputVerified = true,
+            verification = TransportVerification(VerificationTier.EXCLUSIVE_REQUESTED),
+        )
+        assertEquals("Yes — AAudio Exclusive to KA13", verdict(false, null, bitPerfect = matchedExclusive))
+
+        val mediaGuarded = matchedDirectPcm.copy(selectedVolumeMode = null, appliedGain = 0.5f)
+        assertEquals("No — software volume scaling", verdict(false, null, bitPerfect = mediaGuarded))
     }
 }

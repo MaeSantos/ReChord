@@ -62,6 +62,10 @@ object NerdStats {
         val pcmDataRateKbps: Int? = null,
         /** The queue item this describes; see [publish]. */
         val mediaId: String? = null,
+        /** True when FLAC Vorbis comments identify an MQA-encoded stream. */
+        val isMqa: Boolean = false,
+        /** Original studio sample rate in Hz reported by `ORIGINALSAMPLERATE` when [isMqa] is true. */
+        val mqaOriginalSampleRateHz: Int? = null,
     ) {
         /**
          * Whether what arrived is measurably worse than what was promised.

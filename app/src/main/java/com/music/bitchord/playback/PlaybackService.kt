@@ -246,7 +246,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
-    private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
+    private val bluetoothTracker by lazy { BluetoothAudioTracker(applicationContext) }
     private var currentAudioInputFormat: Format? = null
 
     private val outputRouter: OutputRouter by lazy {
@@ -1401,6 +1401,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         nerdStats.localBitrateCache.clear()
         nerdStats.measuredBitrateCache.clear()
+        nerdStats.localMqaCache.clear()
         QualityUpgrade.forgetLastSession()
         DirectSourceGate.reset()
 
@@ -2438,6 +2439,7 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         nerdStats.localBitrateCache.clear()
         nerdStats.measuredBitrateCache.clear()
+        nerdStats.localMqaCache.clear()
         super.onDestroy()
     }
 

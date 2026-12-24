@@ -355,6 +355,12 @@ internal fun bitExactVerdict(
     val verification = bitPerfect.verification
     val rawDsdMode = verification?.dsdMode?.takeIf { bitPerfect.active && it != DsdTransportMode.NONE }
     val rawDsdActive = rawDsdMode != null
+    val effectiveBitPerfectOutBits = bitPerfect.validOutputBits.takeIf { it > 0 } ?: bitPerfect.outputBits
+    val bitPerfectFormatMatched = rawDsdActive || (
+        (bitPerfect.sourceRateHz <= 0 || bitPerfect.sampleRateHz <= 0 || bitPerfect.sampleRateHz == bitPerfect.sourceRateHz) &&
+            (bitPerfect.sourceBits <= 0 || effectiveBitPerfectOutBits <= 0 || effectiveBitPerfectOutBits >= bitPerfect.sourceBits) &&
+            (sourceBits == null || outputBits == null || outputBits >= sourceBits)
+        )
     return when {
         dsd && !rawDsdActive -> "No — DSD converted to PCM"
         bitPerfect.active && bitPerfect.dacLimited ->
@@ -368,6 +374,8 @@ internal fun bitExactVerdict(
             (bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain < 1f) ||
                 verification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
             ) -> "No — USB software volume"
+        bitPerfect.active && bitPerfect.appliedGain <= 0f -> "No — software volume muted"
+        bitPerfect.active && bitPerfect.appliedGain < 1f -> "No — software volume scaling"
         bitPerfect.active && (
             verification?.blockerCode == UsbdacTelemetry.BLOCKER_LOST_FRAMES ||
                 (verification?.lostFrames ?: 0L) > 0L
@@ -381,9 +389,24 @@ internal fun bitExactVerdict(
                     "Yes — DoP ${UsbdacTelemetry.dsdRateShortLabel(verification.dsdBitRate)} to ${bitPerfect.deviceName}"
                 else -> "Yes — exact audio to ${bitPerfect.deviceName}"
             }
-            VerificationTier.PLATFORM_REQUESTED -> "Requested — Android 14+ bit-perfect"
-            VerificationTier.DIRECT_REQUESTED -> "Requested — direct PCM path"
-            VerificationTier.EXCLUSIVE_REQUESTED -> "Requested — exclusive path"
+            VerificationTier.PLATFORM_REQUESTED ->
+                if (bitPerfect.androidMixerOutputVerified && bitPerfectFormatMatched) {
+                    "Yes — Android 14+ bit-perfect to ${bitPerfect.deviceName}"
+                } else {
+                    "Requested — Android 14+ bit-perfect"
+                }
+            VerificationTier.DIRECT_REQUESTED ->
+                if (bitPerfect.exclusiveOutputVerified && bitPerfectFormatMatched) {
+                    "Yes — Direct PCM to ${bitPerfect.deviceName}"
+                } else {
+                    "Requested — direct PCM path"
+                }
+            VerificationTier.EXCLUSIVE_REQUESTED ->
+                if (bitPerfect.exclusiveOutputVerified && bitPerfectFormatMatched) {
+                    "Yes — AAudio Exclusive to ${bitPerfect.deviceName}"
+                } else {
+                    "Requested — exclusive path"
+                }
             VerificationTier.DIRECT_UNVERIFIED -> when (verification.blockerCode) {
                 UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB — syncing clock"
                 UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB — rate requested"
@@ -541,7 +564,8 @@ fun AudioPipelineDialog(
             val dsdRateHz = nerdStats?.takeIf { it.mimeType?.startsWith("audio/dsd") == true }?.sampleRateHz
             val pcmRateHz = if (dsdRateHz != null) DsdFormat.PCM_RATE else nerdStats?.sampleRateHz
             val codec = NerdStats.codecLabel(nerdStats?.mimeType) ?: nerdStats?.mimeType ?: "—"
-            val format = nerdStats?.container?.let { "$codec ($it)" } ?: codec
+            val baseFormat = nerdStats?.container?.let { "$codec ($it)" } ?: codec
+            val format = if (nerdStats?.isMqa == true) "$baseFormat (MQA)" else baseFormat
             // A lossy codec has no bit depth of its own; the decoder's PCM
             // depth is not the source's, so it is only shown for lossless.
             val bitDepth = if (nerdStats?.isLossless == true) {
@@ -633,6 +657,10 @@ fun AudioPipelineDialog(
                 PipelineRow(stringResource(R.string.pipeline_format), format)
                 PipelineRow(stringResource(R.string.pipeline_bit_depth), bitDepth)
                 PipelineRow(stringResource(R.string.pipeline_sample_rate), sampleRate)
+                val mqaOriginalRate = nerdStats?.takeIf { it.isMqa }?.mqaOriginalSampleRateHz
+                if (mqaOriginalRate != null) {
+                    PipelineRow("MQA Original", rateText(mqaOriginalRate))
+                }
                 PipelineRow(stringResource(R.string.pipeline_bitrate), bitrate)
                 PipelineRow(stringResource(R.string.pipeline_pcm_data_rate), pcmDataRate)
                 PipelineRow(stringResource(R.string.pipeline_channels), channels)
@@ -954,6 +982,24 @@ fun AudioPipelineDialog(
                     if (changes.isNotEmpty()) PipelineRow("Changes", changes.joinToString(" · "))
                 } else if (!bitPerfect.active && audioTrackEncoding != null && audioTrackRate != null) {
                     PipelineRow("AudioTrack", audioTrackText)
+                }
+                if (nerdStats?.isMqa == true) {
+                    PipelineRow(
+                        "MQA passthrough",
+                        when (live.assessment.verification) {
+                            AudioFidelity.Verification.VERIFIED ->
+                                "Intact to DAC (unfolded by DAC if supported)"
+                            AudioFidelity.Verification.MODIFIED ->
+                                "Not preserved (modified before DAC)"
+                            AudioFidelity.Verification.UNVERIFIED ->
+                                when {
+                                    bitPerfect.openingUsb || live.assessment.grade == AudioFidelity.GRADE_CHECKING ->
+                                        "Checking output"
+                                    bitPerfect.active -> "Unverified path"
+                                    else -> "Unverified path (handled by Android)"
+                                }
+                        },
+                    )
                 }
                 if (bitPerfect.fallbackReason == BitPerfectOutput.NO_ANDROID_MIXER_PROFILE) {
                     PipelineRow(stringResource(R.string.pipeline_usb_mode), stringResource(R.string.usb_standard_android))
