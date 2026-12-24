@@ -55,6 +55,7 @@ object JellyfinClient {
         Http.transportClient.newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .addNetworkInterceptor(Http.jellyfinRedirectGuard)
             .build()
     }

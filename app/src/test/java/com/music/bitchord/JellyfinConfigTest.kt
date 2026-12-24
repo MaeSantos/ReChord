@@ -73,6 +73,16 @@ class JellyfinConfigTest {
     }
 
     @Test
+    fun matchesSavedOrigin_acceptsLegacyHostPortAndRejectsSchemeMismatch() {
+        assertTrue(JellyfinConfig.matchesSavedOrigin("https://nas.example.com:8096", "https://nas.example.com:8096"))
+        assertTrue(JellyfinConfig.matchesSavedOrigin("http://100.118.102.86:8096", "100.118.102.86:8096"))
+        assertTrue(JellyfinConfig.matchesSavedOrigin("https://nas.example.com", "nas.example.com:443"))
+        assertFalse(JellyfinConfig.matchesSavedOrigin("http://nas.example.com:8096", "https://nas.example.com:8096"))
+        assertFalse(JellyfinConfig.matchesSavedOrigin("https://nas.example.com:8096", "other.example.com:8096"))
+        assertFalse(JellyfinConfig.matchesSavedOrigin("https://nas.example.com:8096", null))
+    }
+
+    @Test
     fun authorizationHeader_stripsQuotesAndNewlines() {
         val header = JellyfinConfig.authorizationHeader(
             deviceId = "dev\"1\n",

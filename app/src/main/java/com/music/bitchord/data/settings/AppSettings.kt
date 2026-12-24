@@ -1765,9 +1765,11 @@ object AppSettings {
         jellyfinUserId.value = prefs.getString(KEY_JELLYFIN_USER_ID, "").orEmpty()
         val currentOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig.originOf(jellyfinUrl.value)
         val savedTokenOrigin = authStore.jellyfinTokenOrigin
-        val tokenMatchesOrigin = currentOrigin != null &&
-            savedTokenOrigin != null &&
-            savedTokenOrigin.equals(currentOrigin, ignoreCase = true)
+        val tokenMatchesOrigin = com.music.bitchord.data.jellyfin.JellyfinConfig
+            .matchesSavedOrigin(jellyfinUrl.value, savedTokenOrigin)
+        if (tokenMatchesOrigin && currentOrigin != null && savedTokenOrigin != null && "://" !in savedTokenOrigin) {
+            authStore.jellyfinTokenOrigin = currentOrigin
+        }
         jellyfinToken.value = if (tokenMatchesOrigin) authStore.jellyfinToken.orEmpty() else ""
         jellyfinDeviceId.value = prefs.getString(KEY_JELLYFIN_DEVICE_ID, "").orEmpty().ifBlank {
             java.util.UUID.randomUUID().toString().also { generated ->
