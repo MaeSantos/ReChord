@@ -61,6 +61,13 @@ Run a specific test:
 - Contributors should run relevant tests, must not introduce new failures, and should document known pre-existing failures when applicable.
 - Keep diffs focused and minimal. Avoid unnecessary third-party dependencies.
 
+## Architecture Budgets & Pre-PR Guardrails
+Automated unit tests enforce structural budgets in CI so core screens and services stay maintainable and avoid ART verification issues:
+- **File line budgets:** `MainActivity.kt <= 700`, `SettingsSheet.kt <= 850`, `DetailScreen.kt <= 1,700`, `MainViewModel.kt <= 2,900` (`AppModularizationArchitectureTest`), and `PlaybackService.kt <= 2,550` (`PlaybackArchitectureTest`). Extract new behavior into sibling helpers or delegates instead of growing these files.
+- **DEX register budget:** Every method in `com.music.bitchord.*` must stay at `<= 240` registers (`DexRegisterBudgetTest`). Avoid adding new local state, lambdas, or `collectAsStateWithLifecycle()` calls directly inside giant composables (`NowPlayingScreen`, `DetailScreen`, `SettingsSheet`).
+- **Localization parity:** Any new or renamed key in `app/src/main/res/values/strings.xml` must be added to all 20 `app/src/main/res/values*/strings.xml` catalogs (`LocaleStringsTest`).
+- **Where code lives:** See the **Core Ownership Map** in [.agents/rules/architecture-state.md](.agents/rules/architecture-state.md) and the **UI Ownership Map** in [.agents/rules/ui-compose.md](.agents/rules/ui-compose.md) for the single source of truth of major subsystems.
+
 ## Audio Changes and Telemetry
 For audio changes: application telemetry must not be presented as proof of physical hardware behavior unless that hardware behavior was actually verified.
 
