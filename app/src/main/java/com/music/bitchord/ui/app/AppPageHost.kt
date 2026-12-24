@@ -134,6 +134,7 @@ import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.screens.libraryDeviceItems
+import com.music.bitchord.ui.screens.libraryFavoriteLocalArtistItems
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.rememberLocalFolderConfig
 import com.music.bitchord.ui.screens.detailSortKey
@@ -691,7 +692,11 @@ private fun AppReleaseDetailPage(
         onArtistClick = { id, name -> viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST) },
         onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
         onToggleLibrary = if (signedIn) { { viewModel.toggleLibrary(page.browseId) } } else null,
-        onToggleSubscription = if (signedIn) { { viewModel.toggleSubscription(page.browseId) } } else null,
+        onToggleSubscription = when {
+            LocalGroups.isArtist(page.browseId) -> { { viewModel.toggleLocalArtistFavorite(page.browseId) } }
+            signedIn -> { { viewModel.toggleSubscription(page.browseId) } }
+            else -> null
+        },
         releaseLibrary = releaseLibrary,
         onLoadReleaseLibrary = viewModel::loadReleaseLibrary,
         onToggleReleaseLibrary = if (signedIn) viewModel::toggleReleaseLibrary else null,
@@ -1234,6 +1239,9 @@ private fun LibraryTabContent(
 ) {
     val context = LocalContext.current
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
+    val favoriteLocalArtists by AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle()
+    val localSongs by com.music.bitchord.data.LocalLibraryIndex.songs.collectAsStateWithLifecycle()
+    val favoriteLocalArtistItems = libraryFavoriteLocalArtistItems(favoriteLocalArtists, localSongs)
     val navigator = viewModel.navigator
     LibraryScreen(
         signedIn = signedIn,
@@ -1273,6 +1281,7 @@ private fun LibraryTabContent(
         contentPadding = listPadding,
         links = libraryLinks(localOnly = localOnly),
         deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+        favoriteLocalArtists = favoriteLocalArtistItems,
         localOnly = localOnly,
     )
 }

@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Beğendiğin şarkıları, çalma listelerini ve YouTube Music geçmişini görmek için Google hesabınla giriş yap.</string>
     <string name="new_playlist">Yeni çalma listesi</string>
     <string name="on_device">Cihazda</string>
+    <string name="local_artists">Yerel Sanatçılar</string>
     <string name="personalized_recommendations">Size özel öneriler alın</string>
     <string name="pinned">Sabitlendi</string>
     <string name="play_next">Sonra çal</string>

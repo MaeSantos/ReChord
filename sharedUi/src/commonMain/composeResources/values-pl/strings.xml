@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Zaloguj się na swoje konto Google, aby zobaczyć polubione piosenki, playlisty i historię YouTube Music.</string>
     <string name="new_playlist">Nowa playlista</string>
     <string name="on_device">Na urządzeniu</string>
+    <string name="local_artists">Lokalni wykonawcy</string>
     <string name="personalized_recommendations">Otrzymuj spersonalizowane rekomendacje</string>
     <string name="pinned">Przypięte</string>
     <string name="play_next">Odtwarzaj dalej</string>

@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Đăng nhập vào tài khoản Google của bạn để xem các bài hát đã thích, danh sách phát và lịch sử YouTube Music.</string>
     <string name="new_playlist">Danh sách phát mới</string>
     <string name="on_device">Trên thiết bị</string>
+    <string name="local_artists">Nghệ sĩ cục bộ</string>
     <string name="personalized_recommendations">Nhận các đề xuất dành riêng cho bạn</string>
     <string name="pinned">Đã ghim</string>
     <string name="play_next">Phát tiếp theo</string>

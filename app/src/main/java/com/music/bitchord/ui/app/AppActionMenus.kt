@@ -22,6 +22,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import com.music.bitchord.R
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.LocalLibraryCoordinator
 import com.music.bitchord.data.LocalLibraryIndex
@@ -863,6 +864,8 @@ private fun AppBrowseMenuBody(
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+    val favoriteLocalArtists by AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle()
+    val favoriteLocalArtistId = target.browseId?.takeIf { LocalGroups.isArtist(it) }
 
     LaunchedEffect(target.browseId) {
         viewModel.resolvePlaylistOwnership(target.browseId)
@@ -1011,6 +1014,20 @@ private fun AppBrowseMenuBody(
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
+                shell.browseActions = null
+            }
+        },
+        isFavoriteLocalArtist = favoriteLocalArtistId != null &&
+            favoriteLocalArtists.any { it.browseId == favoriteLocalArtistId },
+        onToggleFavoriteLocalArtist = favoriteLocalArtistId?.let { id ->
+            {
+                AppSettings.toggleFavoriteLocalArtist(
+                    FavoriteLocalArtist(
+                        browseId = id,
+                        title = target.title,
+                        thumbnailUrl = target.thumbnailUrl,
+                    ),
+                )
                 shell.browseActions = null
             }
         },
