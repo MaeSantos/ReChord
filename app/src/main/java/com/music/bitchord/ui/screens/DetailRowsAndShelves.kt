@@ -1029,16 +1029,20 @@ internal fun rememberHighResArtRequest(
     maxPx: Int = PLAYER_ART_PX,
 ): ImageRequest? {
     val context = LocalPlatformContext.current
-    val effectiveRaw = rawUrl.takeIfKnownArtwork()
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val effectiveRaw = remember(rawUrl, negativeRev) { rawUrl.takeIfKnownArtwork() }
     val url = effectiveRaw.artworkAt(maxPx)
     return remember(context, url, maxPx) {
         url?.let {
+            val isLocalScheme = it.startsWith("localcover:") ||
+                it.startsWith("content://") ||
+                it.startsWith("file:")
             ImageRequest.Builder(context)
                 .data(it)
                 .size(maxPx, maxPx)
                 .precision(coil3.size.Precision.INEXACT)
                 .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, maxPx.toString())
-                .apply { if (it.startsWith("localcover:")) crossfade(false) }
+                .apply { if (isLocalScheme) crossfade(false) }
                 .build()
         }
     }

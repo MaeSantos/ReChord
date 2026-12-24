@@ -720,6 +720,7 @@ internal fun VolumeRow(
             onValueChangeFinished = onValueChangeFinished,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
+            dragOnly = true,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))

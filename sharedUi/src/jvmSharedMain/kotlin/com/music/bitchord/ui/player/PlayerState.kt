@@ -122,7 +122,15 @@ internal fun playerCoverRequest(
 ): ImageRequest.Builder =
     ImageRequest.Builder(context).data(artworkUrl).size(artPx)
         .memoryCacheKeyExtra(PLAYER_ART_MEMORY_CACHE_KEY_EXTRA, artPx.toString())
-        .apply { if (artworkUrl?.startsWith("localcover:") == true) crossfade(false) }
+        .apply {
+            if (artworkUrl != null && (
+                artworkUrl.startsWith("localcover:") ||
+                artworkUrl.startsWith("content://") ||
+                artworkUrl.startsWith("file:")
+            )) {
+                crossfade(false)
+            }
+        }
 
 /**
  * Tracks Coil [MemoryCache.Key]s for recently pre-decoded adjacent player covers so
@@ -189,6 +197,10 @@ internal class PlayerArtwork(
     var lastPainter by mutableStateOf<Painter?>(null)
         private set
 
+    /** Decoded cover's width/height ratio, clamped to safe player bounds; defaults to 1:1 until decoded. */
+    var nativeAspect by mutableFloatStateOf(1f)
+        private set
+
     var attempt by mutableIntStateOf(0)
         private set
 
@@ -230,13 +242,30 @@ internal class PlayerArtwork(
     fun onState(state: AsyncImagePainter.State) {
         if (state is AsyncImagePainter.State.Success) {
             lastPainter = state.painter
+            val img = state.result.image
+            val ratio = if (img.width > 0 && img.height > 0) {
+                img.width.toFloat() / img.height.toFloat()
+            } else {
+                val intrinsic = state.painter.intrinsicSize
+                if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
+                    intrinsic.width > 0f && intrinsic.height > 0f
+                ) {
+                    intrinsic.width / intrinsic.height
+                } else null
+            }
+            if (ratio != null && ratio.isFinite() && ratio > 0f) {
+                nativeAspect = ratio.coerceIn(0.45f, 2.5f)
+            }
             failed = false
             shown = state.result.memoryCacheKey
             url?.let { PreloadedCoverKeys.record(it, artPx, state.result.memoryCacheKey) }
             decodedCover = state.result.decodedAutoMixCover()
             decodedDuringMix = PlayerPlatform.host.autoMixVisualState?.value?.takeIf { it.mixActive }?.generation
         }
-        if (state is AsyncImagePainter.State.Error) failed = true
+        if (state is AsyncImagePainter.State.Error) {
+            failed = true
+            if (lastPainter == null) nativeAspect = 1f
+        }
     }
 
     internal fun retry() {

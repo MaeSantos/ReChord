@@ -358,19 +358,23 @@ internal fun rememberMediaPermissionStarter(
 
 @Composable
 internal fun rememberDetailChromePalette(topDetail: DetailPage?) = run {
+    val meshEnabled by AppSettings.detailMeshBackground.collectAsStateWithLifecycle()
+    val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
-    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
-        topDetail?.takeIf { it.type == BrowseType.ARTIST }
+    val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion, meshEnabled) {
+        if (!meshEnabled) null
+        else topDetail?.takeIf { it.type == BrowseType.ARTIST }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
-    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs) {
-        topDetail?.thumbnailUrl?.takeIf {
+    val detailFallbackArt = remember(topDetail?.browseId, topDetail?.thumbnailUrl, topDetail?.songs, meshEnabled, negativeRev) {
+        if (!meshEnabled) null
+        else topDetail?.thumbnailUrl?.takeIf {
             it.isNotBlank() && !LocalArtwork.isKnownMissing(it)
         } ?: (topDetail?.songs as? UiState.Success)?.data?.let(LocalGroups::bestCover)
     }
     rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: detailFallbackArt,
-        keyColors = detailApple?.keyColors(),
+        imageUrl = if (meshEnabled) (detailApple?.heroUrl ?: detailFallbackArt) else null,
+        keyColors = if (meshEnabled) detailApple?.keyColors() else null,
     )
 }
 

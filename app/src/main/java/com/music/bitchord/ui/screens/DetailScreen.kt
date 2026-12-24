@@ -672,14 +672,15 @@ fun DetailScreen(
     val appleArt = artistHeaderArt.appleArt
     val appleChecked = artistHeaderArt.appleChecked
     val signature = artistHeaderArt.signature
-    val localArtistFallbackCover = remember(localArtistPage, rawSongs) {
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val localArtistFallbackCover = remember(localArtistPage, rawSongs, negativeRev) {
         if (localArtistPage) LocalGroups.bestCover(rawSongs) else null
     }
-    val effectivePageThumbUrl = page.thumbnailUrl.takeIfKnownArtwork()
+    val effectivePageThumbUrl = remember(page.thumbnailUrl, negativeRev) { page.thumbnailUrl.takeIfKnownArtwork() }
     val isLocalPlaylist = OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
     val isLocalDirectory = localDirectoryPath != null
     val hasCustomPlaylistCover = isLocalPlaylist && OfflinePlaylists.get(page.browseId)?.customCoverUrl() != null
-    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree) {
+    val collageCovers = remember(isLocalPlaylist, hasCustomPlaylistCover, isLocalDirectory, rawSongs, folderTree, negativeRev) {
         val src = folderTree?.allRecursiveSongs ?: rawSongs
         if ((isLocalPlaylist && !hasCustomPlaylistCover) || isLocalDirectory) {
             LocalGroups.latestUniqueCovers(src, newestFirst = false, byDateAdded = isLocalDirectory, limit = 4)
@@ -688,7 +689,7 @@ fun DetailScreen(
     val isLocalRootLibrary = isLocalDeviceRoot || isLocalCategory ||
         page.browseId == "local:smb" || page.browseId == "local:webdav" || page.browseId == "local:jellyfin"
     val isLikedOfflinePage = OfflinePlaylists.isLikedPage(page.browseId)
-    val localBestCoverBase = remember(isLocalRootLibrary, isLikedOfflinePage, effectivePageThumbUrl, rawSongs) {
+    val localBestCoverBase = remember(isLocalRootLibrary, isLikedOfflinePage, effectivePageThumbUrl, rawSongs, negativeRev) {
         if (isLocalRootLibrary || isLikedOfflinePage || effectivePageThumbUrl != null) null
         else LocalGroups.bestCover(rawSongs)
     }
@@ -712,7 +713,7 @@ fun DetailScreen(
     val paletteState = rememberDetailPalette(
         imageUrl = detailArtworkUrl,
         keyColors = appleArt?.keyColors(),
-        canUseMesh = !isLocalHub && (isArtistLayout || page.type == BrowseType.ALBUM || isLocalAlbum),
+        canUseMesh = !isLocalHub && !isLocalRootLibrary,
     )
     val palette = paletteState.palette
 
@@ -979,7 +980,7 @@ fun DetailScreen(
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
-            val pageColor = if (isArtistLayout) palette.wash else palette.background
+            val pageColor = if (isArtistLayout && fullBleedArtwork) palette.wash else palette.background
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides palette.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 if (paletteState.useMesh) {
@@ -1171,14 +1172,15 @@ fun DetailScreen(
                 // both need to agree on its height without being able to ask each
                 // other — see [artHeight]. A release has no such layer: its sleeve
                 // is an ordinary item at the top of the list.
-                if (isArtistLayout) {
+                val artistHeroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero
+                if (isArtistLayout && fullBleedArtwork) {
                     PageBackground(
                         page = page,
                         palette = palette,
                         canvas = visibleCanvas,
                         artHeight = artHeight,
                         listState = effectiveListState,
-                        heroUrl = appleArt?.heroUrl ?: if (isArtist) null else effectiveLocalArtistHero,
+                        heroUrl = artistHeroUrl,
                         overMesh = paletteState.useMesh,
                         modifier = Modifier.matchParentSize(),
                     )
@@ -1254,7 +1256,9 @@ fun DetailScreen(
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedArtwork,
                         fullBleedMaxHeight = fullBleedMaxHeight,
-                        showSleeve = !isLocalDeviceRoot && !isLocalCategory,
+                        showSleeve = !isLocalRootLibrary,
+                        allowFallbackBestCover = !isLocalRootLibrary,
+                        heroUrl = artistHeroUrl,
                         compactLandscape = isCompactLandscape && folder != null,
                         isSyncing = isPlaylistSyncing,
                         manualRefreshing = manualPlaylistRefreshing,

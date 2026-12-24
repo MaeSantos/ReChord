@@ -2178,4 +2178,6 @@
     <string name="qobuz_web_slow_hint">Qobuz всё ещё загружается… Если страница не открывается, проверьте подключение или переключите VPN и повторите попытку.</string>
     <string name="qobuz_web_load_failed">Не удалось загрузить страницу входа Qobuz (%1$s). Проверьте подключение или VPN и повторите попытку.</string>
     <string name="qobuz_webview_unavailable">Android WebView недоступен на этом устройстве. Закройте этот экран и войдите с помощью токена авторизации.</string>
+    <string name="native_aspect_cover_art">Исходные пропорции обложки</string>
+    <string name="native_aspect_cover_art_subtitle">Показывает неквадратные обложки в их исходных пропорциях вместо обрезки в квадрат</string>
 </resources>

@@ -2093,4 +2093,6 @@
     <string name="qobuz_web_slow_hint">仍在載入 Qobuz… 若無法開啟，請檢查網路連線或切換 VPN 後重試。</string>
     <string name="qobuz_web_load_failed">無法載入 Qobuz 登入頁面（%1$s）。請檢查網路連線或 VPN 後重試。</string>
     <string name="qobuz_webview_unavailable">此裝置無法使用 Android WebView。請關閉此畫面並改用驗證權杖登入。</string>
+    <string name="native_aspect_cover_art">原始封面比例</string>
+    <string name="native_aspect_cover_art_subtitle">依非方形封面的原始比例顯示，而非裁切為正方形</string>
 </resources>

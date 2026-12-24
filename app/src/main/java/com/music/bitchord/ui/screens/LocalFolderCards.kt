@@ -95,7 +95,8 @@ internal fun rememberLocalGroupArtwork(
     allowCollage: Boolean = group.usesFourTileCollage(),
     includeRemoteFallback: Boolean = true,
 ): ResolvedGroupArtwork {
-    val collage = remember(group.browseId, group.songs, allowCollage) {
+    val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val collage = remember(group.browseId, group.songs, allowCollage, negativeRev) {
         if (allowCollage) {
             LocalGroups.getOrComputeCollageCovers(
                 group = group,
@@ -327,8 +328,9 @@ private fun LocalGroup.albumSubtitle(): String {
  */
 @Composable
 internal fun LocalGroup.coverArt(includeRemoteFallback: Boolean = true): String? {
+    val negativeRev by LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
     thumbnailUrl?.takeIf { it.isNotBlank() && !LocalArtwork.isKnownMissing(it) }?.let { return it }
-    val localBest = remember(songs) { LocalGroups.bestCover(songs) }
+    val localBest = remember(songs, negativeRev) { LocalGroups.bestCover(songs) }
     if (localBest != null) return localBest
     if (!includeRemoteFallback) return null
     return rememberRemoteGroupArtworkUrl(songs)

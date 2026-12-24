@@ -90,6 +90,7 @@ fun NowPlayingLayoutPicker(
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
     options: (@Composable (NowPlayingLayout) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
+    defaultArtworkNativeAspect: Boolean? = null,
     defaultPlayerTheme: PlayerTheme? = null,
     availableHeight: androidx.compose.ui.unit.Dp? = null,
 ) {
@@ -156,6 +157,7 @@ fun NowPlayingLayoutPicker(
                                 artwork = artwork,
                                 hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                 fullBleed = defaultArtworkFullBleed,
+                                nativeAspect = defaultArtworkNativeAspect,
                                 playerTheme = defaultPlayerTheme,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
@@ -220,6 +222,7 @@ fun NowPlayingLayoutPicker(
                                     artwork = artwork,
                                     hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                     fullBleed = defaultArtworkFullBleed,
+                                    nativeAspect = defaultArtworkNativeAspect,
                                     playerTheme = defaultPlayerTheme,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
@@ -276,6 +279,7 @@ fun NowPlayingLayoutPicker(
                             artwork = artwork,
                             hideVolume = hideVolumeFor?.invoke(layouts[page]),
                             fullBleed = defaultArtworkFullBleed,
+                            nativeAspect = defaultArtworkNativeAspect,
                             playerTheme = defaultPlayerTheme,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
                             highlighted = pages.currentPage == page,
@@ -311,7 +315,7 @@ private val LANDSCAPE_PREVIEW_RATIO = STAGE_LONG_SIDE / STAGE_SHORT_SIDE
 @Composable
 private fun LayoutPreview(
     layout: NowPlayingLayout, artwork: Any?, hideVolume: Boolean?,
-    fullBleed: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
+    fullBleed: Boolean?, nativeAspect: Boolean?, playerTheme: PlayerTheme?, modifier: Modifier,
     landscape: Boolean = false, highlighted: Boolean = false,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
@@ -351,6 +355,7 @@ private fun LayoutPreview(
                         windowWidth = maxWidth, windowHeight = maxHeight, layoutPreview = true,
                         previewHideVolume = volumeHidden,
                         previewFullBleedArtwork = fullBleed,
+                        previewNativeAspectArtwork = nativeAspect,
                         previewPlayerTheme = playerTheme,
                     )
                 } else androidx.compose.runtime.CompositionLocalProvider(LocalPlayerAccent provides palette) {

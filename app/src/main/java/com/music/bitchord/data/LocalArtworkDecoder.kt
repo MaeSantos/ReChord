@@ -99,6 +99,9 @@ internal object LocalArtworkDecoder {
         }.getOrDefault(false)
     }
 
+    internal fun isAbsentArtworkFailure(error: Throwable?): Boolean =
+        error is java.io.FileNotFoundException
+
     fun decodeArtwork(context: Context, url: String, thumbnails: DiskCache?): ByteArray? {
         if (LocalArtworkNegativeCache.knownMissing(context, url)) return null
         var confirmedAbsent = true
@@ -108,8 +111,13 @@ internal object LocalArtworkDecoder {
             val source = Uri.decode(encoded)
             val result = runCatching { read(context, source, fullRes = fullRes) }
             val bytes = result.getOrNull()
-            if (result.isFailure || bytes != null) confirmedAbsent = false
-            if (bytes != null) decodeCover(bytes, thumbnails != null)?.let { return it }
+            if (result.isFailure && !isAbsentArtworkFailure(result.exceptionOrNull())) {
+                confirmedAbsent = false
+            }
+            if (bytes != null) {
+                confirmedAbsent = false
+                decodeCover(bytes, thumbnails != null)?.let { return it }
+            }
         }
         if (confirmedAbsent && sources.isNotEmpty()) {
             LocalArtworkNegativeCache.record(context, url)
@@ -181,12 +189,20 @@ internal object LocalArtworkDecoder {
         }
         source.startsWith("file:") -> {
             val file = File(source.removePrefix("file:"))
+            if (!file.exists()) return null
             if (!file.isFile || !file.canRead()) throw java.io.IOException("Artwork file is unavailable")
             file.takeIf { it.length() in 1..MAX_BYTES.toLong() }?.readBytes()
         }
-        else -> checkNotNull(context.contentResolver.openInputStream(Uri.parse(source))).use { stream ->
-            stream.source().buffer().use { input ->
-                if (input.request(MAX_BYTES.toLong() + 1)) null else input.readByteArray()
+        else -> {
+            val stream = try {
+                context.contentResolver.openInputStream(Uri.parse(source))
+            } catch (_: java.io.FileNotFoundException) {
+                return null
+            } ?: return null
+            stream.use { opened ->
+                opened.source().buffer().use { input ->
+                    if (input.request(MAX_BYTES.toLong() + 1)) null else input.readByteArray()
+                }
             }
         }
     }

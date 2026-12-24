@@ -2126,4 +2126,6 @@
     <string name="qobuz_web_slow_hint">Qobuz अभी भी लोड हो रहा है… यदि यह नहीं खुलता है, तो अपना कनेक्शन जांचें या VPN टॉगल करके फिर से प्रयास करें।</string>
     <string name="qobuz_web_load_failed">Qobuz साइन-इन लोड नहीं हो सका (%1$s)। अपना कनेक्शन या VPN जांचें और फिर से प्रयास करें।</string>
     <string name="qobuz_webview_unavailable">इस डिवाइस पर Android WebView उपलब्ध नहीं है। इस स्क्रीन को बंद करें और इसके बजाय Auth Token से साइन इन करें।</string>
+    <string name="native_aspect_cover_art">मूल कवर आस्पेक्ट रेशियो</string>
+    <string name="native_aspect_cover_art_subtitle">गैर-वर्गाकार आर्टवर्क को चौकोर काटने के बजाय उसके मूल आकार में फिट करता है</string>
 </resources>

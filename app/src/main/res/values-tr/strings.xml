@@ -2083,4 +2083,6 @@
     <string name="qobuz_web_slow_hint">Qobuz hâlâ yükleniyor… Açılmazsa bağlantınızı kontrol edin veya VPN\'i açıp kapatarak tekrar deneyin.</string>
     <string name="qobuz_web_load_failed">Qobuz oturum açma yüklenemedi (%1$s). Bağlantınızı veya VPN\'inizi kontrol edip tekrar deneyin.</string>
     <string name="qobuz_webview_unavailable">Bu cihazda Android WebView kullanılamıyor. Bu ekranı kapatın ve bunun yerine Auth Token ile oturum açın.</string>
+    <string name="native_aspect_cover_art">Orijinal kapak en-boy oranı</string>
+    <string name="native_aspect_cover_art_subtitle">Kare olmayan kapakları kareye kırpmak yerine orijinal oranında sığdırır</string>
 </resources>

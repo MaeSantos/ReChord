@@ -2126,4 +2126,6 @@
     <string name="qobuz_web_slow_hint">Qobuz wird noch geladen… Wenn die Seite nicht öffnet, prüfe deine Verbindung oder schalte dein VPN um und versuche es erneut.</string>
     <string name="qobuz_web_load_failed">Qobuz-Anmeldung konnte nicht geladen werden (%1$s). Prüfe deine Verbindung oder dein VPN und versuche es erneut.</string>
     <string name="qobuz_webview_unavailable">Android WebView ist auf diesem Gerät nicht verfügbar. Schließe diesen Bildschirm und melde dich stattdessen mit einem Auth-Token an.</string>
+    <string name="native_aspect_cover_art">Original-Seitenverhältnis</string>
+    <string name="native_aspect_cover_art_subtitle">Passt nicht-quadratische Cover an ihre Originalform an, statt sie quadratisch zuzuschneiden</string>
 </resources>

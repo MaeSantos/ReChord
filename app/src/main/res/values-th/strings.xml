@@ -2099,4 +2099,6 @@
     <string name="qobuz_web_slow_hint">ยังโหลด Qobuz อยู่… หากไม่เปิด โปรดตรวจสอบการเชื่อมต่อหรือสลับเปิด/ปิด VPN แล้วลองอีกครั้ง</string>
     <string name="qobuz_web_load_failed">ไม่สามารถโหลดหน้าลงชื่อเข้าใช้ Qobuz ได้ (%1$s) โปรดตรวจสอบการเชื่อมต่อหรือ VPN แล้วลองอีกครั้ง</string>
     <string name="qobuz_webview_unavailable">อุปกรณ์นี้ไม่สามารถใช้งาน Android WebView ได้ โปรดปิดหน้านี้แล้วลงชื่อเข้าใช้ด้วย Auth Token แทน</string>
+    <string name="native_aspect_cover_art">สัดส่วนหน้าปกต้นฉบับ</string>
+    <string name="native_aspect_cover_art_subtitle">ปรับภาพปกที่ไม่ใช่สี่เหลี่ยมจัตุรัสให้พอดีตามสัดส่วนเดิมแทนการครอบตัดเป็นสี่เหลี่ยมจัตุรัส</string>
 </resources>

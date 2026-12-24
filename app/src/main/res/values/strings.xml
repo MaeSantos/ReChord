@@ -2004,4 +2004,6 @@
     <string name="qobuz_web_slow_hint">Still loading Qobuz… If it doesn\'t open, check your connection or toggle your VPN and try again.</string>
     <string name="qobuz_web_load_failed">Could not load Qobuz sign-in (%1$s). Check your connection or VPN and try again.</string>
     <string name="qobuz_webview_unavailable">Android WebView is unavailable on this device. Close this screen and sign in with an Auth Token instead.</string>
+    <string name="native_aspect_cover_art">Native cover aspect ratio</string>
+    <string name="native_aspect_cover_art_subtitle">Fits non-square artwork to its original shape instead of cropping to a square</string>
 </resources>

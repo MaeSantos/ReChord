@@ -389,6 +389,8 @@ internal class DetailHeaderBundle(
     val fullBleed: Boolean,
     val fullBleedMaxHeight: Dp = Dp.Unspecified,
     val showSleeve: Boolean,
+    val allowFallbackBestCover: Boolean = true,
+    val heroUrl: String? = null,
     val compactLandscape: Boolean,
     val isSyncing: Boolean,
     val manualRefreshing: Boolean,
@@ -414,6 +416,10 @@ internal fun DetailHeaderSlot(bundle: DetailHeaderBundle) {
             appleArt = bundle.appleArt,
             signature = bundle.signature,
             appleChecked = bundle.appleChecked,
+            fullBleed = bundle.fullBleed,
+            sleeveSize = bundle.sleeveSize,
+            heroUrl = bundle.heroUrl,
+            canvas = bundle.canvas,
         )
     } else {
         ReleaseHeader(
@@ -423,6 +429,7 @@ internal fun DetailHeaderSlot(bundle: DetailHeaderBundle) {
             fullBleed = bundle.fullBleed,
             fullBleedMaxHeight = bundle.fullBleedMaxHeight,
             showSleeve = bundle.showSleeve,
+            allowFallbackBestCover = bundle.allowFallbackBestCover,
             compactLandscape = bundle.compactLandscape,
             isSyncing = bundle.isSyncing,
             manualRefreshing = bundle.manualRefreshing,
@@ -455,6 +462,7 @@ private fun ReleaseHeader(
     fullBleed: Boolean,
     fullBleedMaxHeight: Dp = Dp.Unspecified,
     showSleeve: Boolean,
+    allowFallbackBestCover: Boolean = true,
     localArtistPhoto: String?,
     collageCovers: List<String> = emptyList(),
     fallbackRemoteCover: String? = null,
@@ -515,19 +523,22 @@ private fun ReleaseHeader(
     } else {
         artist?.artist?.takeIf { artist.artistId != null } ?: credit
     }
-    val effectivePageThumb = page.thumbnailUrl.takeIfKnownArtwork()
-    val effectiveArtistPhoto = localArtistPhoto.takeIfKnownArtwork()
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val effectivePageThumb = remember(page.thumbnailUrl, negativeRev) { page.thumbnailUrl.takeIfKnownArtwork() }
+    val effectiveArtistPhoto = remember(localArtistPhoto, negativeRev) { localArtistPhoto.takeIfKnownArtwork() }
     val isLikedOffline = OfflinePlaylists.isLikedPage(page.browseId)
-    val fallbackBestCover = remember(effectivePageThumb, collageCovers, songs, isLikedOffline) {
-        if (collageCovers.isNotEmpty() || effectivePageThumb != null || isLikedOffline) null
+    val fallbackBestCover = remember(allowFallbackBestCover, effectivePageThumb, collageCovers, songs, isLikedOffline, negativeRev) {
+        if (!allowFallbackBestCover || collageCovers.isNotEmpty() || effectivePageThumb != null || isLikedOffline) null
         else LocalGroups.bestCover(songs)
     }
-    val singleCoverUrl = if (collageCovers.isNotEmpty()) {
-        collageCovers.first().takeIfKnownArtwork()
-    } else if (isLikedOffline) {
-        null
-    } else {
-        effectivePageThumb ?: fallbackBestCover ?: fallbackRemoteCover
+    val singleCoverUrl = remember(collageCovers, isLikedOffline, effectivePageThumb, fallbackBestCover, fallbackRemoteCover, negativeRev) {
+        if (collageCovers.isNotEmpty()) {
+            collageCovers.first().takeIfKnownArtwork()
+        } else if (isLikedOffline) {
+            null
+        } else {
+            effectivePageThumb ?: fallbackBestCover ?: fallbackRemoteCover
+        }
     }
     var artFailed by remember(effectivePageThumb, singleCoverUrl, effectiveArtistPhoto) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
@@ -1143,125 +1154,156 @@ private fun ArtistHeader(
     appleArt: AppleArtistArt?,
     signature: ArtistSignature?,
     appleChecked: Boolean,
+    fullBleed: Boolean = true,
+    sleeveSize: Dp = 220.dp,
+    heroUrl: String? = null,
+    canvas: CanvasArtwork? = null,
 ) {
-    Box(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.fillMaxWidth().height(artHeight + HEADER_DROP - ARTIST_HEADER_LIFT))
-        val logoUrl = appleArt?.logoUrl
-        val imageUrl = artistHeaderArtUrl(appleArt, signature, appleChecked)
-        // Signature vectors are dark ink on transparency — over a dark artist
-        // photo they vanish, so they are tinted white like the web UI's
-        // inverted plate. Scanned photos (jpeg/png) keep their own pixels:
-        // tinting an opaque light scan would flatten it into a white blob.
-        val tint = if (logoUrl == null && signature?.format == "svg") {
-            ColorFilter.tint(Color.White)
-        } else {
-            null
-        }
-        // Whether the logo has actually been drawn. Until it has — a first fetch
-        // of an Apple logo is a few hundred KB the CDN may still be resizing — the
-        // name stands in for it, so the header is never left with nothing in it.
-        var logoShown by remember(imageUrl) { mutableStateOf(false) }
-        if (imageUrl != null) {
-            val context = LocalPlatformContext.current
-            var attempt by remember(imageUrl) { mutableIntStateOf(0) }
-            var failed by remember(imageUrl) { mutableStateOf(false) }
-            val isSignatureSvg = logoUrl == null && signature?.format == "svg"
-            // Scanned paper (jpeg/png) goes through the ink transformation
-            // (white paper to transparency, strokes to white); vectors are
-            // tinted at draw time instead.
-            val isSignatureScan = logoUrl == null && signature != null && !isSignatureSvg
-            val aspect = (if (logoUrl != null) appleArt?.logoAspect else signature?.aspect)
-                ?.coerceIn(0.4f, 6f) ?: 1f
-            // Remembered, and at the size the URL already names: nothing about the
-            // load waits on layout to decide how big to decode, and a recomposition
-            // can't hand Coil a new request that cancels the one in flight.
-            // Vectors decode small (Charlie Puth's is 213px) and would upscale
-            // ~3x into a blur, so SVGs render large; rasters keep ORIGINAL
-            // since decoding past their pixels only spends memory.
-            val request = remember(imageUrl, attempt) {
-                ImageRequest.Builder(context).data(imageUrl).apply {
-                    if (isSignatureSvg) {
-                        size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
-                    } else if (isSignatureScan) {
-                        size(1024, 512)
-                    } else {
-                        size(coil3.size.Size.ORIGINAL)
+    val logoUrl = appleArt?.logoUrl
+    val imageUrl = artistHeaderArtUrl(appleArt, signature, appleChecked)
+    val isSignature = logoUrl == null && signature != null
+    val tint = when {
+        isSignature && !fullBleed -> ColorFilter.tint(palette.onBackground)
+        isSignature && signature?.format == "svg" -> ColorFilter.tint(Color.White)
+        else -> null
+    }
+    var logoShown by remember(imageUrl) { mutableStateOf(false) }
+
+    val titlePlate: @Composable (Modifier) -> Unit = { plateModifier ->
+        Box(plateModifier, contentAlignment = Alignment.BottomCenter) {
+            if (imageUrl != null) {
+                val context = LocalPlatformContext.current
+                var attempt by remember(imageUrl) { mutableIntStateOf(0) }
+                var failed by remember(imageUrl) { mutableStateOf(false) }
+                val isSignatureSvg = logoUrl == null && signature?.format == "svg"
+                val isSignatureScan = logoUrl == null && signature != null && !isSignatureSvg
+                val aspect = (if (logoUrl != null) appleArt?.logoAspect else signature?.aspect)
+                    ?.coerceIn(0.4f, 6f) ?: 1f
+                val request = remember(imageUrl, attempt) {
+                    ImageRequest.Builder(context).data(imageUrl).apply {
+                        if (isSignatureSvg) {
+                            size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
+                        } else if (isSignatureScan) {
+                            size(1024, 512)
+                        } else {
+                            size(coil3.size.Size.ORIGINAL)
+                        }
+                        if (isSignatureScan) transformations(SignatureInkTransformation)
+                    }.build()
+                }
+                LaunchedEffect(failed) {
+                    if (failed && attempt < LOGO_RETRIES) {
+                        delay(LOGO_RETRY_DELAY_MS)
+                        failed = false
+                        attempt++
                     }
-                    if (isSignatureScan) transformations(SignatureInkTransformation)
-                }.build()
-            }
-            // A dropped fetch gets two more tries before the name is left in place.
-            LaunchedEffect(failed) {
-                if (failed && attempt < LOGO_RETRIES) {
-                    delay(LOGO_RETRY_DELAY_MS)
-                    failed = false
-                    attempt++
+                }
+                val isSignature = logoUrl == null && signature != null
+                val sizeFactor = if (isSignature) SIGNATURE_SCALE else 1f
+                val maxLogoHeight = (if (fullBleed) artHeight else sleeveSize) * ARTIST_LOGO_MAX_HEIGHT * sizeFactor
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = page.title,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = tint,
+                        onState = { state ->
+                            when (state) {
+                                is AsyncImagePainter.State.Success -> logoShown = true
+                                is AsyncImagePainter.State.Error -> {
+                                    val cause = (state as? AsyncImagePainter.State.Error)
+                                        ?.result?.throwable?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                                    Log.d("ArtistHeader", "image load failed: $imageUrl attempt $attempt cause=$cause")
+                                    failed = true
+                                }
+                                else -> Unit
+                            }
+                        },
+                        modifier = Modifier
+                            .padding(top = if (fullBleed) 14.dp else 4.dp, bottom = if (isSignature) 6.dp else 14.dp)
+                            .layout { measurable, constraints ->
+                                val widest = constraints.maxWidth * ARTIST_LOGO_WIDTH * sizeFactor
+                                val height = minOf(widest / aspect, maxLogoHeight.toPx()).roundToInt()
+                                val width = (height * aspect).roundToInt()
+                                val placeable = measurable.measure(Constraints.fixed(width, height))
+                                layout(width, height) { placeable.place(0, 0) }
+                            },
+                    )
+                    if (isSignature && logoShown) {
+                        SignedByCaption(
+                            name = page.title,
+                            palette = palette,
+                            modifier = Modifier.padding(horizontal = HEADER_GUTTER).padding(bottom = 14.dp),
+                        )
+                    }
                 }
             }
-            // Apple's own title logo stands in for the name, laid over its photo.
-            // Capped in height as well as width: a logo set on two or three
-            // lines is nearly square, and by width alone it would swallow the
-            // photograph it is meant to sit on. A signature is a panoramic ink
-            // strip and reads best smaller than a title logo.
-            val isSignature = logoUrl == null && signature != null
-            val sizeFactor = if (isSignature) SIGNATURE_SCALE else 1f
-            val maxLogoHeight = artHeight * ARTIST_LOGO_MAX_HEIGHT * sizeFactor
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-            AsyncImage(
-                model = request,
-                contentDescription = page.title,
-                contentScale = ContentScale.Fit,
-                colorFilter = tint,
-                onState = { state ->
-                    when (state) {
-                        is AsyncImagePainter.State.Success -> logoShown = true
-                        is AsyncImagePainter.State.Error -> {
-                            val cause = (state as? AsyncImagePainter.State.Error)
-                                ?.result?.throwable?.let { "${it.javaClass.simpleName}: ${it.message}" }
-                            Log.d("ArtistHeader", "image load failed: $imageUrl attempt $attempt cause=$cause")
-                            failed = true
-                        }
-                        else -> Unit
-                    }
-                },
-                modifier = Modifier
-                    .padding(top = 14.dp, bottom = if (isSignature) 6.dp else 20.dp)
-                    // Sized from the incoming width in layout rather than through a
-                    // BoxWithConstraints, which would subcompose the image.
-                    .layout { measurable, constraints ->
-                        val widest = constraints.maxWidth * ARTIST_LOGO_WIDTH * sizeFactor
-                        val height = minOf(widest / aspect, maxLogoHeight.toPx()).roundToInt()
-                        val width = (height * aspect).roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(width, height))
-                        layout(width, height) { placeable.place(0, 0) }
-                    },
+            if (!logoShown) Text(
+                text = page.title,
+                style = if (fullBleed) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,
+                color = palette.onBackground,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(
+                    start = HEADER_GUTTER,
+                    end = HEADER_GUTTER,
+                    top = if (fullBleed) 14.dp else 0.dp,
+                    bottom = 7.dp,
+                ),
             )
-            if (isSignature && logoShown) {
-                SignedByCaption(
-                    name = page.title,
-                    palette = palette,
-                    modifier = Modifier.padding(horizontal = HEADER_GUTTER).padding(bottom = 20.dp),
-                )
-            }
-            }
         }
-        if (!logoShown) Text(
-            text = page.title,
-            style = MaterialTheme.typography.displayLarge,
-            color = palette.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    }
+
+    if (!fullBleed) {
+        val sleeveMaxPx = with(LocalDensity.current) {
+            sleeveSize.roundToPx().coerceIn(HEADER_ART_PX, 1600)
+        }
+        val framedArt = rememberHighResArtRequest(heroUrl ?: page.thumbnailUrl, maxPx = sleeveMaxPx)
+        Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                // Bottom is half the top inset — the stats pills (or, absent
-                // those, the action row) sit closer under the name than the
-                // name sits under the artwork.
-                .padding(start = HEADER_GUTTER, end = HEADER_GUTTER, top = 14.dp, bottom = 7.dp),
-        )
+                .fillMaxWidth()
+                .padding(top = topBarContentPadding(), bottom = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .size(sleeveSize)
+                    .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                    .background(palette.elevated)
+                    .thumbnailBorder(SLEEVE_SHAPE),
+            ) {
+                CoverPlaceholder(
+                    icon = page.placeholderIcon(),
+                    base = palette.elevated,
+                    tint = palette.onBackgroundVariant,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (framedArt != null) {
+                    AsyncImage(
+                        model = framedArt,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                canvas?.let { clip ->
+                    CanvasArtworkPlayer(
+                        canvas = clip,
+                        isPlaying = true,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            titlePlate(Modifier.fillMaxWidth())
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.fillMaxWidth().height(artHeight + HEADER_DROP - ARTIST_HEADER_LIFT))
+        titlePlate(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
     }
 }
 
@@ -1278,13 +1320,16 @@ internal fun rememberDetailPalette(
 ): DetailPaletteState {
     val meshEnabled by AppSettings.detailMeshBackground.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val effectiveUrl = imageUrl.takeIfKnownArtwork()
+    val negativeRev by com.music.bitchord.data.LocalArtwork.negativeCacheRevision.collectAsStateWithLifecycle()
+    val effectiveUrl = remember(meshEnabled, imageUrl, negativeRev) {
+        if (meshEnabled) imageUrl.takeIfKnownArtwork() else null
+    }
     val useMesh = canUseMesh && meshEnabled && !reduceDynamicBlur && effectiveUrl != null
     val darkScheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val palette = rememberArtworkPalette(
         imageUrl = effectiveUrl,
         dark = darkScheme || useMesh,
-        keyColors = keyColors,
+        keyColors = if (meshEnabled) keyColors else null,
     )
     return DetailPaletteState(palette = palette, useMesh = useMesh)
 }

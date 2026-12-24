@@ -4,10 +4,14 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -18,7 +22,7 @@ import kotlinx.coroutines.launch
 internal object LocalArtworkNegativeCache {
     private const val ABSENT_COVERS_FILE = "absent-covers.txt"
     private const val MAX_ABSENT_COVERS = 50_000
-    private const val TRIM_KEEP_ABSENT_COVERS = 2_048
+    private const val TRIM_KEEP_ABSENT_COVERS = 10_000
 
     @Volatile private var absentLoaded = false
     @Volatile private var absentDirty = false
@@ -30,7 +34,14 @@ internal object LocalArtworkNegativeCache {
     private val absentOrder = ArrayDeque<String>()
     private val flushScheduled = AtomicBoolean(false)
     private val reloadScheduled = AtomicBoolean(false)
+    private val revisionCounter = AtomicInteger(0)
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
     private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun bumpRevision() {
+        _revision.value = revisionCounter.incrementAndGet()
+    }
 
     private fun absentCoversFile(context: Context): File =
         File(File(context.applicationContext.cacheDir, LocalArtwork.THUMB_CACHE_DIR), ABSENT_COVERS_FILE)
@@ -39,6 +50,7 @@ internal object LocalArtworkNegativeCache {
         absentAppContext = context.applicationContext
         if (absentLoaded) return
         val file = absentCoversFile(context)
+        var loadedAny = false
         synchronized(lock) {
             if (!absentLoaded) {
                 if (file.isFile) {
@@ -52,6 +64,7 @@ internal object LocalArtworkNegativeCache {
                                 }
                                 if (absentCovers.add(line)) {
                                     absentOrder.addLast(line)
+                                    loadedAny = true
                                 }
                             }
                         }
@@ -60,6 +73,7 @@ internal object LocalArtworkNegativeCache {
                 absentLoaded = true
             }
         }
+        if (loadedAny) bumpRevision()
     }
 
     fun record(context: Context, url: String) {
@@ -85,6 +99,7 @@ internal object LocalArtworkNegativeCache {
             }
         }
         if (added) {
+            bumpRevision()
             scheduleFlush(context)
         }
     }
@@ -101,6 +116,7 @@ internal object LocalArtworkNegativeCache {
             hit
         }
         if (removed) {
+            bumpRevision()
             scheduleFlush(appContext)
         }
     }
@@ -114,28 +130,32 @@ internal object LocalArtworkNegativeCache {
     }
 
     fun clearLocked() {
+        val hadEntries = absentCovers.isNotEmpty()
         absentCovers.clear()
         absentOrder.clear()
         absentLoaded = false
         absentDirty = false
+        if (hadEntries) bumpRevision()
     }
 
     fun trimMemory() {
+        var evicted = false
         synchronized(lock) {
             if (absentDirty || absentCovers.size <= TRIM_KEEP_ABSENT_COVERS) return
             while (absentCovers.size > TRIM_KEEP_ABSENT_COVERS) {
                 val oldest = absentOrder.removeFirstOrNull()
                 if (oldest != null) {
-                    absentCovers.remove(oldest)
+                    if (absentCovers.remove(oldest)) evicted = true
                 } else {
                     val it = absentCovers.iterator()
                     if (it.hasNext()) {
                         it.next()
                         it.remove()
+                        evicted = true
                     } else break
                 }
             }
-            absentLoaded = false
+            if (evicted) absentLoaded = false
         }
     }
 
@@ -162,11 +182,14 @@ internal object LocalArtworkNegativeCache {
     }
 
     fun markForTest(url: String) {
+        var added = false
         synchronized(lock) {
             if (absentCovers.add(url)) {
                 absentOrder.addLast(url)
+                added = true
             }
         }
+        if (added) bumpRevision()
     }
 
     fun clearForTest() {

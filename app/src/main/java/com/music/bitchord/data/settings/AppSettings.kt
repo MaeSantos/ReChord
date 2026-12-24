@@ -934,6 +934,12 @@ object AppSettings {
      * [NowPlayingScreen][com.music.bitchord.ui.player.NowPlayingScreen].
      */
     val fullBleedArtwork = MutableStateFlow(true)
+    /**
+     * When [fullBleedArtwork] is off in the Default Now Playing layout, fits
+     * non-square album artwork to its native aspect ratio inside the available
+     * cover area instead of cropping it into a 1:1 square.
+     */
+    val nativeAspectArtwork = MutableStateFlow(false)
 
     /**
      * The album and playlist page's answer to [fullBleedArtwork]: the sleeve
@@ -1663,6 +1669,7 @@ object AppSettings {
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
+        nativeAspectArtwork.value = prefs.getBoolean(KEY_NATIVE_ASPECT_ARTWORK, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         detailMeshBackground.value = prefs.getBoolean(KEY_DETAIL_MESH_BACKGROUND, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
@@ -2673,6 +2680,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
     }
 
+    fun setNativeAspectArtwork(value: Boolean) {
+        nativeAspectArtwork.value = value
+        prefs.edit().putBoolean(KEY_NATIVE_ASPECT_ARTWORK, value).apply()
+    }
+
     fun setFullBleedDetailArtwork(value: Boolean) {
         fullBleedDetailArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
@@ -2694,6 +2706,7 @@ object AppSettings {
         canvasAutoHide: Boolean,
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
         speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
+        nativeAspect: Boolean = nativeAspectArtwork.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2703,6 +2716,7 @@ object AppSettings {
             .putBoolean(KEY_HIDE_TAPE_DECK_VOLUME_BAR, tapeDeckHideVolume)
             .putBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, speakerHideVolume)
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
+            .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
             .putString(KEY_PLAYER_THEME, theme.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
             .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
@@ -2713,6 +2727,7 @@ object AppSettings {
         hideTapeDeckVolumeBar.value = tapeDeckHideVolume
         hideSpeakerVolumeBar.value = speakerHideVolume
         fullBleedArtwork.value = fullBleed
+        nativeAspectArtwork.value = nativeAspect
         playerTheme.value = theme
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
@@ -4097,6 +4112,7 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+    private const val KEY_NATIVE_ASPECT_ARTWORK = "native_aspect_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_DETAIL_MESH_BACKGROUND = "detail_mesh_background"
     private const val KEY_NOW_PLAYING_LAYOUT = "now_playing_layout"

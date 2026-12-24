@@ -2184,4 +2184,6 @@
     <string name="qobuz_web_slow_hint">Nadal trwa ładowanie Qobuz… Jeśli strona się nie otwiera, sprawdź połączenie lub przełącz VPN i spróbuj ponownie.</string>
     <string name="qobuz_web_load_failed">Nie udało się załadować logowania Qobuz (%1$s). Sprawdź połączenie lub VPN i spróbuj ponownie.</string>
     <string name="qobuz_webview_unavailable">Android WebView jest niedostępny na tym urządzeniu. Zamknij ten ekran i zaloguj się za pomocą tokena uwierzytelniania.</string>
+    <string name="native_aspect_cover_art">Oryginalne proporcje okładki</string>
+    <string name="native_aspect_cover_art_subtitle">Dopasowuje niekwadratowe okładki do ich oryginalnego kształtu zamiast przycinać do kwadratu</string>
 </resources>

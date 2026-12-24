@@ -2093,4 +2093,6 @@
     <string name="qobuz_web_slow_hint">Masih memuat Qobuz… Jika tidak terbuka, periksa koneksi atau ubah VPN Anda lalu coba lagi.</string>
     <string name="qobuz_web_load_failed">Tidak dapat memuat halaman masuk Qobuz (%1$s). Periksa koneksi atau VPN Anda lalu coba lagi.</string>
     <string name="qobuz_webview_unavailable">Android WebView tidak tersedia di perangkat ini. Tutup layar ini dan masuk menggunakan Auth Token.</string>
+    <string name="native_aspect_cover_art">Rasio aspek sampul asli</string>
+    <string name="native_aspect_cover_art_subtitle">Menyesuaikan sampul non-persegi ke bentuk aslinya alih-alih memotongnya menjadi persegi</string>
 </resources>

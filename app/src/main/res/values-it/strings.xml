@@ -2065,4 +2065,6 @@
     <string name="qobuz_web_slow_hint">Qobuz è ancora in caricamento… Se non si apre, controlla la connessione o attiva/disattiva la VPN e riprova.</string>
     <string name="qobuz_web_load_failed">Impossibile caricare l\'accesso a Qobuz (%1$s). Controlla la connessione o la VPN e riprova.</string>
     <string name="qobuz_webview_unavailable">Android WebView non è disponibile su questo dispositivo. Chiudi questa schermata e accedi con un token di autenticazione.</string>
+    <string name="native_aspect_cover_art">Proporzioni originali copertina</string>
+    <string name="native_aspect_cover_art_subtitle">Adatta le copertine non quadrate alla loro forma originale invece di ritagliarle in un quadrato</string>
 </resources>
