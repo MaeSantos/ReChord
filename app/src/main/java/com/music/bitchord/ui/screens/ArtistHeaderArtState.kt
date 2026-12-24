@@ -41,12 +41,19 @@ internal fun rememberArtistHeaderArtState(
     var appleChecked by remember(page.browseId) {
         mutableStateOf(!isArtistLayout || isGenericArtistName)
     }
+    var appleAttempted by remember(page.browseId) {
+        mutableStateOf(false)
+    }
     LaunchedEffect(page.browseId, page.title, songsLoading, localArtistPage, rawSongs.size, isGenericArtistName) {
         if (!isArtistLayout || isGenericArtistName) {
             appleChecked = true
             return@LaunchedEffect
         }
-        if (songsLoading) return@LaunchedEffect
+        if (songsLoading) {
+            if (!appleAttempted && appleArt == null) appleChecked = false
+            return@LaunchedEffect
+        }
+        if (!appleAttempted && appleArt == null) appleChecked = false
         val lookupName = if (localArtistPage) {
             primaryArtistForArtworkLookup(page.title).ifBlank { page.title }
         } else {
@@ -58,6 +65,7 @@ internal fun rememberArtistHeaderArtState(
             { page.appleCatalogue() }
         }
         appleArt = AppleArtistArtRepository.artFor(page.browseId, lookupName, catalogue) ?: appleArt
+        appleAttempted = true
         appleChecked = true
     }
 

@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
@@ -52,10 +53,6 @@ object YtMusicRepository {
     private const val MAX_VERSION_CACHE = 512
     private const val MAX_ARTIST_DISCOGRAPHY_CACHE = 16
     private val artistDiscographyCache = ConcurrentHashMap<String, List<Song>>()
-
-    fun trimArtistDiscographyCache() {
-        artistDiscographyCache.clear()
-    }
     private const val MAX_TOKEN_CACHE = 256
 
     private class CachedVideoVersion(val song: Song?)
@@ -1393,17 +1390,17 @@ object YtMusicRepository {
         baseSongs.forEach { merged.putIfAbsent(it.videoId, it) }
         val lock = Mutex()
         val semaphore = Semaphore(4)
-        var anyFailed = false
+        val anyFailed = AtomicBoolean(false)
 
         coroutineScope {
             releases.entries.map { (releaseId, releaseItem) ->
                 async {
-                    val fetched = semaphore.withPermit {
-                        runCatching { songsPaged(releaseId) }
-                    }
-                    val tracks = fetched.getOrNull()
-                    if (tracks == null) {
-                        anyFailed = true
+                    val tracks = try {
+                        semaphore.withPermit { songsPaged(releaseId) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        anyFailed.set(true)
                         return@async
                     }
                     if (tracks.isEmpty()) return@async
@@ -1427,7 +1424,7 @@ object YtMusicRepository {
         }
 
         val finalSongs = merged.values.toList()
-        if (!anyFailed && finalSongs.isNotEmpty()) {
+        if (!anyFailed.get() && finalSongs.isNotEmpty()) {
             if (artistDiscographyCache.size >= MAX_ARTIST_DISCOGRAPHY_CACHE) {
                 artistDiscographyCache.clear()
             }

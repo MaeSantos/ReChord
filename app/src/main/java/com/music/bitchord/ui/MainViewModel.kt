@@ -1840,6 +1840,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tapping a tab should leave any pushed page behind. */
     fun clearDetail() {
+        artistDiscographyHydrator.cancelAll()
         if (_detailStack.value.isNotEmpty()) _detailStack.value = emptyList()
         navigator.onDetailStackShrunk(0)
     }
@@ -2121,51 +2122,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    private val _artistAllSongsLoading = MutableStateFlow<Set<String>>(emptySet())
-    val artistAllSongsLoading: StateFlow<Set<String>> = _artistAllSongsLoading.asStateFlow()
-    private val artistAllSongsJobs = HashMap<String, Job>()
+    private val artistDiscographyHydrator = ArtistDiscographyHydrator(viewModelScope, _detailStack)
+    val artistAllSongsLoading: StateFlow<Set<String>> = artistDiscographyHydrator.loading
 
-    fun loadAllArtistSongs(browseId: String) {
-        if (artistAllSongsJobs[browseId]?.isActive == true) return
-        val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
-        if (page.type != BrowseType.ARTIST) return
-        val baseSongs = (page.songs as? UiState.Success)?.data ?: return
-        val hasReleases = page.sections.any { shelf ->
-            shelf.items.any { it.browseId?.startsWith("MPREb") == true }
-        }
-        if (!hasReleases) return
-
-        _artistAllSongsLoading.value += browseId
-        artistAllSongsJobs[browseId] = viewModelScope.launch {
-            try {
-                val hydrated = YtMusicRepository.artistAllSongs(
-                    browseId = browseId,
-                    baseSongs = baseSongs,
-                    sections = page.sections,
-                ) { batch ->
-                    _detailStack.value = _detailStack.value.map { current ->
-                        if (current.browseId == browseId && current.songs is UiState.Success) {
-                            current.copy(songs = UiState.Success(batch))
-                        } else {
-                            current
-                        }
-                    }
-                }
-                if (hydrated.size > baseSongs.size) {
-                    _detailStack.value = _detailStack.value.map { current ->
-                        if (current.browseId == browseId && current.songs is UiState.Success) {
-                            current.copy(songs = UiState.Success(hydrated))
-                        } else {
-                            current
-                        }
-                    }
-                }
-            } finally {
-                _artistAllSongsLoading.value -= browseId
-                artistAllSongsJobs.remove(browseId)
-            }
-        }
-    }
+    fun loadAllArtistSongs(browseId: String) = artistDiscographyHydrator.loadAll(browseId)
 
     fun openDetail(
         browseId: String,
@@ -2808,13 +2768,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun closeDetail(): Boolean {
         val stack = _detailStack.value
         if (stack.isEmpty()) return false
-        _detailStack.value = stack.dropLast(1)
-        navigator.onDetailStackShrunk(_detailStack.value.size)
+        val popped = stack.last()
+        val next = stack.dropLast(1)
+        _detailStack.value = next
+        if (next.none { it.browseId == popped.browseId }) {
+            artistDiscographyHydrator.cancel(popped.browseId)
+        }
+        navigator.onDetailStackShrunk(next.size)
         return true
     }
 
     /** Removes every open detail page for [browseId] from anywhere in the stack (e.g. after delete). */
     fun closeDetailsFor(browseId: String) {
+        artistDiscographyHydrator.cancel(browseId)
         val next = _detailStack.value.filterNot { it.browseId == browseId }
         if (next.size == _detailStack.value.size) return
         _detailStack.value = next

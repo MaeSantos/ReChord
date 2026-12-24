@@ -916,10 +916,6 @@ fun DetailScreen(
     // runs.
     val searchStop = with(LocalDensity.current) { topBarContentPadding().roundToPx() }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val showAllSongsListState = androidx.compose.runtime.saveable.rememberSaveable(
-        page.browseId,
-        saver = LazyListState.Saver,
-    ) { LazyListState() }
     val activeDetailListState = listState
     LaunchedEffect(searching, activeDetailListState, activeShelf?.title) {
         if (activeShelf != null) {
