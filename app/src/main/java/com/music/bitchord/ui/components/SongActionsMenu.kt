@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -221,7 +220,7 @@ fun SongActionsMenu(
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
-    val palette = neutralMenuPalette()
+    val palette = neutralMenuPalette(iosMenuColors())
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
     val mutationTarget = song.resolveMutationTarget(signedIn = signedIn, localOnlyMode = localOnly)
@@ -473,7 +472,7 @@ fun SongActionsMenu(
         // Names where each one leads under it, as a menu's "Go to" does.
         when (val id = resolvedAlbumId) {
             null -> if (resolvingLinks) {
-                LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album), palette)
+                LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album))
             }
             else -> ActionRow(
                 SfIcons.Album,
@@ -484,7 +483,7 @@ fun SongActionsMenu(
         }
         when (val id = resolvedArtistId) {
             null -> if (resolvingLinks) {
-                LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+                LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist))
             }
             else -> ActionRow(
                 SfIcons.Artist,
@@ -548,7 +547,10 @@ fun SongActionsMenu(
         }
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
+    CompositionLocalProvider(
+        LocalActionRowStyle provides ActionRowStyle.Menu,
+        LocalIosMenuColors provides iosMenuColors(),
+    ) {
         Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             // The player's menu has the sleep timer, and swaps its rows for
             // the picker in place.
@@ -575,9 +577,8 @@ internal val LocalActionRowStyle = staticCompositionLocalOf { ActionRowStyle.She
  * row below takes it exactly as it takes a sleeve's.
  */
 @Composable
-private fun neutralMenuPalette(): ArtworkPalette {
+private fun neutralMenuPalette(colors: IosMenuColors): ArtworkPalette {
     val accent = MaterialTheme.colorScheme.primary
-    val colors = iosMenuColors()
     return remember(accent, colors) {
         ArtworkPalette(
             background = colors.fill,
@@ -1064,18 +1065,12 @@ internal fun ActionRow(
 /**
  * Stands in for [ActionRow] while whether it belongs on the menu at all is
  * still unknown — "Open album" or "Open artist" before the lookup for their
- * ids has come back. A spinner rather than the row simply being missing, so
- * it doesn't read as decided against until it actually is.
+ * ids has come back. Kept static rather than animated so the opening draw is
+ * not kept busy by a spinner that is gone a moment later.
  */
 @Composable
-private fun LoadingActionRow(icon: ImageVector, label: String, palette: ArtworkPalette) {
-    IosMenuRow(label = label, icon = icon, onClick = null, enabled = false) {
-        CircularProgressIndicator(
-            color = palette.onBackgroundVariant,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp),
-        )
-    }
+private fun LoadingActionRow(icon: ImageVector, label: String) {
+    IosMenuRow(label = label, icon = icon, onClick = null, enabled = false)
 }
 
 /**

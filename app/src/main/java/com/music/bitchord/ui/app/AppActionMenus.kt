@@ -101,7 +101,9 @@ internal fun PageBackdropCaptureEffect(
                 (shell.browseActions != null && shell.browseMenuOrigin == null && !shell.browseRenameInSheet)
         LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
             if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
-                shell.pageBackdrop.capture()
+                if (!shell.pageBackdrop.hasStill && !shell.pageBackdrop.hasPendingCapture) {
+                    shell.pageBackdrop.capture()
+                }
             } else {
                 delay(SNAPSHOT_RELEASE_DELAY_MS)
                 shell.pageBackdrop.release()
@@ -181,7 +183,9 @@ internal fun AppSongMenuBody(
         }
     }
 
-    LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+    LaunchedEffect(song.videoId) {
+        if (song.hasYouTubeIdentity() && !localOnly) viewModel.loadSongMenu(song.videoId)
+    }
     val inOpenPlaylist = song.setVideoId != null ||
         (detail?.songs as? UiState.Success)?.data?.any { it.videoId == song.videoId } == true
     val editable = viewModel.editablePlaylist(detail?.browseId)
