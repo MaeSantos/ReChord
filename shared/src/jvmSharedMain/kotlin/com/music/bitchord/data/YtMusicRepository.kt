@@ -35,7 +35,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
@@ -48,6 +50,12 @@ object YtMusicRepository {
     private const val TAG = "BitChord"
     private const val MAX_SHELF_CACHE = 64
     private const val MAX_VERSION_CACHE = 512
+    private const val MAX_ARTIST_DISCOGRAPHY_CACHE = 16
+    private val artistDiscographyCache = ConcurrentHashMap<String, List<Song>>()
+
+    fun trimArtistDiscographyCache() {
+        artistDiscographyCache.clear()
+    }
     private const val MAX_TOKEN_CACHE = 256
 
     private class CachedVideoVersion(val song: Song?)
@@ -118,6 +126,7 @@ object YtMusicRepository {
 
     fun trimMemory() {
         moodGenreShelfCache.clear()
+        artistDiscographyCache.clear()
         clearVersionCaches()
     }
 
@@ -813,6 +822,8 @@ object YtMusicRepository {
          * continuation, same as [header].
          */
         val description: String? = null,
+        /** Carousel shelves attached to the browse page (e.g. album "Other versions"). */
+        val sections: List<HomeShelf> = emptyList(),
     )
 
     /**
@@ -860,12 +871,14 @@ object YtMusicRepository {
      * [albumPlaylistOf]. Otherwise the album's own rows stand.
      */
     private suspend fun albumPageOf(albumResponse: JsonObject): SongPage {
-        val metadata = pageOf(albumResponse)
+        val sections = InnertubeParser.parseBrowseSections(albumResponse)
+        val metadata = pageOf(albumResponse).copy(sections = sections)
         val playlist = albumPlaylistOf(albumResponse, metadata.songs.size) ?: return metadata
         return pageOf(playlist).copy(
             library = metadata.library,
             header = metadata.header,
             description = metadata.description,
+            sections = sections,
         )
     }
 
@@ -1345,6 +1358,82 @@ object YtMusicRepository {
             val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
             page.copy(songs = resolvedSongs, sections = fullShelves)
         }
+    }
+
+    /**
+     * Hydrates the artist's full song discography by combining [baseSongs] with
+     * tracks from every `MPREb` release in [sections] (Albums, Singles & EPs),
+     * deduplicated by `videoId`. Streams intermediate snapshots via [onBatch]
+     * and caches completed results in memory per [browseId].
+     */
+    suspend fun artistAllSongs(
+        browseId: String,
+        baseSongs: List<Song>,
+        sections: List<HomeShelf>,
+        onBatch: (List<Song>) -> Unit = {},
+    ): List<Song> {
+        artistDiscographyCache[browseId]?.let { cached ->
+            if (cached.size >= baseSongs.size) {
+                onBatch(cached)
+                return cached
+            }
+        }
+        val releases = LinkedHashMap<String, ShelfItem>()
+        sections.forEach { shelf ->
+            shelf.items.forEach { item ->
+                val id = item.browseId
+                if (id != null && id.startsWith("MPREb")) {
+                    releases.putIfAbsent(id, item)
+                }
+            }
+        }
+        if (releases.isEmpty()) return baseSongs
+
+        val merged = LinkedHashMap<String, Song>(baseSongs.size + releases.size * 8)
+        baseSongs.forEach { merged.putIfAbsent(it.videoId, it) }
+        val lock = Mutex()
+        val semaphore = Semaphore(4)
+        var anyFailed = false
+
+        coroutineScope {
+            releases.entries.map { (releaseId, releaseItem) ->
+                async {
+                    val fetched = semaphore.withPermit {
+                        runCatching { songsPaged(releaseId) }
+                    }
+                    val tracks = fetched.getOrNull()
+                    if (tracks == null) {
+                        anyFailed = true
+                        return@async
+                    }
+                    if (tracks.isEmpty()) return@async
+                    val snapshot = lock.withLock {
+                        var added = false
+                        for (track in tracks) {
+                            if (merged.containsKey(track.videoId)) continue
+                            val enriched = if (track.thumbnailUrl == null && releaseItem.thumbnailUrl != null) {
+                                track.copy(thumbnailUrl = releaseItem.thumbnailUrl)
+                            } else {
+                                track
+                            }
+                            merged[enriched.videoId] = enriched
+                            added = true
+                        }
+                        if (added) merged.values.toList() else null
+                    }
+                    if (snapshot != null) onBatch(snapshot)
+                }
+            }.awaitAll()
+        }
+
+        val finalSongs = merged.values.toList()
+        if (!anyFailed && finalSongs.isNotEmpty()) {
+            if (artistDiscographyCache.size >= MAX_ARTIST_DISCOGRAPHY_CACHE) {
+                artistDiscographyCache.clear()
+            }
+            artistDiscographyCache[browseId] = finalSongs
+        }
+        return finalSongs
     }
 
     /**

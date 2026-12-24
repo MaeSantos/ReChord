@@ -259,19 +259,6 @@ import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
 import java.util.Locale
 
-@Composable
-private fun rememberIsPlaylistSyncing(browseId: String, enabled: Boolean): Boolean {
-    if (!enabled) return false
-    val syncingFlow = remember(browseId) {
-        kotlinx.coroutines.flow.combine(
-            com.music.bitchord.data.PlaylistSnapshotCache.syncingBrowseIds,
-            com.music.bitchord.data.spotify.SpotifySnapshotCache.syncingBrowseIds,
-        ) { yt, sp -> browseId in yt || browseId in sp }
-    }
-    val syncing by syncingFlow.collectAsStateWithLifecycle(initialValue = false)
-    return syncing
-}
-
 /**
  * Album / artist / playlist page. Rendered inside the main content area
  * rather than as a sheet, so the tab bar and mini player stay visible.
@@ -356,6 +343,8 @@ fun DetailScreen(
     floatingBarsHeightPx: () -> Int = { 0 },
     /** Pull-to-refresh callback for cached online playlists (null for local/album/artist pages). */
     onRefreshPlaylist: (() -> Unit)? = null,
+    allArtistSongsLoading: Boolean = false,
+    onLoadAllArtistSongs: () -> Unit = {},
     /** Opens a nested LocalGroup (local album from artist shelf, child subfolder or breadcrumb). */
     onOpenLocalGroup: ((com.music.bitchord.data.LocalGroup) -> Unit)? = null,
     /** Opens the action menu for a nested LocalGroup (child subfolder or local artist album). */
@@ -494,9 +483,11 @@ fun DetailScreen(
             )
         }
     }
-    var showAllLocalArtistSongs by remember(page.browseId) { mutableStateOf(false) }
-    BackHandler(enabled = showAllLocalArtistSongs && !searching && activeShelf == null) {
-        showAllLocalArtistSongs = false
+    val allSongsTitle = stringResource(R.string.all_songs)
+    LaunchedEffect(activeShelf?.moreBrowseId, page.browseId, page.type) {
+        if (page.type == BrowseType.ARTIST && activeShelf?.moreBrowseId == ARTIST_ALL_SONGS_SHELF_ID) {
+            onLoadAllArtistSongs()
+        }
     }
     val artistId = remember(localArtistPage, rawSongs, page.title) {
         if (!localArtistPage) null else rawSongs.asSequence()
@@ -965,7 +956,7 @@ fun DetailScreen(
         page.browseId,
         saver = LazyListState.Saver,
     ) { LazyListState() }
-    val activeDetailListState = if (showAllLocalArtistSongs) showAllSongsListState else listState
+    val activeDetailListState = listState
     LaunchedEffect(searching, activeDetailListState, activeShelf?.title) {
         if (activeShelf != null) {
             if (searching) {
@@ -988,10 +979,9 @@ fun DetailScreen(
     }
 
     AnimatedContent(
-        targetState = activeShelf to showAllLocalArtistSongs,
+        targetState = activeShelf,
         transitionSpec = {
-            val isPush = (targetState.first != null && initialState.first == null) ||
-                (targetState.second && !initialState.second)
+            val isPush = targetState != null && initialState == null
             if (reduceAnimation) {
                 if (isPush) {
                     ContentTransform(
@@ -1022,9 +1012,9 @@ fun DetailScreen(
         },
         label = "artist_shelf_transition",
         modifier = modifier.fillMaxSize().clipToBounds(),
-    ) { (targetShelf, targetShowAllLocalSongs) ->
+    ) { targetShelf ->
         if (targetShelf == null) {
-            val effectiveListState = if (targetShowAllLocalSongs) showAllSongsListState else listState
+            val effectiveListState = listState
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
@@ -1439,7 +1429,6 @@ fun DetailScreen(
                 localRoot = localRoot,
                 isLocalHub = isLocalHub,
                 searching = searching,
-                targetShowAllLocalSongs = targetShowAllLocalSongs,
                 query = query,
                 effectiveQuery = effectiveQuery,
                 songSort = songSort,
@@ -1472,7 +1461,7 @@ fun DetailScreen(
                 tabTransitionModifier = tabTransitionModifier,
                 onReselectFolderTab = onReselectFolderTab,
                 onSelectFolderTab = onSelectFolderTab,
-                onShowAllLocalArtistSongs = { showAllLocalArtistSongs = true },
+                onShowAllArtistSongs = { onActiveShelfChange(HomeShelf(allSongsTitle, emptyList(), moreBrowseId = ARTIST_ALL_SONGS_SHELF_ID)) },
                 onSongClick = onSongClick,
                 playFromLibrary = playFromLibrary,
                 onSongLongPress = onSongLongPress,
@@ -1667,6 +1656,14 @@ fun DetailScreen(
                 )
     }
             }
+} else if (targetShelf.moreBrowseId == ARTIST_ALL_SONGS_SHELF_ID) {
+    ArtistAllSongsPage(
+        title = targetShelf.title, songs = queue, loading = allArtistSongsLoading, palette = palette, type = page.type,
+        searching = searching, query = shelfQuery, onQueryChange = { shelfQuery = it }, onCloseSearch = closeSearch,
+        autoFocusSearch = focusShelfSearch, onSearchFocused = { focusShelfSearch = false }, currentSong = currentSong,
+        isPlaying = isPlaying, downloadedTint = downloadedTint, onSongClick = onSongClick, onSongLongPress = onSongLongPress,
+        onSongSwipe = onSongSwipe, contentPadding = contentPadding,
+    )
 } else {
     val resolvedShelf = if (localArtistPage && localArtistAlbumsShelf != null && targetShelf.title == localArtistAlbumsShelf.title) {
         localArtistAlbumsShelf

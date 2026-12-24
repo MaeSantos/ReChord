@@ -46,6 +46,7 @@
     <string name="remove_from_library">लाइब्रेरी से हटाएं</string>
     <string name="download_all">सभी डाउनलोड करें</string>
     <string name="top_songs">टॉप गाने</string>
+    <string name="all_songs">सभी गाने</string>
     <string name="suggested">सुझाए गए</string>
     <string name="song_count">%1$d गाना</string>
     <plurals name="song_count_plural">

@@ -48,6 +48,7 @@
     <string name="unsubscribe">Hủy đăng ký</string>
     <string name="download_all">Tải xuống tất cả</string>
     <string name="top_songs">Bài hát hàng đầu</string>
+    <string name="all_songs">Tất cả bài hát</string>
     <string name="suggested">Gợi ý</string>
     <string name="song_count">%1$d bài hát</string>
     <plurals name="song_count_plural">

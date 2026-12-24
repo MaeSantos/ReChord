@@ -45,6 +45,7 @@
     <string name="remove_from_library">从资料库中移除</string>
     <string name="download_all">全部下载</string>
     <string name="top_songs">热门歌曲</string>
+    <string name="all_songs">所有歌曲</string>
     <string name="suggested">推荐内容</string>
     <string name="song_count">%1$d 首歌曲</string>
     <plurals name="song_count_plural">

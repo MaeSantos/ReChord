@@ -64,6 +64,7 @@
     <string name="remove_from_library">Rimuovi dalla libreria</string>
     <string name="download_all">Scarica tutto</string>
     <string name="top_songs">Brani più ascoltati</string>
+    <string name="all_songs">Tutti i brani</string>
     <string name="suggested">Consigliati</string>
     <string name="song_count">%1$d brano</string>
     <plurals name="song_count_plural">

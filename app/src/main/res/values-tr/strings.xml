@@ -46,6 +46,7 @@
     <string name="remove_from_library">Kitaplıktan kaldır</string>
     <string name="download_all">Tümünü indir</string>
     <string name="top_songs">En çok dinlenen şarkılar</string>
+    <string name="all_songs">Tüm şarkılar</string>
     <string name="suggested">Önerilen</string>
     <string name="song_count">%1$d şarkı</string>
     <plurals name="song_count_plural">

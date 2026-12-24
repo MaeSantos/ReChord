@@ -2121,6 +2121,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
+    private val _artistAllSongsLoading = MutableStateFlow<Set<String>>(emptySet())
+    val artistAllSongsLoading: StateFlow<Set<String>> = _artistAllSongsLoading.asStateFlow()
+    private val artistAllSongsJobs = HashMap<String, Job>()
+
+    fun loadAllArtistSongs(browseId: String) {
+        if (artistAllSongsJobs[browseId]?.isActive == true) return
+        val page = _detailStack.value.lastOrNull { it.browseId == browseId } ?: return
+        if (page.type != BrowseType.ARTIST) return
+        val baseSongs = (page.songs as? UiState.Success)?.data ?: return
+        val hasReleases = page.sections.any { shelf ->
+            shelf.items.any { it.browseId?.startsWith("MPREb") == true }
+        }
+        if (!hasReleases) return
+
+        _artistAllSongsLoading.value += browseId
+        artistAllSongsJobs[browseId] = viewModelScope.launch {
+            try {
+                val hydrated = YtMusicRepository.artistAllSongs(
+                    browseId = browseId,
+                    baseSongs = baseSongs,
+                    sections = page.sections,
+                ) { batch ->
+                    _detailStack.value = _detailStack.value.map { current ->
+                        if (current.browseId == browseId && current.songs is UiState.Success) {
+                            current.copy(songs = UiState.Success(batch))
+                        } else {
+                            current
+                        }
+                    }
+                }
+                if (hydrated.size > baseSongs.size) {
+                    _detailStack.value = _detailStack.value.map { current ->
+                        if (current.browseId == browseId && current.songs is UiState.Success) {
+                            current.copy(songs = UiState.Success(hydrated))
+                        } else {
+                            current
+                        }
+                    }
+                }
+            } finally {
+                _artistAllSongsLoading.value -= browseId
+                artistAllSongsJobs.remove(browseId)
+            }
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -2276,6 +2322,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     YtMusicRepository.browseSongs(browseId).fold(
                         onSuccess = { page ->
                             if (playlistListener != null) firstPlaylistPage = page
+                            sections = page.sections
                             // Free here — the page that returned these rows is
                             // the one thing that states who made the playlist,
                             // so its own menu never has to go and ask. Recorded

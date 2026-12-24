@@ -45,6 +45,7 @@
     <string name="remove_from_library">Hapus dari perpustakaan</string>
     <string name="download_all">Unduh semua</string>
     <string name="top_songs">Lagu teratas</string>
+    <string name="all_songs">Semua lagu</string>
     <string name="suggested">Disarankan</string>
     <string name="song_count">%1$d lagu</string>
     <plurals name="song_count_plural">

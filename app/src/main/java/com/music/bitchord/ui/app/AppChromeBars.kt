@@ -431,7 +431,8 @@ private fun AppTopBarActions(
         isLibraryShowAll = libraryShelfRoute != null,
         libraryShowAllHasItems = liveLibraryShowAllItems.isNotEmpty(),
         hasActiveArtistShelf = detailActiveShelf != null,
-        activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true,
+        activeArtistShelfHasItems = detailActiveShelf?.items?.isNotEmpty() == true ||
+            (detailActiveShelf?.moreBrowseId == com.music.bitchord.ui.screens.ARTIST_ALL_SONGS_SHELF_ID && releaseSongs.isNotEmpty()),
         isReleaseDetail = isReleaseDetail,
         isLocalDetail = isLocalDetail,
         isLocalArtistDetail = isLocalArtistDetail,
