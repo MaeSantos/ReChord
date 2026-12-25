@@ -2128,4 +2128,7 @@
     <string name="qobuz_webview_unavailable">Android WebView ist auf diesem Gerät nicht verfügbar. Schließe diesen Bildschirm und melde dich stattdessen mit einem Auth-Token an.</string>
     <string name="native_aspect_cover_art">Original-Seitenverhältnis</string>
     <string name="native_aspect_cover_art_subtitle">Passt nicht-quadratische Cover an ihre Originalform an, statt sie quadratisch zuzuschneiden</string>
+    <string name="stop_after_this_track">Nach diesem Titel stoppen</string>
+    <string name="cancel_stop_after_track">Stopp nach Titel abbrechen</string>
+    <string name="after_selected_track">Nach %1$s</string>
 </resources>

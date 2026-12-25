@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">Gilt für alle Titel, ohne titelbezogene Anpassungen zu ersetzen</string>
     <string name="lyrics_offset_global_combined">Alle Titel %1$s · Gesamt %2$s</string>
     <string name="lyrics_offset_song_combined">Dieser Titel %1$s · Gesamt %2$s</string>
+    <string name="stop_after_badge">Danach stoppen</string>
+    <string name="stopping_after_this_song">Stoppt nach diesem Titel</string>
+    <string name="stopping_after_track">Stoppt nach %1$s</string>
+    <string name="cancel_stop_after">Stopp nach Titel abbrechen</string>
 </resources>

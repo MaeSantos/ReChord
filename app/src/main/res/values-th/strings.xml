@@ -2101,4 +2101,7 @@
     <string name="qobuz_webview_unavailable">อุปกรณ์นี้ไม่สามารถใช้งาน Android WebView ได้ โปรดปิดหน้านี้แล้วลงชื่อเข้าใช้ด้วย Auth Token แทน</string>
     <string name="native_aspect_cover_art">สัดส่วนหน้าปกต้นฉบับ</string>
     <string name="native_aspect_cover_art_subtitle">ปรับภาพปกที่ไม่ใช่สี่เหลี่ยมจัตุรัสให้พอดีตามสัดส่วนเดิมแทนการครอบตัดเป็นสี่เหลี่ยมจัตุรัส</string>
+    <string name="stop_after_this_track">หยุดหลังเพลงนี้</string>
+    <string name="cancel_stop_after_track">ยกเลิกการหยุดหลังเพลง</string>
+    <string name="after_selected_track">หลัง %1$s</string>
 </resources>

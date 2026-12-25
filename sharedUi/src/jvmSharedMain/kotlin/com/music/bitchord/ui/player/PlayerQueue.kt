@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -115,6 +116,7 @@ import com.music.bitchord.data.model.AutoplayMode
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.playback.autoplaySectionStart
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.components.PillSegmentedControl
@@ -405,6 +407,8 @@ internal fun InlineQueue(
     val showHistory by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
+    val stopAfterCurrent by PlayerPlatform.host.stopAfterCurrentTrack.collectAsStateWithLifecycle()
+    val stopAfterTrack by PlayerPlatform.host.stopAfterTrack.collectAsStateWithLifecycle()
     val tracks = remember(queue, currentIndex, showHistory) { splitQueue(queue, currentIndex, showHistory) }
     val nowPlaying = tracks.nowPlaying
     val restoredFromAnchor = remember {
@@ -640,6 +644,19 @@ internal fun InlineQueue(
             }
         }
         Spacer(Modifier.height(4.dp))
+        val stopAfterBannerLabel = when {
+            stopAfterTrack != null -> stringResource(Res.string.stopping_after_track, stopAfterTrack!!.title)
+            stopAfterCurrent -> stringResource(Res.string.stopping_after_this_song)
+            else -> null
+        }
+        if (stopAfterBannerLabel != null && !selectionState.active) {
+            StopAfterQueueBanner(
+                label = stopAfterBannerLabel,
+                enabled = !controlsLocked,
+                onCancel = { PlayerPlatform.host.cancelStopAfterTrack() },
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -713,7 +730,7 @@ internal fun InlineQueue(
                 }
                 if (tracks.user.isNotEmpty()) {
                     queueSection(tracks.user, QueueSection.USER, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState, stopAfterTrack)
                 }
                 queueHeadingItem(
                     "header-context", tracks.context.isNotEmpty(), reduceAnimation,
@@ -732,7 +749,7 @@ internal fun InlineQueue(
                 }
                 if (tracks.context.isNotEmpty()) {
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState, stopAfterTrack)
                 }
                 queueHeadingItem(
                     "header-append-queue", tracks.append.isNotEmpty(), reduceAnimation,
@@ -758,7 +775,7 @@ internal fun InlineQueue(
                 }
                 if (tracks.append.isNotEmpty()) {
                     queueSection(tracks.append, QueueSection.APPEND_QUEUE, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState, stopAfterTrack)
                 }
                 queueHeadingItem(
                     "autoplay-heading", autoplayEnabled || tracks.autoplay.isNotEmpty(), reduceAnimation,
@@ -772,7 +789,7 @@ internal fun InlineQueue(
                 }
                 if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, jumpTo, onSongMenu,
-                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState)
+                        swipesEnabled, reduceAnimation, canCommitSwipe, commitSwipe, selectionState, stopAfterTrack)
                 }
             }
             // The held row, drawn over the list where the finger is. Positioned
@@ -783,6 +800,7 @@ internal fun InlineQueue(
                     InlineQueueRow(
                         song = held.song,
                         onClick = {},
+                        isStopAfter = stopAfterTrack?.matches(held.song.videoId, held.song.queueEntryId) == true,
                         draggable = true,
                         lifted = true,
                         modifier = Modifier.offset { IntOffset(0, drag.heldTop.roundToInt()) },
@@ -830,6 +848,7 @@ private fun LazyListScope.queueSection(
     canCommitSwipe: (QueueTrack, QueueSwipeAction) -> Boolean,
     commitSwipe: suspend (QueueTrack, QueueSwipeAction) -> Boolean,
     selection: QueueSelectionState,
+    stopAfterTrack: StopAfterTrack? = null,
 ) {
     items(rows, key = { it.key }) { track ->
         val held = drag.held?.key == track.key
@@ -844,6 +863,7 @@ private fun LazyListScope.queueSection(
             onLongPress = { onSongMenu(track.timelineIndex, track.song) },
             locked = locked,
             selection = selection,
+            isStopAfter = stopAfterTrack?.matches(track.song.videoId, track.song.queueEntryId) == true,
             draggable = !locked,
             onDragStart = { drag.start(track.key, section) },
             onDrag = drag::drag,
@@ -870,6 +890,7 @@ private fun SwipeableQueueRow(
     commitSwipe: suspend (QueueTrack, QueueSwipeAction) -> Boolean,
     modifier: Modifier = Modifier,
     selection: QueueSelectionState? = null,
+    isStopAfter: Boolean = false,
     draggable: Boolean = false,
     onDragStart: () -> Unit = {},
     onDrag: (Float) -> Unit = {},
@@ -881,6 +902,7 @@ private fun SwipeableQueueRow(
             onClick = { selection.toggle(track) },
             locked = locked || selection.busy,
             selectionChecked = selection.isSelected(track),
+            isStopAfter = isStopAfter,
             modifier = modifier,
         )
         return
@@ -905,6 +927,7 @@ private fun SwipeableQueueRow(
             onClick = { if (interactive) onClick() },
             onLongPress = { if (interactive) onLongPress() },
             locked = locked,
+            isStopAfter = isStopAfter,
             controlsVisible = interactive,
             draggable = draggable,
             onDragStart = {
@@ -1367,11 +1390,60 @@ fun QueueSongPreview(song: Song) {
 }
 
 @Composable
+private fun StopAfterQueueBanner(
+    label: String,
+    enabled: Boolean,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(accent.copy(alpha = 0.16f))
+            .border(0.75.dp, accent.copy(alpha = 0.35f), shape)
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.StopCircle,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onCancel,
+            enabled = enabled,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(Res.string.cancel_stop_after),
+                tint = Color.White.copy(alpha = if (enabled) 0.8f else 0.3f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun InlineQueueRow(
     song: Song,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
     selectionChecked: Boolean? = null,
+    isStopAfter: Boolean = false,
     preview: Boolean = false,
     modifier: Modifier = Modifier,
     /** @see InlineQueue */
@@ -1421,7 +1493,13 @@ private fun InlineQueueRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+            .background(
+                when {
+                    lifted || selectionChecked == true -> Color.White.copy(alpha = 0.06f)
+                    isStopAfter -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else -> Color.Transparent
+                },
+            )
             // Disabled rather than ignored: a tap that ripples and then does
             // nothing reads as the app having missed it.
             .then(
@@ -1474,6 +1552,33 @@ private fun InlineQueueRow(
                     color = Color.White.copy(alpha = 0.55f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (isStopAfter) {
+            val accent = MaterialTheme.colorScheme.primary
+            Row(
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(accent.copy(alpha = 0.22f))
+                    .border(0.75.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(percent = 50))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.StopCircle,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = stringResource(Res.string.stop_after_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

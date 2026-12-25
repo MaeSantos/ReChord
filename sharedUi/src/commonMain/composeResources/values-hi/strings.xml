@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">प्रति-गाना समायोजन बदले बिना सभी गानों पर लागू होता है</string>
     <string name="lyrics_offset_global_combined">सभी गाने %1$s · कुल %2$s</string>
     <string name="lyrics_offset_song_combined">यह गाना %1$s · कुल %2$s</string>
+    <string name="stop_after_badge">इसके बाद रोकें</string>
+    <string name="stopping_after_this_song">इस गाने के बाद रुकेगा</string>
+    <string name="stopping_after_track">%1$s के बाद रुकेगा</string>
+    <string name="cancel_stop_after">ट्रैक के बाद रोकना रद्द करें</string>
 </resources>

@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">חל על כל השירים מבלי להחליף התאמות לשיר בודד</string>
     <string name="lyrics_offset_global_combined">כל השירים %1$s · סה״כ %2$s</string>
     <string name="lyrics_offset_song_combined">השיר הזה %1$s · סה״כ %2$s</string>
+    <string name="stop_after_badge">עצור אחרי</string>
+    <string name="stopping_after_this_song">נעצר אחרי השיר הזה</string>
+    <string name="stopping_after_track">נעצר אחרי %1$s</string>
+    <string name="cancel_stop_after">בטל עצירה אחרי הרצועה</string>
 </resources>

@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">Berlaku untuk semua lagu tanpa mengganti penyesuaian per lagu</string>
     <string name="lyrics_offset_global_combined">Semua lagu %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Lagu ini %1$s · Total %2$s</string>
+    <string name="stop_after_badge">Berhenti</string>
+    <string name="stopping_after_this_song">Berhenti setelah lagu ini</string>
+    <string name="stopping_after_track">Berhenti setelah %1$s</string>
+    <string name="cancel_stop_after">Batalkan berhenti setelah lagu</string>
 </resources>

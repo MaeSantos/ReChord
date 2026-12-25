@@ -2006,4 +2006,7 @@
     <string name="qobuz_webview_unavailable">Android WebView is unavailable on this device. Close this screen and sign in with an Auth Token instead.</string>
     <string name="native_aspect_cover_art">Native cover aspect ratio</string>
     <string name="native_aspect_cover_art_subtitle">Fits non-square artwork to its original shape instead of cropping to a square</string>
+    <string name="stop_after_this_track">Stop after this track</string>
+    <string name="cancel_stop_after_track">Cancel stop after track</string>
+    <string name="after_selected_track">After %1$s</string>
 </resources>

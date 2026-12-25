@@ -2133,4 +2133,7 @@
     <string name="qobuz_webview_unavailable">O Android WebView não está disponível neste dispositivo. Feche esta tela e entre com um token de autenticação.</string>
     <string name="native_aspect_cover_art">Proporção original da capa</string>
     <string name="native_aspect_cover_art_subtitle">Ajusta capas não quadradas ao formato original em vez de cortá-las em quadrado</string>
+    <string name="stop_after_this_track">Parar após esta faixa</string>
+    <string name="cancel_stop_after_track">Cancelar parada após a faixa</string>
+    <string name="after_selected_track">Após %1$s</string>
 </resources>

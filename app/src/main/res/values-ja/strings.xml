@@ -2096,4 +2096,7 @@
     <string name="qobuz_webview_unavailable">この端末では Android WebView を利用できません。この画面を閉じて認証トークンでサインインしてください。</string>
     <string name="native_aspect_cover_art">カバーの元の比率を維持</string>
     <string name="native_aspect_cover_art_subtitle">正方形以外のジャケットを正方形に切り抜かず、元の比率で収めます</string>
+    <string name="stop_after_this_track">この曲の後に停止</string>
+    <string name="cancel_stop_after_track">曲後の停止をキャンセル</string>
+    <string name="after_selected_track">%1$s の後</string>
 </resources>

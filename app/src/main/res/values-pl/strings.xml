@@ -2186,4 +2186,7 @@
     <string name="qobuz_webview_unavailable">Android WebView jest niedostępny na tym urządzeniu. Zamknij ten ekran i zaloguj się za pomocą tokena uwierzytelniania.</string>
     <string name="native_aspect_cover_art">Oryginalne proporcje okładki</string>
     <string name="native_aspect_cover_art_subtitle">Dopasowuje niekwadratowe okładki do ich oryginalnego kształtu zamiast przycinać do kwadratu</string>
+    <string name="stop_after_this_track">Zatrzymaj po tym utworze</string>
+    <string name="cancel_stop_after_track">Anuluj zatrzymanie po utworze</string>
+    <string name="after_selected_track">Po %1$s</string>
 </resources>

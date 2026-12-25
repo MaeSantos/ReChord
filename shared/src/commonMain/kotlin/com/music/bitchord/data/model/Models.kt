@@ -23,6 +23,29 @@ data class QueueEntryIdentity(
     val occurrence: Int,
 )
 
+/** Queue entry selected as the playback stopping point. */
+data class StopAfterTrack(
+    val mediaId: String,
+    val queueEntryId: String?,
+    val title: String,
+) {
+    /**
+     * Matches by immutable [queueEntryId] when both sides carry one (disambiguating
+     * duplicate songs in the same queue and surviving drag-reorders), falling back
+     * to [mediaId] when either side has no entry id.
+     */
+    fun matches(otherMediaId: String?, otherQueueEntryId: String?): Boolean {
+        if (otherMediaId.isNullOrBlank() || otherMediaId != mediaId) return false
+        val expectedEntry = queueEntryId?.takeIf { it.isNotBlank() }
+        val actualEntry = otherQueueEntryId?.takeIf { it.isNotBlank() }
+        return if (expectedEntry != null && actualEntry != null) {
+            expectedEntry == actualEntry
+        } else {
+            true
+        }
+    }
+}
+
 /**
  * One credited artist, as YouTube Music itself states them.
  *

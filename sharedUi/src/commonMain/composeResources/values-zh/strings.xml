@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">应用于所有歌曲，不会覆盖单曲单独的偏移设置</string>
     <string name="lyrics_offset_global_combined">所有歌曲 %1$s · 总计 %2$s</string>
     <string name="lyrics_offset_song_combined">当前歌曲 %1$s · 总计 %2$s</string>
+    <string name="stop_after_badge">此后停止</string>
+    <string name="stopping_after_this_song">将在此歌曲后停止</string>
+    <string name="stopping_after_track">将在 %1$s 后停止</string>
+    <string name="cancel_stop_after">取消曲目后停止</string>
 </resources>

@@ -43,6 +43,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.hasYouTubeIdentity
 import com.music.bitchord.data.model.resolveMutationTarget
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.EqualizerMode
 import com.music.bitchord.data.settings.LocalScanFolder
@@ -58,6 +59,7 @@ import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.playback.PlayerReads
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.SessionTasteFeedback
+import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.VersionDisplayAction
 import com.music.bitchord.playback.hasYouTubeOriginal
 import com.music.bitchord.playback.pruneArtistAutoplay
@@ -139,6 +141,8 @@ internal fun AppSongMenuBody(
     val partyState by ListenTogether.state.collectAsStateWithLifecycle()
     val pinnedToOriginal by OriginalVersion.pinned.collectAsStateWithLifecycle()
     val qualityUpgradesInFlight by NerdStats.racingLossless.collectAsStateWithLifecycle()
+    val stopAfterCurrent by SleepTimer.afterTrack.collectAsStateWithLifecycle()
+    val stopAfterTarget by SleepTimer.stopAfterTrack.collectAsStateWithLifecycle()
 
     val needsLinks = (!fromPlayer || fromQueue) && heldSong.localUri == null &&
         heldSong.hasYouTubeIdentity() && !localOnly &&
@@ -207,9 +211,33 @@ internal fun AppSongMenuBody(
         controller = controller,
     )
 
+    val canSetStopAfter = fromQueue && !controlsLocked &&
+        shell.menuQueueIndex >= 0 && shell.menuQueueIndex >= player.queueIndex
+    val isStopAfterTarget = canSetStopAfter && (
+        stopAfterTarget?.matches(song.videoId, song.queueEntryId) == true ||
+            (shell.menuQueueIndex == player.queueIndex && stopAfterCurrent)
+        )
+
     SongActionsMenu(
         song = song,
         fromQueue = fromQueue,
+        isStopAfterTarget = isStopAfterTarget,
+        onToggleStopAfterTrack = if (canSetStopAfter) {
+            {
+                if (isStopAfterTarget) {
+                    SleepTimer.cancel()
+                } else {
+                    SleepTimer.startAfterTrack(
+                        StopAfterTrack(
+                            mediaId = song.videoId,
+                            queueEntryId = song.queueEntryId,
+                            title = song.title,
+                        ),
+                    )
+                }
+                modals.songActions = null
+            }
+        } else null,
         onSelectSongs = if (fromQueue && !controlsLocked) {
             {
                 val index = shell.menuQueueIndex

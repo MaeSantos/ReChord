@@ -2129,4 +2129,7 @@
     <string name="qobuz_webview_unavailable">Android WebView n\'est pas disponible sur cet appareil. Fermez cet écran et connectez-vous avec un jeton d\'authentification.</string>
     <string name="native_aspect_cover_art">Format d\'image d\'origine</string>
     <string name="native_aspect_cover_art_subtitle">Adapte les pochettes non carrées à leur format d\'origine au lieu de les recadrer en carré</string>
+    <string name="stop_after_this_track">Arrêter après ce titre</string>
+    <string name="cancel_stop_after_track">Annuler l\'arrêt après ce titre</string>
+    <string name="after_selected_track">Après %1$s</string>
 </resources>

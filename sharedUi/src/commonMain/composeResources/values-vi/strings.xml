@@ -280,4 +280,8 @@
     <string name="lyrics_offset_global_description">Áp dụng cho mọi bài hát mà không thay thế mức chỉnh riêng của từng bài</string>
     <string name="lyrics_offset_global_combined">Tất cả %1$s · Tổng %2$s</string>
     <string name="lyrics_offset_song_combined">Bài này %1$s · Tổng %2$s</string>
+    <string name="stop_after_badge">Dừng sau</string>
+    <string name="stopping_after_this_song">Sẽ dừng sau bài này</string>
+    <string name="stopping_after_track">Sẽ dừng sau %1$s</string>
+    <string name="cancel_stop_after">Hủy dừng sau bài hát</string>
 </resources>
