@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import android.media.AudioManager
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.runtime.Composable
@@ -135,6 +136,8 @@ fun handleDacVolumeKey(event: KeyEvent): Boolean {
 fun DacVolumeKeys() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     DisposableEffect(window) {
+        val originalStream = window.volumeControlStream
+        window.volumeControlStream = AudioManager.STREAM_MUSIC
         val original = window.callback
         val intercepting = object : Window.Callback by original {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -143,6 +146,9 @@ fun DacVolumeKeys() {
         window.callback = intercepting
         onDispose {
             if (window.callback === intercepting) window.callback = original
+            if (window.volumeControlStream == AudioManager.STREAM_MUSIC) {
+                window.volumeControlStream = originalStream
+            }
         }
     }
     DacVolumeHudOverlay(hazeState = null, usePopup = true)

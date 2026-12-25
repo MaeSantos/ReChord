@@ -169,6 +169,7 @@ fun PlaylistPickerSheet(
         // sheet from either panel, and takes the ticks with it.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        DacVolumeKeys()
         BackHandler {
             if (!submitting) {
                 if (creating && !startCreating) creating = false else closeAfter {}

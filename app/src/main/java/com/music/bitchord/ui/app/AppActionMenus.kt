@@ -74,6 +74,7 @@ import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.BrowseActionsMenu
 import com.music.bitchord.ui.components.BrowseTarget
 import com.music.bitchord.ui.components.BulkPlaylistPicker
+import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.HeldContextMenu
 import com.music.bitchord.ui.components.IosMenuPopover
 import com.music.bitchord.ui.components.PlaylistPickerSheet
@@ -797,6 +798,7 @@ internal fun AppBrowseActionsHost(
                 onDismissRequest = { shell.browseActions = null },
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
+                DacVolumeKeys()
                 AppBrowseMenuBody(
                     target = target,
                     shell = shell,

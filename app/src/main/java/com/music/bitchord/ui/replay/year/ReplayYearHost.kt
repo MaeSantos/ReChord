@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.music.bitchord.ui.components.DacVolumeKeys
 
 /**
  * The year story and its share sheet, as the app mounts them over everything.
@@ -43,6 +44,7 @@ fun ReplayYearHost(year: ReplayYear?, open: Boolean, onClose: () -> Unit) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.background,
         ) {
+            DacVolumeKeys()
             ReplayYearShareSheet(year = year, slide = slide, onDismiss = { sharing = null })
         }
     }
