@@ -533,8 +533,29 @@ class CrossfadeController(
     private var incomingAnalysis = TrackAnalysis()
     private var bailStartedAt = 0L
     private var armDeadline = 0L
+    private var fadePointReachedAtMs = 0L
     private var armingPair: Pair<String, String>? = null
-    private var failedArmPair: Pair<String, String>? = null
+    private var armRetryPair: Pair<String, String>? = null
+    private var armRetryCount = 0
+    private var armRetryAfterMs = 0L
+
+    private fun resetArmRetries() {
+        armRetryPair = null
+        armRetryCount = 0
+        armRetryAfterMs = 0L
+    }
+
+    private fun recordArmFailure(pair: Pair<String, String>?, nowMs: Long) {
+        if (pair == null) return
+        if (armRetryPair != pair) {
+            armRetryPair = pair
+            armRetryCount = 1
+        } else {
+            armRetryCount += 1
+        }
+        armRetryAfterMs = nowMs + ARM_RETRY_COOLDOWN_MS
+        Log.d(TAG, "arm failure #$armRetryCount/$MAX_ARM_RETRIES for ${pair.first}->${pair.second}")
+    }
 
     /** Length of the fade-out driven by [Phase.SLEEP_FADE], in ms. Fixed when it begins. */
     private var sleepFadeMs = 0L
@@ -771,7 +792,10 @@ class CrossfadeController(
             // The listener moving the playhead is something no half-finished
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) bail()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                resetArmRetries()
+                bail("seek")
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -782,11 +806,11 @@ class CrossfadeController(
             // playing item doesn't change: extending the queue mid-fade is
             // harmless and shouldn't cost the listener the blend.
             if (shouldBailOnTransition(reason)) {
-                failedArmPair = null
-                bail()
+                resetArmRetries()
+                bail("media transition reason=$reason")
                 return
             }
-            failedArmPair = null
+            resetArmRetries()
             when (reason) {
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
                     cancelAutoMixVisual()
@@ -796,7 +820,7 @@ class CrossfadeController(
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) = bail()
+        override fun onPlayerError(error: PlaybackException) = bail("player error")
 
         // The session reached the end of a track [holdAtEnd] is holding, before
         // the handoff took it off that track. Only ever a late handoff, or a
@@ -892,7 +916,7 @@ class CrossfadeController(
     fun release() {
         clearAutoMixVisual()
         armingPair = null
-        failedArmPair = null
+        resetArmRetries()
         tickerJob?.cancel()
         tickerJob = null
         loopBuildJob?.cancel()
@@ -1150,8 +1174,10 @@ class CrossfadeController(
         val pairKey = if (nextIdx in 0 until player.mediaItemCount) {
             player.currentMediaItem?.mediaId?.let { it to player.getMediaItemAt(nextIdx).mediaId }
         } else null
-        if (failedArmPair != null && failedArmPair != pairKey) failedArmPair = null
-        if (pairKey != null && failedArmPair == pairKey) return
+        if (armRetryPair != null && armRetryPair != pairKey) resetArmRetries()
+        if (pairKey != null && armRetryPair == pairKey &&
+            !canAttemptArm(armRetryCount, SystemClock.elapsedRealtime(), armRetryAfterMs)
+        ) return
 
         holdAhead(player, duration)
         // Arm early: the standby has to open the incoming track and buffer to
@@ -1331,23 +1357,53 @@ class CrossfadeController(
                     "${nextItem.mediaId} \"${nextItem.mediaMetadata.title}\": $markerVerdict",
             )
         }
-        AppSettings.smartTransitionWindow.value = if (markable) {
-            TransitionWindow(
-                start = (plan.transitionStart * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
-                end = (plan.transitionEnd * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
+        val pairKey = currentItem.mediaId to nextItem.mediaId
+        if (armRetryPair != null && armRetryPair != pairKey) resetArmRetries()
+        val retriesExhausted = armRetryPair == pairKey && armRetryCount >= MAX_ARM_RETRIES
+        val plannedStartMs = (plan.transitionStart * 1000).roundToLong()
+        val plannedEndMs = (plan.transitionEnd * 1000).roundToLong()
+        val fade = plan.fadeMs
+        val sleepStop = SleepTimer.shouldStopAfter(currentItem.mediaId, currentItem.queueEntryId)
+        val window = if (!plan.blocked && !markerOnly && fade > 0L && !sleepStop) {
+            resolveEffectiveSmartWindow(
+                currentPosMs = player.currentPosition,
+                durationMs = duration,
+                plannedStartMs = plannedStartMs,
+                plannedEndMs = plannedEndMs,
+                plannedFadeMs = fade,
             )
         } else {
             null
         }
+        AppSettings.smartTransitionWindow.value = when {
+            !markable || retriesExhausted -> null
+            !plan.blocked && !markerOnly && fade > 0L && !sleepStop && window == null -> null
+            window != null && window.reanchored -> TransitionWindow(
+                start = (window.startMs.toFloat() / duration).coerceIn(0f, 1f),
+                end = (window.endMs.toFloat() / duration).coerceIn(0f, 1f),
+            )
+            else -> TransitionWindow(
+                start = (plan.transitionStart * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
+                end = (plan.transitionEnd * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
+            )
+        }
 
         if (plan.blocked || markerOnly) return
-
-        val fade = plan.fadeMs
         if (fade <= 0L) return
 
-        val transitionStartMs = (plan.transitionStart * 1000).roundToLong()
-        plannedTransition = currentItem.mediaId to transitionStartMs
-        val remaining = transitionStartMs - player.currentPosition
+        if (sleepStop) {
+            // Automix would start blending into the next track here; the sleep
+            // timer means there is no next track, so run the same fade-out
+            // against silence instead — see [beginSleepFadeOut].
+            plannedTransition = currentItem.mediaId to plannedStartMs
+            if (plannedStartMs - player.currentPosition > 0L) return
+            beginSleepFadeOut(fade)
+            return
+        }
+        if (window == null) return
+        if (window.reanchored) lastSmartPlanStartMs = window.startMs
+        plannedTransition = currentItem.mediaId to window.startMs
+        val remaining = window.startMs - player.currentPosition
         if (remaining <= MIX_PREFETCH_MS && currentAnalysis.isUsable && nextAnalysis.isUsable) {
             prefetchMixWaves(
                 currentItem, nextItem, duration, nextDuration,
@@ -1355,17 +1411,11 @@ class CrossfadeController(
                 plan.incomingPlaybackRate / plan.outgoingPlaybackRate.coerceAtLeast(0.01),
             )
         }
-        if (SleepTimer.shouldStopAfter(currentItem.mediaId, currentItem.queueEntryId)) {
-            // Automix would start blending into the next track here; the sleep
-            // timer means there is no next track, so run the same fade-out
-            // against silence instead — see [beginSleepFadeOut].
-            if (remaining > 0L) return
-            beginSleepFadeOut(fade)
+        if (retriesExhausted) return
+        val attemptIndex = if (armRetryPair == pairKey) armRetryCount else 0
+        if (attemptIndex > 0 && !canAttemptArm(attemptIndex, SystemClock.elapsedRealtime(), armRetryAfterMs)) {
             return
         }
-        val pairKey = currentItem.mediaId to nextItem.mediaId
-        if (failedArmPair != null && failedArmPair != pairKey) failedArmPair = null
-        if (failedArmPair == pairKey) return
 
         holdAhead(player, duration)
         // Same arm-ahead margin as the standard path, just measured against
@@ -1376,21 +1426,28 @@ class CrossfadeController(
         // Plus, when the outgoing track is the one sped up, the beats that
         // ramp takes: it has to be at the incoming tempo by the fade, so it
         // starts that much earlier, from arming.
-        val beatMs = (plan.beatSeconds * 1000).roundToLong()
-        val rampMs = if (beatMs > 0L) rampStepsFor(plan.outgoingPlaybackRate) * beatMs else 0L
-        val armLeadMs = armLeadMsForScheme(nextItem.localConfiguration?.uri?.scheme, smart = true)
+        val scheme = nextItem.localConfiguration?.uri?.scheme
+        val plannedCueMs = (plan.incomingCueTime * 1000).roundToLong().coerceAtLeast(0L)
+        val effectiveCueMs = if (window.reanchored) 0L else effectiveArmCueMs(plannedCueMs, scheme, attemptIndex)
+        val degraded = window.reanchored || (plannedCueMs > 0L && effectiveCueMs == 0L)
+        val beatMs = if (degraded) 0L else (plan.beatSeconds * 1000).roundToLong()
+        val outgoingRate = if (degraded) 1.0 else plan.outgoingPlaybackRate
+        val incomingRate = if (degraded) 1.0 else plan.incomingPlaybackRate
+        val renderStyle = if (degraded) Render(style = TransitionStyle.EQUAL_POWER) else renderFor(plan, advanced)
+        val rampMs = if (beatMs > 0L) rampStepsFor(outgoingRate) * beatMs else 0L
+        val armLeadMs = armLeadMsForScheme(scheme, smart = true, directStream = DirectSourceGate.isActive())
         if (remaining > armLeadMs + rampMs) return
 
         begin(
-            fade,
-            endMs = (plan.transitionEnd * 1000).roundToLong(),
+            window.fadeMs,
+            endMs = window.endMs,
             smart = true,
-            cueTimeMs = (plan.incomingCueTime * 1000).roundToLong(),
-            playbackRate = plan.incomingPlaybackRate,
-            outgoingRate = plan.outgoingPlaybackRate,
+            cueTimeMs = effectiveCueMs,
+            playbackRate = incomingRate,
+            outgoingRate = outgoingRate,
             beatMs = beatMs,
-            renderStyle = renderFor(plan, advanced),
-            plan = plan,
+            renderStyle = renderStyle,
+            plan = if (degraded) null else plan,
             armLeadMs = armLeadMs,
         )
     }
@@ -1625,6 +1682,7 @@ class CrossfadeController(
         render = renderStyle
         planInFlight = plan
         armDeadline = SystemClock.elapsedRealtime() + armDeadlineOffsetMs(armLeadMs, rampSteps * beatMs)
+        fadePointReachedAtMs = 0L
         handedOff = false
         outgoing = out
         incoming = into
@@ -1673,6 +1731,9 @@ class CrossfadeController(
         val after = into.nextMediaItemIndex
         val afterId = if (after in 0 until out.mediaItemCount) out.getMediaItemAt(after).mediaId else null
         onArmIncoming(inItem, afterId)
+        // Ensure Direct Source Stream admits the incoming track immediately so
+        // the standby loader never stalls waiting on ReadAheadController's poll.
+        if (DirectSourceGate.isActive()) DirectSourceGate.openNext(inItem.mediaId)
         // Buffers without sounding. Started for real in [startFade].
         into.playWhenReady = false
         into.prepare()
@@ -1808,44 +1869,62 @@ class CrossfadeController(
      * this is only ever waiting on a buffer.
      */
     private fun driveArming() {
-        val out = outgoing ?: return bail()
-        val into = incoming ?: return bail()
-        if (!stillWorthFading()) return bail()
+        val out = outgoing ?: return bail("no outgoing player")
+        val into = incoming ?: return bail("no incoming player")
+        if (!stillWorthFading()) return bail("no longer worth fading")
         // Paused while armed: the transition is no longer imminent, and holding
         // a prepared decoder open against a stopped player is worse than arming
         // again when playback resumes.
-        if (!out.playWhenReady) return bail()
+        if (!out.playWhenReady) return bail("paused while arming")
 
-        val expired = SystemClock.elapsedRealtime() > armDeadline
+        val now = SystemClock.elapsedRealtime()
         val ready = into.playbackState == Player.STATE_READY
+        val buffering = into.playbackState == Player.STATE_BUFFERING
+        // Wait for the track to actually reach the fade point. [fadeEndMs] is
+        // the track's own duration in standard mode, or an Automix plan's
+        // analyzed mix-out anchor when it ends before the file does.
+        val atFadePoint = fadeEndMs <= 0L || fadeEndMs - out.currentPosition <= fadeMs
+        if (atFadePoint && fadePointReachedAtMs == 0L) fadePointReachedAtMs = now
+        val outRemainingMs = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?.minus(out.currentPosition)
+            ?: Long.MAX_VALUE
+        val timedOut = !ready && shouldTimeoutArming(
+            nowMs = now,
+            armDeadlineMs = armDeadline,
+            atFadePoint = atFadePoint,
+            fadePointReachedAtMs = fadePointReachedAtMs,
+            isBuffering = buffering,
+            outRemainingMs = outRemainingMs,
+        )
 
         // A standby that failed to prepare or timed out has nothing to fade
-        // up. Remember the failing pair so the idle ticker does not spam
-        // retries on every 250ms tick, and let the queue move on plainly.
-        if (into.playerError != null || into.playbackState == Player.STATE_IDLE || (expired && !ready)) {
-            failedArmPair = armingPair
-            return bail()
+        // up. Record a bounded retry attempt with cooldown so transient network
+        // or range-seek errors recover cleanly without spamming prepare().
+        if (into.playerError != null || into.playbackState == Player.STATE_IDLE || timedOut) {
+            val reason = when {
+                into.playerError != null -> "standby error"
+                into.playbackState == Player.STATE_IDLE -> "standby idle"
+                else -> "arm timeout"
+            }
+            recordArmFailure(armingPair, now)
+            return bail(reason)
         }
 
         // Both sinks write seconds ahead of the speaker. The standby fills its
         // whole buffer while it waits here, so its filter has to be at the
         // blend's opening position before that audio is written, not once the
         // fade starts — otherwise the incoming track's first seconds are heard
-        // unfiltered. Only start riding the outgoing filter once the standby
-        // is actually ready so a slow/failing stream never muffles the active
-        // track prematurely.
+        // unfiltered. Only start riding the outgoing filter and tempo ramp once
+        // the standby is actually ready so a slow/failing stream never muffles
+        // or speeds up the active track prematurely.
         val outgoingAt = if (ready && fadeMs > 0L && fadeEndMs > 0L) {
             (out.currentPosition + tracks.outgoingLeadMs() - (fadeEndMs - fadeMs)).toFloat() / fadeMs
         } else {
             0f
         }
         rideFilters(0f, outgoingAt.takeIf { it > 0f }?.coerceAtMost(1f))
-        if (rampSteps > 0) rampOutgoing(out)
+        if (ready && rampSteps > 0) rampOutgoing(out)
 
-        // Wait for the track to actually reach the fade point. [fadeEndMs] is
-        // the track's own duration in standard mode, or a Automix plan's
-        // analyzed mix-out anchor when it ends before the file does.
-        val atFadePoint = fadeEndMs <= 0L || fadeEndMs - out.currentPosition <= fadeMs
         if (!atFadePoint) return
         if (ready) startFade()
     }
@@ -1863,9 +1942,10 @@ class CrossfadeController(
     private fun startFade() {
         // The DAC can become available while the standby buffers. Never start
         // two simultaneous outputs when exclusive playback takes priority.
-        if (BitPerfectOutput.ready.value || BitPerfectOutput.status.value.active) return bail()
-        val out = outgoing ?: return bail()
-        val into = incoming ?: return bail()
+        if (BitPerfectOutput.ready.value || BitPerfectOutput.status.value.active) return bail("bit-perfect active")
+        val out = outgoing ?: return bail("no outgoing player")
+        val into = incoming ?: return bail("no incoming player")
+        resetArmRetries()
 
         into.volume = 0f
         into.playWhenReady = true
@@ -2969,7 +3049,8 @@ class CrossfadeController(
             if (SystemClock.elapsedRealtime() > armDeadline) loopFallBack("the decks took too long")
             return
         }
-        if (session.outPort.interrupted) return loopBail("the outgoing sink was flushed", settle = false)
+        if (incoming?.playerError != null) return loopFallBack("incoming player error")
+        if (session.outPort.interrupted) return loopFallBack("the outgoing sink was flushed")
         if (session.outPort.tookOver) {
             phase = Phase.LOOP_RUNNING
             AppSettings.smartTransitionWindow.value = null
@@ -2986,7 +3067,7 @@ class CrossfadeController(
             return
         }
         val m = session.mixSeconds(System.nanoTime(), out.isPlaying) ?: return
-        if (m > 1.0) loopBail("the sink never reached the loop")
+        if (m > 1.0) loopFallBack("the sink never reached the loop")
     }
 
     /** The mix is running: starts the incoming player, aligns it, hands the session over, and ends. */
@@ -3286,14 +3367,14 @@ class CrossfadeController(
      * has been announced), so the only thing left is to take the outgoing track
      * away gracefully.
      */
-    private fun bail() {
+    private fun bail(reason: String = "unspecified") {
         cancelAutoMixVisual()
         if (phase == Phase.IDLE || phase == Phase.BAILING) return
         if (phase == Phase.LOOP_ARMING || phase == Phase.LOOP_RUNNING) {
-            loopBail("interrupted", settle = false)
+            loopBail("interrupted ($reason)", settle = false)
             return
         }
-        Log.d(TAG, "bail from $phase")
+        Log.d(TAG, "bail from $phase ($reason)")
         clearSmartMixLiveState()
         AppSettings.smartMixBlend.value = null
         clearMixView()
@@ -3365,9 +3446,12 @@ class CrossfadeController(
             // moved and the standby is the one to throw away.
             outgoing?.let { out ->
                 out.volume = 1f
-                // Sped up for a blend that never came: walk it back like any stretch.
-                if (outgoingPlaybackRate != 1.0) {
-                    beginEase(out, outgoingPlaybackRate, out.currentMediaItem?.let(analysisFor) ?: TrackAnalysis())
+                // Sped up for a blend that never came: walk it back from the
+                // rate actually applied (if any ramp steps ran) rather than
+                // jumping up to the full target rate on an un-ramped failure.
+                if (rampSteps > 0 && rampStep > 0 && outgoingPlaybackRate != 1.0) {
+                    val appliedRate = 1.0 + (outgoingPlaybackRate - 1.0) * rampStep / rampSteps
+                    beginEase(out, appliedRate, out.currentMediaItem?.let(analysisFor) ?: TrackAnalysis())
                 }
             }
             incoming?.let(::retire)
@@ -3376,6 +3460,7 @@ class CrossfadeController(
         outgoing = null
         incoming = null
         armingPair = null
+        fadePointReachedAtMs = 0L
         handedOff = false
         outgoingItemIndex = C.INDEX_UNSET
         queuedItemCount = 0
@@ -3383,6 +3468,7 @@ class CrossfadeController(
         incomingPlaybackRate = 1.0
         outgoingPlaybackRate = 1.0
         rampSteps = 0
+        rampStep = 0
         outgoingAnalysis = TrackAnalysis()
         incomingAnalysis = TrackAnalysis()
         phase = Phase.IDLE
@@ -4712,17 +4798,105 @@ internal const val ARM_LEAD_MS = 4_000L
  */
 internal const val REMOTE_ARM_LEAD_MS = 10_000L
 
+/**
+ * Extra arm-ahead headroom when Direct Source Stream is active, where Hi-Res
+ * addon streams (e.g., 24-bit/96 kHz FLAC) preload only a bounded prefix and
+ * may need network range-seeks to reach [TransitionPlan.incomingCueTime].
+ */
+internal const val DIRECT_STREAM_ARM_LEAD_MS = 15_000L
+
 internal const val ARM_TIMEOUT_MS = 12_000L
 
 /** Extra buffer past [armLeadMs] before arming times out. */
 internal const val ARM_TIMEOUT_MARGIN_MS = 6_000L
 
-internal fun armLeadMsForScheme(scheme: String?, smart: Boolean): Long {
+internal fun armLeadMsForScheme(
+    scheme: String?,
+    smart: Boolean,
+    directStream: Boolean = false,
+): Long {
     if (!smart || scheme.isNullOrBlank()) return ARM_LEAD_MS
     val isLocal = scheme.equals("file", ignoreCase = true) ||
         scheme.equals("content", ignoreCase = true)
-    return if (isLocal) ARM_LEAD_MS else REMOTE_ARM_LEAD_MS
+    if (isLocal) return ARM_LEAD_MS
+    return if (directStream) DIRECT_STREAM_ARM_LEAD_MS else REMOTE_ARM_LEAD_MS
 }
 
 internal fun armDeadlineOffsetMs(armLeadMs: Long, rampMs: Long): Long =
     maxOf(ARM_TIMEOUT_MS, armLeadMs + ARM_TIMEOUT_MARGIN_MS) + rampMs.coerceAtLeast(0L)
+
+internal const val MAX_ARM_RETRIES = 3
+internal const val ARM_RETRY_COOLDOWN_MS = 1_500L
+internal const val LATE_BUFFER_GRACE_MS = 6_000L
+
+/**
+ * Minimum late-window fade length. At 2.0 s, the second half after midpoint
+ * handoff is at least 1.0 s, clearing [AutoMixArtworkTuning.MIN_WINDOW_SECONDS]
+ * (0.8 s) so the full artwork dissolve animation still plays on late fallbacks.
+ */
+internal const val MIN_LATE_FADE_MS = 2_000L
+
+internal data class SmartArmWindow(
+    val startMs: Long,
+    val endMs: Long,
+    val fadeMs: Long,
+    val reanchored: Boolean = false,
+)
+
+internal fun canAttemptArm(attempts: Int, nowMs: Long, retryAfterMs: Long): Boolean =
+    attempts < MAX_ARM_RETRIES && nowMs >= retryAfterMs
+
+internal fun effectiveArmCueMs(plannedCueMs: Long, scheme: String?, attemptIndex: Int): Long {
+    val safeCue = plannedCueMs.coerceAtLeast(0L)
+    if (safeCue == 0L || attemptIndex <= 0) return safeCue
+    val isLocal = scheme.isNullOrBlank() ||
+        scheme.equals("file", ignoreCase = true) ||
+        scheme.equals("content", ignoreCase = true)
+    return if (isLocal) safeCue else 0L
+}
+
+internal fun shouldTimeoutArming(
+    nowMs: Long,
+    armDeadlineMs: Long,
+    atFadePoint: Boolean,
+    fadePointReachedAtMs: Long,
+    isBuffering: Boolean,
+    outRemainingMs: Long,
+): Boolean {
+    if (nowMs <= armDeadlineMs) return false
+    if (!isBuffering) return true
+    if (!atFadePoint) return false
+    if (outRemainingMs <= MIN_LATE_FADE_MS) return true
+    val graceStart = if (fadePointReachedAtMs > 0L) fadePointReachedAtMs else armDeadlineMs
+    return nowMs > graceStart + LATE_BUFFER_GRACE_MS
+}
+
+internal fun resolveEffectiveSmartWindow(
+    currentPosMs: Long,
+    durationMs: Long,
+    plannedStartMs: Long,
+    plannedEndMs: Long,
+    plannedFadeMs: Long,
+): SmartArmWindow? {
+    if (durationMs <= 0L || plannedFadeMs <= 0L) return null
+    val clampedEnd = plannedEndMs.coerceIn(0L, durationMs)
+    val keepThreshold = minOf(MIN_LATE_FADE_MS, plannedFadeMs)
+    if (clampedEnd - currentPosMs >= keepThreshold) {
+        return SmartArmWindow(
+            startMs = plannedStartMs.coerceIn(0L, clampedEnd),
+            endMs = clampedEnd,
+            fadeMs = plannedFadeMs,
+            reanchored = false,
+        )
+    }
+    val remainingToDuration = durationMs - currentPosMs
+    if (remainingToDuration < MIN_LATE_FADE_MS) return null
+    val effectiveFade = minOf(plannedFadeMs, remainingToDuration)
+    val effectiveStart = (durationMs - effectiveFade).coerceAtLeast(currentPosMs)
+    return SmartArmWindow(
+        startMs = effectiveStart,
+        endMs = durationMs,
+        fadeMs = effectiveFade,
+        reanchored = true,
+    )
+}
