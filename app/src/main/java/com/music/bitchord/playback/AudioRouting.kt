@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.content.Context
 import android.content.res.Configuration
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -154,8 +155,7 @@ object AudioRouting {
      */
     @Synchronized
     fun sync(manager: AudioManager, usbHeld: Boolean): Boolean {
-        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
-            ?: return false
+        val infos = outputDevicesOrNull(manager) ?: return false
         val current = infos.mapNotNullTo(LinkedHashSet()) { info ->
             keyOf(info)?.takeIf { it.kind != Kind.PHONE }
         }
@@ -172,8 +172,7 @@ object AudioRouting {
     /** The device matching a chosen id, for handing to the player. */
     fun infoFor(manager: AudioManager, id: Int?): AudioDeviceInfo? {
         if (id == null) return null
-        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-            .getOrNull() ?: return null
+        val infos = outputDevicesOrNull(manager) ?: return null
         return infos.firstOrNull { it.id == id }
             ?: selectedKey?.takeIf { id == _selectedId.value }?.let { deviceFor(infos, it) }
     }
@@ -211,9 +210,7 @@ object AudioRouting {
 
     /** Every sink this device can play music through, in a stable order. */
     fun outputs(manager: AudioManager): List<Device> {
-        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-            .getOrNull()
-            ?: return emptyList()
+        val infos = outputDevicesOrNull(manager) ?: return emptyList()
         val allTypes = infos.map { it.type }
         val active = activeOf(infos, _selectedId.value)
         val devices = infos
@@ -293,15 +290,153 @@ object AudioRouting {
             ?: infos.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     }
 
-    /** True for explicitly wired headphone, headset, line, aux, or dock sinks. */
+    private val MEDIA_ATTRIBUTES: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
+    private val unroutedWired = UnroutedWiredTracker()
+
+    /**
+     * Tracks explicit wired/line sink IDs across `getDevices()` snapshots so a
+     * phantom sink exposed while charging on speaker stays hidden even after
+     * Bluetooth or USB later connects, never triggers a rebuild on unplug, and
+     * never hides a genuinely routed wired headphone if the OS later switches
+     * media to speaker.
+     *
+     * Intentionally marks new explicit wired sinks only when Android's active
+     * `USAGE_MEDIA` route is exclusively `TYPE_BUILTIN_SPEAKER` (not Bluetooth
+     * or USB) so cold-starting with both Bluetooth and real 3.5mm headphones
+     * plugged in never hides the real headphones from the output picker.
+     */
+    internal class UnroutedWiredTracker {
+        private val unroutedIds = LinkedHashSet<Int>()
+        private val routedIds = HashSet<Int>()
+
+        @Synchronized
+        fun hiddenIds(
+            devices: List<Pair<Int, Int>>,
+            mediaRoutedTypes: Set<Int>?,
+        ): Set<Int> {
+            val presentIds = devices.mapTo(HashSet()) { it.first }
+            routedIds.retainAll(presentIds)
+            // Do not prune disconnected unroutedIds here: an unrelated device query
+            // after unplug must not erase the mark before OutputTriggers.onAudioDevicesRemoved
+            // calls [consumeUnrouted]. Bound size as a safety net when the service is stopped.
+            if (unroutedIds.size > MAX_TRACKED_UNROUTED) {
+                unroutedIds.retainAll(presentIds)
+            }
+
+            val speakerOnly = shouldIgnoreExplicitWired(mediaRoutedTypes)
+            val hidden = HashSet<Int>()
+            for ((id, type) in devices) {
+                if (!isExplicitWiredType(type)) continue
+                val isRouted = mediaRoutedTypes != null && type in mediaRoutedTypes
+                if (isRouted) {
+                    routedIds += id
+                    unroutedIds -= id
+                } else if (id in unroutedIds) {
+                    hidden += id
+                } else if (speakerOnly && id !in routedIds) {
+                    unroutedIds += id
+                    hidden += id
+                }
+            }
+            return hidden
+        }
+
+        /**
+         * Atomically returns the subset of [ids] marked as unrouted phantoms
+         * and forgets all removed [ids] from both tracking sets.
+         */
+        @Synchronized
+        fun consumeUnrouted(ids: Collection<Int>): Set<Int> {
+            if (ids.isEmpty()) return emptySet()
+            val matched = HashSet<Int>()
+            for (id in ids) {
+                if (unroutedIds.remove(id)) matched += id
+                routedIds.remove(id)
+            }
+            return matched
+        }
+
+        @Synchronized
+        fun isMarkedUnrouted(id: Int): Boolean = id in unroutedIds
+
+        @Synchronized
+        fun clear() {
+            unroutedIds.clear()
+            routedIds.clear()
+        }
+
+        private companion object {
+            const val MAX_TRACKED_UNROUTED = 32
+        }
+    }
+
+    /**
+     * True when Android's active `USAGE_MEDIA` route is exclusively the built-in
+     * speaker. In that state, any newly seen explicit wired/line sink in
+     * `getDevices(GET_DEVICES_OUTPUTS)` is an unrouted phantom (such as a USB-C
+     * charger toggling OEM audio-accessory/dock pins) and must not hijack speaker
+     * playback. Returns false when [mediaRoutedTypes] is null or empty so API < 33
+     * and OEM query failures never hide real wired headphones.
+     */
+    internal fun shouldIgnoreExplicitWired(mediaRoutedTypes: Collection<Int>?): Boolean =
+        !mediaRoutedTypes.isNullOrEmpty() &&
+            mediaRoutedTypes.all { it == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+
+    private fun mediaRoutedTypes(manager: AudioManager): Set<Int>? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        return runCatching {
+            manager.getAudioDevicesForAttributes(MEDIA_ATTRIBUTES)
+                .mapTo(LinkedHashSet()) { it.type }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun outputDevicesOrNull(manager: AudioManager): Array<AudioDeviceInfo>? {
+        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+            .getOrNull()
+            ?: return null
+        if (!infos.any { isExplicitWiredType(it.type) }) {
+            unroutedWired.hiddenIds(infos.map { it.id to it.type }, null)
+            return infos
+        }
+        val hidden = unroutedWired.hiddenIds(
+            devices = infos.map { it.id to it.type },
+            mediaRoutedTypes = mediaRoutedTypes(manager),
+        )
+        return if (hidden.isEmpty()) infos else infos.filterNot { it.id in hidden }.toTypedArray()
+    }
+
+    /** Output sinks usable for music routing, filtering unrouted phantom wired sinks on API 33+. */
+    internal fun outputDevices(manager: AudioManager): Array<AudioDeviceInfo> =
+        outputDevicesOrNull(manager) ?: emptyArray()
+
+    /** Atomically returns and clears any removed device IDs that were marked as unrouted phantoms. */
+    internal fun consumeUnroutedWired(ids: Collection<Int>): Set<Int> =
+        unroutedWired.consumeUnrouted(ids)
+
+    /**
+     * False when [device] is an unrouted phantom wired/line sink (already marked
+     * or newly observed while Android routes `USAGE_MEDIA` exclusively to the
+     * phone speaker).
+     */
+    internal fun isRoutableWiredDevice(manager: AudioManager?, device: AudioDeviceInfo): Boolean {
+        if (!isExplicitWiredType(device.type)) return true
+        if (unroutedWired.isMarkedUnrouted(device.id)) return false
+        return !shouldIgnoreExplicitWired(manager?.let(::mediaRoutedTypes))
+    }
+
+    /** True for explicitly wired headphone, headset, line, or aux sinks (excluding docks/chargers). */
     internal fun isExplicitWiredType(type: Int): Boolean = when (type) {
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_LINE_ANALOG,
         AudioDeviceInfo.TYPE_LINE_DIGITAL,
         AudioDeviceInfo.TYPE_AUX_LINE,
-        AudioDeviceInfo.TYPE_DOCK,
-        AudioDeviceInfo.TYPE_DOCK_ANALOG,
         -> true
         else -> false
     }
@@ -392,9 +527,7 @@ object AudioRouting {
         manager: AudioManager? = context.getSystemService(AudioManager::class.java),
     ): BuiltInAutoDetection {
         refreshCarMode(context, manager)
-        val types = runCatching {
-            manager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }
-        }.getOrNull().orEmpty()
+        val types = manager?.let(::outputDevices)?.map { it.type }.orEmpty()
         if (types.any(::isExplicitWiredType)) return BuiltInAutoDetection.WIRED_JACK
         val detectedBuiltIn = types.any { type ->
             isBuiltInDapSink(type = type, allTypes = types, mode = BuiltInDacMode.AUTO)
@@ -421,8 +554,13 @@ object AudioRouting {
             val maxRate = info.sampleRates.maxOrNull() ?: 0
             "${sinkTypeToken(info.type)}(enc=[$enc],maxRate=$maxRate)"
         }.ifEmpty { "none" }
-        val promoted = types.any { isBuiltInDapSink(it, types, mode = mode) }
+        val mediaRoute = manager?.let(::mediaRoutedTypes)
+            ?.joinToString(",") { sinkTypeToken(it) }
+            ?: "n/a"
+        val effectiveTypes = manager?.let(::outputDevices)?.filter { it.isSink }?.map { it.type } ?: types
+        val promoted = effectiveTypes.any { isBuiltInDapSink(it, effectiveTypes, mode = mode) }
         return "sinks: $sinks\n" +
+            "mediaRoute: $mediaRoute\n" +
             "jackDetection: mode=${mode.name}, promoted=${if (promoted) "yes" else "no"}, " +
             "knownDap=${if (DeviceProfiles.isSpeakerlessDap()) "yes" else "no"}, " +
             "telephony=${if (DeviceProfiles.hasTelephony) "yes" else "no"}, " +

@@ -429,9 +429,9 @@ internal object BitPerfectOutput {
         }
         // AudioManager.getDirectPlaybackSupport queries the current active route;
         // do not probe or persist wired capabilities while Bluetooth or USB is active.
-        val allOutputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        val allOutputs = AudioRouting.outputDevices(audio)
         val activeKind = allOutputs
-            ?.let { AudioRouting.activeOf(it, null) }
+            .let { AudioRouting.activeOf(it, null) }
             ?.let { AudioRouting.kindOf(it, allOutputs) }
         if (activeKind != AudioRouting.Kind.WIRED) return
         // Never open a competing AAudio Exclusive probe while an ExclusiveTransport is active:
@@ -1930,9 +1930,9 @@ internal object BitPerfectOutput {
         } else {
             emptyMap()
         }
-        val allOutputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        val allOutputs = AudioRouting.outputDevices(audio)
         val route = allOutputs
-            ?.let { AudioRouting.activeOf(it, null) }
+            .let { AudioRouting.activeOf(it, null) }
             ?.let { AudioRouting.kindOf(it, allOutputs)?.name } ?: "none"
         return OutputDiagnostics.androidSkipDetail(mixerStatus, mixerHasFormat, probe, route)
     }
@@ -3004,7 +3004,7 @@ internal object BitPerfectOutput {
                 .build()
             audio.getAudioDevicesForAttributes(media).firstOrNull()?.type
         } else {
-            AudioRouting.activeOf(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS), null)?.type
+            AudioRouting.activeOf(AudioRouting.outputDevices(audio), null)?.type
         }
         return target != null && AudioRouting.kindOf(target) == AudioRouting.Kind.USB
     }

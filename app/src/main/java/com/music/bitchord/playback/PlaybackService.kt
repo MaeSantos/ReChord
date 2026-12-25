@@ -339,7 +339,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val bluetoothLoss = BluetoothLossGuard(
         outputListed = { kind ->
-            val allOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val allOutputs = audioManager?.let(AudioRouting::outputDevices)
             (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
                 allOutputs?.any { AudioRouting.kindOf(it, allOutputs) == kind } == true
         },

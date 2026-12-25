@@ -91,7 +91,7 @@ internal class OutputRouter(
             return
         }
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
-        val preferred = chosen ?: AudioRouting.takeover(manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
+        val preferred = chosen ?: AudioRouting.takeover(AudioRouting.outputDevices(manager))
         players().forEach { it.setPreferredAudioDevice(preferred.takeUnless { useSystemOutput }) }
 
         val activeDevice = activeDevice()
@@ -247,7 +247,7 @@ internal class OutputRouter(
     fun activeDevice(): AudioDeviceInfo? {
         val manager = audioManager ?: return null
         if (BitPerfectOutput.isCarProjectionNow(context, manager)) return null
-        val infos = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
+        val infos = AudioRouting.outputDevices(manager)
         val chosen = AudioRouting.infoFor(manager, AudioRouting.selectedId.value)
         return chosen ?: AudioRouting.takeover(infos) ?: AudioRouting.activeOf(infos, null)
     }
@@ -261,7 +261,7 @@ internal class OutputRouter(
     }
 
     fun routeKind(device: AudioDeviceInfo?): AudioRouting.Kind {
-        val allInfos = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+        val allInfos = audioManager?.let(AudioRouting::outputDevices).orEmpty()
         return effectiveRouteKind(device, allInfos).first
     }
 
@@ -294,7 +294,7 @@ internal class OutputRouter(
     fun floatOutput(): Boolean {
         if (BitPerfectOutput.isCarProjectionNow(context, audioManager)) return false
         val activeDevice = activeDevice()
-        val allInfos = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
+        val allInfos = audioManager?.let(AudioRouting::outputDevices).orEmpty()
         val (routeKind, usbHiddenFallback) = effectiveRouteKind(activeDevice, allInfos)
         val encodings = activeDevice?.encodings ?: intArrayOf()
         val directSupport = audioManager?.let { mgr ->
