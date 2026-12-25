@@ -58,10 +58,16 @@ class LocaleStringsTest(private val tag: String) {
          * resource directories use `-r` regions (`values-zh`, `values-zh-rTW`).
          * Mirrors what Android resolves at runtime: Simplified is the bare
          * `zh` catalogue, Traditional is `zh-rTW`.
+         *
+         * Indonesian and Hebrew use Android's legacy resource codes `in` and
+         * `iw`. The platform maps `id` -> `in` and `he` -> `iw` at runtime, so
+         * `values-id` / `values-he` compile to qualifiers that never match.
          */
         internal fun tagToQualifier(tag: String): String = when (tag) {
             "zh-CN" -> "zh"
             "zh-TW" -> "zh-rTW"
+            "id" -> "in"
+            "he" -> "iw"
             else -> tag
         }
     }
