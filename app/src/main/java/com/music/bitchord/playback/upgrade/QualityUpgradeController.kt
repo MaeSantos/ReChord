@@ -104,6 +104,7 @@ internal interface QualityUpgradeControllerHost {
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
         fun setSessionOwner(target: ExoPlayer, owns: Boolean)
+        fun onTransitionSettled() = Unit
         fun publishWidgetState(playing: Boolean? = null)
         fun playbackLoadControl(role: PlaybackBufferRole): PlaybackBufferControl
 }
@@ -667,6 +668,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             } finally {
                 isBlendingVolume = false
                 qualityUpgradeFadeActive = false
+                onTransitionSettled()
             }
         }
     }

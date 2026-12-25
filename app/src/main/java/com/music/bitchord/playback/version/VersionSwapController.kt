@@ -100,6 +100,7 @@ internal interface VersionSwapControllerHost {
         fun adoptFormatOf(incoming: ExoPlayer)
         fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer)
         fun setSessionOwner(target: ExoPlayer, owns: Boolean)
+        fun onTransitionSettled() = Unit
         fun onTrackBecameCurrent(
             mediaItem: MediaItem?,
             previousEnded: Boolean,
@@ -396,7 +397,9 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
             }
             } finally {
                 if (generation == versionSwapGeneration) {
+                    versionSwapJob = null
                     AppSettings.versionAlignmentInProgress.value = false
+                    onTransitionSettled()
                 }
             }
         }

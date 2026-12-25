@@ -12,7 +12,6 @@ import android.os.SystemClock
 import com.music.bitchord.data.AppDiagnostics
 import android.util.Log
 import android.util.LruCache
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -439,7 +438,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val effectSession by lazy { AudioEffectSessionAdvertiser(this) }
 
-    private val dsp: SessionDsp = SessionDsp(scope, this) { player }
+    private val dsp: SessionDsp = SessionDsp(scope, this, { player }, ::syncSpatialAudioAttributes)
 
     private val nerdStats: NerdStatsPublisher by lazy {
         NerdStatsPublisher(this, scope, { player }, { currentAudioInputFormat })
@@ -667,6 +666,8 @@ class PlaybackService : MediaLibraryService() {
         override fun setSessionOwner(target: ExoPlayer, owns: Boolean): Unit =
             this@PlaybackService.setSessionOwner(target, owns)
 
+        override fun onTransitionSettled(): Unit = syncSpatialAudioAttributes()
+
         override fun publishWidgetState(playing: Boolean?): Unit =
             this@PlaybackService.publishWidgetState(playing)
 
@@ -748,6 +749,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun setSessionOwner(target: ExoPlayer, owns: Boolean): Unit =
             this@PlaybackService.setSessionOwner(target, owns)
+
+        override fun onTransitionSettled(): Unit = syncSpatialAudioAttributes()
 
         override fun onTrackBecameCurrent(
             mediaItem: MediaItem?,
@@ -1182,14 +1185,13 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlayerError(error: PlaybackException) {
             recordPlaybackMemory("error")
-            val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
-            if (rawDsd != null) AppDiagnostics.recordUsb(
-                "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
-            ) else AppDiagnostics.record("Playback error ${error.errorCode}", error)
             crossfade?.cancelAutoMixVisual()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
-            val exoPlayer = player ?: return
+            val exoPlayer = player ?: run {
+                PlaybackErrorRecovery.recordFallbackDiagnostic(error)
+                return
+            }
             recovery.recoverFrom(error, exoPlayer)
         }
 
@@ -1845,6 +1847,7 @@ class PlaybackService : MediaLibraryService() {
                 dsp.setBlendTrim(trim)
             },
             onSettled = {
+                syncSpatialAudioAttributes()
                 if (queue.boundedEditState.hasPendingEdits) {
                     scope.launch {
                         queue.applyDeferredBoundedQueueEdit()
@@ -1986,6 +1989,14 @@ class PlaybackService : MediaLibraryService() {
         queue.loadAutoplayForCurrentTrack()
     }
 
+    private fun currentAudioAttributes() = AudioOutputPolicy.playbackAudioAttributes(AppSettings.spatialAudio.value, AppSettings.dolbyAtmos.value)
+
+    private fun syncSpatialAudioAttributes() {
+        if (serviceDestroyed || !outputHost.isSettled()) return
+        val attrs = currentAudioAttributes()
+        eachPlayer { if (AudioOutputPolicy.shouldSyncAudioAttributes(true, attrs, it.audioAttributes)) it.setAudioAttributes(attrs, it === player) }
+    }
+
     /**
      * Only one player may handle audio focus at a time.
      *
@@ -1995,7 +2006,8 @@ class PlaybackService : MediaLibraryService() {
      * session. "Becoming noisy" is [outputTriggers]' to hear: only Bluetooth loss pauses.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+        val attrs = AudioOutputPolicy.sessionOwnerAudioAttributes(outputHost.isSettled(), currentAudioAttributes(), target.audioAttributes)
+        target.setAudioAttributes(attrs, /* handleAudioFocus = */ owns)
     }
 
     /**
@@ -2457,18 +2469,6 @@ class PlaybackService : MediaLibraryService() {
             MEDIA_LIKED_ID,
             MEDIA_MORE_ID,
         )
-
-        /**
-         * Shared by both players. Identical on purpose: they take turns being
-         * the session, and a difference here would be an audible change of
-         * routing at the handoff.
-         */
-        val AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
-            .build()
-
 
         const val CHANNEL_ID = "bitchord_playback"
         const val SESSION_ID = "BitChordPlayback"

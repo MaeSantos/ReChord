@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.StreamResolver
@@ -92,22 +93,26 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
      * starting over.
      */
     fun recoverFrom(error: PlaybackException, player: ExoPlayer) {
+        val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
+        if (rawDsd != null) {
+            AppDiagnostics.recordUsb(
+                "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
+            )
+        }
         if (AudioErrorRecovery.isOutputError(error)) {
+            if (rawDsd == null) recordPlaybackDiagnostic(error, DiagnosticOutcome.REAL_ERROR)
             recoverFromOutputError(player)
             return
         }
-        val item = player.currentMediaItem ?: return
+        val item = player.currentMediaItem ?: run {
+            if (rawDsd == null) recordPlaybackDiagnostic(error, DiagnosticOutcome.REAL_ERROR)
+            return
+        }
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         val position = player.currentPosition.coerceAtLeast(0L)
         val attempts = recoveries.getOrDefault(mediaId, 0) + 1
         recoveries[mediaId] = attempts
-        TrackLog.w(
-            "BitChord",
-            "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts",
-            error,
-            about = mediaId,
-        )
         // A local file that is not there is the one failure retrying cannot
         // touch, and the only one where the fix is to stop asking for the file.
         //
@@ -127,6 +132,8 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND &&
             restreamMissingLocalFile(player, item, uri, position)
         ) {
+            TrackLog.w("BitChord", "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts", error, about = mediaId)
+            if (rawDsd == null) recordPlaybackDiagnostic(error, DiagnosticOutcome.REAL_ERROR)
             return
         }
         // A manifest read as audio is not a broken stream, and everything below
@@ -134,17 +141,33 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         // budget for the same reason as the local-file case above: this is not
         // an attempt spent on the same stream, it is the same stream opened
         // correctly for the first time.
-        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
-            replayAsManifest(player, item, uri, position)
-        ) {
-            return
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
+            val reopenedMime = replayAsManifest(player, item, uri, position)
+            if (reopenedMime != null) {
+                TrackLog.w("BitChord", "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), reopening as $reopenedMime", about = mediaId)
+                if (rawDsd == null) {
+                    recordPlaybackDiagnostic(error, DiagnosticOutcome.MANIFEST_REOPEN, detail = reopenedMime)
+                }
+                return
+            }
         }
         // An addon/JioSaavn stream gets one chance. If it fails after selection,
         // retrying the ordinary item only lets the same deterministic lookup win
         // again. Rebuild it as an explicit YouTube request instead. This also
         // clears a DASH/HLS MIME left on an upgraded item, which otherwise makes
         // Media3 parse YouTube's WebM bytes as a manifest forever.
-        if (fallbackFailedAlternativeToYouTube(item, uri, position, error)) return
+        if (fallbackFailedAlternativeToYouTube(item, uri, position, error)) {
+            TrackLog.w("BitChord", "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), switching to YouTube fallback", about = mediaId)
+            if (rawDsd == null) recordPlaybackDiagnostic(error, DiagnosticOutcome.YOUTUBE_FALLBACK)
+            return
+        }
+        TrackLog.w(
+            "BitChord",
+            "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts",
+            error,
+            about = mediaId,
+        )
+        if (rawDsd == null) recordPlaybackDiagnostic(error, DiagnosticOutcome.REAL_ERROR)
         // Giving up on the *retry*, not on everything below it.
         //
         // A track that has exhausted its attempts is not finished with.
@@ -463,15 +486,15 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         item: MediaItem,
         uri: Uri?,
         position: Long,
-    ): Boolean {
+    ): String? {
         val mediaId = item.mediaId
         // Already declared, and still unreadable: this is a real failure and
         // re-preparing the identical item would only spend the budget on it.
-        if (item.localConfiguration?.mimeType != null) return false
-        val mime = StreamContainer.manifestServing(mediaId) ?: return false
-        val playbackUri = uri ?: return false
+        if (item.localConfiguration?.mimeType != null) return null
+        val mime = StreamContainer.manifestServing(mediaId) ?: return null
+        val playbackUri = uri ?: return null
         val reopenedUri = StreamContainer.markedForManifestReopen(playbackUri.toString(), mime)
-        if (reopenedUri == playbackUri.toString()) return false
+        if (reopenedUri == playbackUri.toString()) return null
 
         TrackLog.w(
             "BitChord",
@@ -502,7 +525,7 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
                 live.prepare()
             }
         }
-        return true
+        return mime
     }
 
     /**
@@ -614,7 +637,13 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         return null
     }
 
-    private companion object {
+    internal enum class DiagnosticOutcome {
+        MANIFEST_REOPEN,
+        YOUTUBE_FALLBACK,
+        REAL_ERROR,
+    }
+
+    internal companion object {
         /** How many times one track is picked up off the floor — see [recoverFrom]. */
         const val MAX_RECOVERIES = 2
         /**
@@ -630,5 +659,43 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
          * one; nothing nests deeper. See [permanentReason].
          */
         const val PERMANENT_CAUSE_DEPTH = 8
+
+        internal fun shouldAttachStackTrace(outcome: DiagnosticOutcome): Boolean =
+            outcome == DiagnosticOutcome.REAL_ERROR
+
+        internal fun formatDiagnosticLabel(
+            errorCode: Int,
+            outcome: DiagnosticOutcome,
+            detail: String? = null,
+        ): String = when (outcome) {
+            DiagnosticOutcome.MANIFEST_REOPEN -> {
+                val mime = detail?.takeIf { it.isNotBlank() } ?: "manifest"
+                "Playback reopened as $mime (error $errorCode)"
+            }
+            DiagnosticOutcome.YOUTUBE_FALLBACK ->
+                "Playback switched to YouTube fallback (error $errorCode)"
+            DiagnosticOutcome.REAL_ERROR ->
+                "Playback error $errorCode"
+        }
+
+        internal fun recordPlaybackDiagnostic(
+            error: PlaybackException,
+            outcome: DiagnosticOutcome,
+            detail: String? = null,
+        ) {
+            val label = formatDiagnosticLabel(error.errorCode, outcome, detail)
+            AppDiagnostics.record(label, error.takeIf { shouldAttachStackTrace(outcome) })
+        }
+
+        internal fun recordFallbackDiagnostic(error: PlaybackException) {
+            val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
+            if (rawDsd != null) {
+                AppDiagnostics.recordUsb(
+                    "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
+                )
+            } else {
+                recordPlaybackDiagnostic(error, DiagnosticOutcome.REAL_ERROR)
+            }
+        }
     }
 }
