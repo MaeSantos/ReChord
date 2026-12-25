@@ -209,8 +209,8 @@ internal class BitPerfectRoutingSink(
     private fun advanceConfiguration(): Boolean {
         val pending = nextConfig ?: return true
         if (!drainActive()) return false
-        // Between two exclusive streams a flush lets the DAC stay claimed.
-        if (staysExclusive(pending)) active.flush() else active.reset()
+        // Between two exclusive streams a format-change flush lets the DAC stay claimed.
+        if (staysExclusive(pending)) bitPerfect.flushForFormatChange() else active.reset()
         replay = null
         nextConfig = null
         activate(pending)
@@ -356,7 +356,11 @@ internal class BitPerfectRoutingSink(
             replay = replay?.fresh()
             releaseDisconnectHold(startPlaying = playing)
         }
-        active.flush()
+        if (active === bitPerfect && nextConfig != null) {
+            bitPerfect.flushForFormatChange()
+        } else {
+            active.flush()
+        }
         replay = if (failedOver) replay?.fresh() else null
         endRequested = false
         normalDrainStarted = false

@@ -117,11 +117,12 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                                 error
                             } else if (candidate.driver == BitPerfectDriver.USB_DIRECT &&
                                 error.awaitsHandback &&
-                                error.message == UsbdacDirectTransport.TRANSFER_FAILED &&
+                                (error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
+                                    error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE) &&
                                 retried.add(candidate)
                             ) {
-                                // A transient USB setup/control transfer failure on open gets one
-                                // fresh reclaim after a brief settle before condemning Direct USB.
+                                // A transient USB setup/control transfer or clock readback failure on
+                                // open gets one fresh reclaim after a brief settle before condemning Direct USB.
                                 retrying = true
                                 BitPerfectTransportException(
                                     error.message.orEmpty(),
@@ -132,10 +133,13 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                                 )
                             } else {
                                 retrying = false
-                                // Keep a repeated open-time TRANSFER failure transient (cleared on
-                                // the next track) instead of escalating to a 5-minute stall ban.
+                                // Keep repeated open-time transient USB failures (TRANSFER, CLOCK_UNVERIFIED,
+                                // CANNOT_OPEN) transient so the next track tries Direct USB again instead of
+                                // escalating to a 5-minute stall ban.
                                 val kind = if (candidate.driver == BitPerfectDriver.USB_DIRECT &&
-                                    error.message == UsbdacDirectTransport.TRANSFER_FAILED
+                                    (error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
+                                        error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE ||
+                                        error.message == UsbdacDirectTransport.CANNOT_OPEN_MESSAGE)
                                 ) {
                                     error.kind
                                 } else {

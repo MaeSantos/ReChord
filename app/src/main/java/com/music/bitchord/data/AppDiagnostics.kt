@@ -162,9 +162,25 @@ internal object AppDiagnostics {
 
     internal fun currentUsbFeedbackTrace(): String? = retainedFeedbackTrace?.json
 
-    internal fun configureUsbStore(file: File?) {
+    internal fun currentBuildHeaderLine(): String = reportHeader().lineSequence().first()
+
+    internal fun configureUsbStore(
+        file: File?,
+        currentHeaderLine: String = currentBuildHeaderLine(),
+    ) {
         usbFile = file
-        previousUsb = file?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }.orEmpty().trim()
+        val raw = file?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }.orEmpty().trim()
+        if (raw.isEmpty()) {
+            previousUsb = ""
+            return
+        }
+        val firstLine = raw.lineSequence().firstOrNull().orEmpty()
+        if (firstLine != currentHeaderLine) {
+            runCatching { file?.delete() }
+            previousUsb = ""
+            return
+        }
+        previousUsb = raw.substringAfter('\n', "").trim()
     }
 
     internal fun resetUsbForTest() {
@@ -226,11 +242,16 @@ internal object AppDiagnostics {
         }
     }
 
-    // Caller holds the usbEvents lock. Older lines first, trimmed to the newest file-size worth.
-    private fun persistText(): String = capTail(
-        listOf(previousUsb, usbEvents.joinToString("\n")).filter { it.isNotBlank() }.joinToString("\n"),
-        MAX_USB_FILE_CHARS,
-    )
+    // Caller holds the usbEvents lock. Build header stays on line 1; body is trimmed to fit the file cap.
+    private fun persistText(): String {
+        val header = currentBuildHeaderLine()
+        val body = listOf(previousUsb, usbEvents.joinToString("\n"))
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+        val bodyCap = (MAX_USB_FILE_CHARS - header.length - 1).coerceAtLeast(0)
+        val cappedBody = capTail(body, bodyCap)
+        return if (cappedBody.isBlank()) header else "$header\n$cappedBody"
+    }
 
     internal fun capTail(text: String, max: Int): String {
         if (text.length <= max) return text

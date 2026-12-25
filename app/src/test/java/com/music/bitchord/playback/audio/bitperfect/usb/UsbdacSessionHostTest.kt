@@ -27,10 +27,13 @@ import dev.usbdac.StartupVolume
 import dev.usbdac.StreamEncoding
 import dev.usbdac.SyncType
 import dev.usbdac.UacVersion
+import dev.usbdac.UsbHostHandBack
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,14 +72,15 @@ class UsbdacSessionHostTest {
         assertTrue(config.allowUnsynchronizedAsync)
         assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), config.startupVolume)
         assertEquals(HandBack.RESTORE_ORIGINAL, config.handBack)
-        assertEquals(1_000, config.bufferTargetMs)
-        assertEquals(1_500, config.bufferCapacityMs)
+        assertEquals(500, config.bufferTargetMs)
+        assertEquals(1_000, config.bufferCapacityMs)
         assertEquals(100, config.startThresholdMs)
-        assertEquals(30, config.busQueueMs)
-        assertEquals(15, config.transfersInFlight)
-        assertEquals(2_000, config.transferPeriodUs)
+        assertEquals(16, config.busQueueMs)
+        assertEquals(8, config.transfersInFlight)
+        assertNull(config.transferPeriodUs)
+        assertTrue(config.realtimePriority)
         assertTrue(config.captureFeedbackTrace)
-        assertFalse(config.adaptiveQueue)
+        assertTrue(config.adaptiveQueue)
     }
 
     @Test
@@ -97,23 +101,24 @@ class UsbdacSessionHostTest {
         assertFalse(strict.allowUnsynchronizedAsync)
         assertFalse(strict.requireHardwareVolume)
         assertTrue(strict.captureFeedbackTrace)
-        assertEquals(1_500, strict.bufferTargetMs)
-        assertEquals(2_000, strict.bufferCapacityMs)
+        assertEquals(1_000, strict.bufferTargetMs)
+        assertEquals(1_500, strict.bufferCapacityMs)
         assertEquals(120, strict.startThresholdMs)
-        assertEquals(28, strict.busQueueMs)
-        assertEquals(7, strict.transfersInFlight)
-        assertEquals(4_000, strict.transferPeriodUs)
+        assertEquals(16, strict.busQueueMs)
+        assertEquals(4, strict.transfersInFlight)
+        assertNull(strict.transferPeriodUs)
         assertFalse(strict.adaptiveQueue)
 
         val lowLatency = UsbdacSessionHost.buildConfig(
             UsbdacSessionOptions(bufferProfile = UsbBufferProfile.LOW_LATENCY),
         )
-        assertEquals(400, lowLatency.bufferTargetMs)
-        assertEquals(600, lowLatency.bufferCapacityMs)
+        assertEquals(250, lowLatency.bufferTargetMs)
+        assertEquals(500, lowLatency.bufferCapacityMs)
         assertEquals(80, lowLatency.startThresholdMs)
-        assertEquals(12, lowLatency.busQueueMs)
+        assertEquals(8, lowLatency.busQueueMs)
         assertEquals(8, lowLatency.transfersInFlight)
-        assertEquals(1_500, lowLatency.transferPeriodUs)
+        assertEquals(1_000, lowLatency.transferPeriodUs)
+        assertFalse(lowLatency.adaptiveQueue)
     }
 
     @Test
@@ -651,5 +656,73 @@ class UsbdacSessionHostTest {
             UsbdacSessionHost.failureKindFor(DacErrorCode.CLOCK_UNVERIFIED),
             UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock")).kind,
         )
+    }
+
+    @Test
+    fun clockUnverifiedMapsToTransientIoWithDedicatedMessage() {
+        val mapped = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.CLOCK_UNVERIFIED, "readback 0Hz"),
+            claimed = true,
+        )
+        assertEquals(FailureKind.IO, mapped.kind)
+        assertEquals(UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE, mapped.message)
+        assertTrue(mapped.awaitsHandback)
+        assertFalse(mapped.retrySame)
+    }
+
+    @Test
+    fun unlistedRateWithMatchingAltStaysUncertainInsteadOfRejectingEarly() {
+        val alt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = listOf(RateRange(44_100, 192_000, 0)),
+            sampleRates = listOf(44_100, 48_000, 96_000),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 1024,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.ExplicitFeedback(0x81),
+        )
+        val c = caps(altSettings = listOf(alt))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(c, 96_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(c, 384_000, 2, 24))
+        // Depth above validBits has no matching alt and still reports UNSUPPORTED.
+        assertEquals(ExactPcmSupport.UNSUPPORTED, UsbdacSessionHost.supportsExactPcmState(c, 96_000, 2, 32))
+    }
+
+    @Test
+    fun normalizePcmBitDepthsMapsNonStandardDepthsAndPreferredErrorPreservesNonUnsupported() {
+        assertEquals(listOf(16, 24), UsbdacDirectTransport.normalizePcmBitDepths(listOf(16, 20, 24)))
+        assertEquals(listOf(24), UsbdacDirectTransport.normalizePcmBitDepths(listOf(20)))
+        assertEquals(listOf(16, 24, 32), UsbdacDirectTransport.normalizePcmBitDepths(emptyList()))
+
+        val transfer = DacException(DacErrorCode.TRANSFER, "pipe error")
+        val unsupported = DacException(DacErrorCode.UNSUPPORTED, "32-bit unsupported")
+        assertEquals(transfer, UsbdacDirectTransport.preferredNegotiationError(transfer, unsupported))
+        assertEquals(transfer, UsbdacDirectTransport.preferredNegotiationError(unsupported, transfer))
+    }
+
+    @Test
+    fun awaitSessionHandBackThrowsClosingWhilePendingAndClearsOnceReleased() {
+        val deviceId = 1234
+        val flow = MutableStateFlow<UsbHostHandBack>(UsbHostHandBack.Pending)
+        UsbdacSessionHost.registerPendingSessionHandBackForTest(deviceId, flow)
+
+        val err = assertThrows(com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException::class.java) {
+            UsbdacSessionHost.awaitSessionHandBack(deviceId, timeoutMs = 15L, pollStepMs = 5L)
+        }
+        assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, err.message)
+        assertTrue(err.retrySame)
+        assertTrue(err.awaitsHandback)
+
+        flow.value = UsbHostHandBack.Released
+        UsbdacSessionHost.awaitSessionHandBack(deviceId, timeoutMs = 50L, pollStepMs = 5L)
+        UsbdacSessionHost.onDetached(deviceId)
     }
 }

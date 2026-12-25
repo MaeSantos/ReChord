@@ -36,7 +36,10 @@ import dev.usbdac.QuirkPolicy
 import dev.usbdac.StartupVolume
 import dev.usbdac.StreamRequest
 import dev.usbdac.UsbDac
+import dev.usbdac.UsbHostHandBack
+import dev.usbdac.UsbQueueProfile
 import dev.usbdac.DacVolume as UsbdacVolume
+import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -162,6 +165,9 @@ internal object UsbdacSessionHost {
     /** Retained configuration hand-back handles from failed UAC3 legacy-fallback opens. */
     private val pendingCleanupsByDeviceId = ConcurrentHashMap<Int, PendingCleanupEntry>()
 
+    /** Async USB host hand-back state tracked across `DacSession.close()` retirement threads. */
+    private val pendingSessionHandBacksByDeviceId = ConcurrentHashMap<Int, StateFlow<UsbHostHandBack>>()
+
     /** Typed hand-back failure captured by background poller so [awaitPendingCleanup] never loses it. */
     private val lastCleanupErrorByDeviceId = ConcurrentHashMap<Int, DacException>()
 
@@ -215,6 +221,7 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.remove(deviceId)
         uac3LegacyRejectedByDeviceId.remove(deviceId)
         lastCleanupErrorByDeviceId.remove(deviceId)
+        pendingSessionHandBacksByDeviceId.remove(deviceId)
         probeCooldownUntilByDeviceId.remove(deviceId)
         probeLocksByDeviceId.remove(deviceId)
         pendingCleanupsByDeviceId[deviceId]?.let { entry ->
@@ -237,8 +244,67 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.clear()
         uac3LegacyRejectedByDeviceId.clear()
         lastCleanupErrorByDeviceId.clear()
+        pendingSessionHandBacksByDeviceId.clear()
         probeCooldownUntilByDeviceId.clear()
         probeLocksByDeviceId.clear()
+    }
+
+    /**
+     * Closes [session] and retains its [DacSession.usbHandBack] state whenever `usbdac` retires
+     * the USB host connection asynchronously, so a subsequent open waits instead of hitting `BUSY`.
+     */
+    fun closeSessionTracked(
+        deviceId: Int,
+        session: DacSession,
+        handBack: HandBack = HandBack.RESTORE_ORIGINAL,
+    ) {
+        val stateFlow = session.usbHandBack
+        pendingSessionHandBacksByDeviceId[deviceId] = stateFlow
+        try {
+            session.close(handBack)
+        } finally {
+            if (stateFlow.value !is UsbHostHandBack.Pending) {
+                pendingSessionHandBacksByDeviceId.remove(deviceId, stateFlow)
+            }
+        }
+    }
+
+    internal fun registerPendingSessionHandBackForTest(
+        deviceId: Int,
+        handBack: StateFlow<UsbHostHandBack>,
+    ) {
+        pendingSessionHandBacksByDeviceId[deviceId] = handBack
+    }
+
+    internal fun awaitSessionHandBack(
+        deviceId: Int,
+        timeoutMs: Long = 1_500L,
+        pollStepMs: Long = 25L,
+    ) {
+        val stateFlow = pendingSessionHandBacksByDeviceId[deviceId] ?: return
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(0L))
+        while (stateFlow.value is UsbHostHandBack.Pending) {
+            if (System.nanoTime() >= deadlineNs) {
+                throw BitPerfectTransportException(
+                    UsbdacDirectTransport.CLOSING_MESSAGE,
+                    kind = FailureKind.IO,
+                    awaitsHandback = true,
+                    retrySame = true,
+                )
+            }
+            try {
+                Thread.sleep(pollStepMs.coerceAtLeast(1L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw BitPerfectTransportException(
+                    UsbdacDirectTransport.CLOSING_MESSAGE,
+                    kind = FailureKind.IO,
+                    awaitsHandback = true,
+                    retrySame = true,
+                )
+            }
+        }
+        pendingSessionHandBacksByDeviceId.remove(deviceId, stateFlow)
     }
 
     internal fun isProbeCoolingDown(deviceId: Int, nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
@@ -275,7 +341,9 @@ internal object UsbdacSessionHost {
                 noteProbeFailed(device.deviceId)
                 null
             } finally {
-                runCatching { session?.close() }
+                session?.let { s ->
+                    runCatching { closeSessionTracked(device.deviceId, s, HandBack.RESTORE_ORIGINAL) }
+                }
             }
         }
     }
@@ -424,19 +492,20 @@ internal object UsbdacSessionHost {
 
     /** Target in-memory ring depth in ms for [profile]; shared with [UsbdacDirectTransport]. */
     fun ringTargetMs(profile: UsbBufferProfile): Int = when (profile) {
-        UsbBufferProfile.BALANCED -> 1_000
-        UsbBufferProfile.LOW_LATENCY -> 400
-        UsbBufferProfile.LOW_CPU -> 1_500
+        UsbBufferProfile.BALANCED -> 500
+        UsbBufferProfile.LOW_LATENCY -> 250
+        UsbBufferProfile.LOW_CPU -> 1_000
     }
 
     /**
      * Translates ReChord's safe-by-default customizable USB settings into a
      * `dev.usbdac.DacConfig`.
      *
-     * Deep ring buffers (1,000-1,500 ms) and a 30 ms USB bus queue (below
-     * usbdac's 256-packet high-speed ceiling) protect against Android 14-17
-     * multitasking scheduling stalls from the first packet with zero bit-perfect
-     * impact while keeping start threshold snappy (80-120 ms).
+     * Uses `usbdac`'s own [DacConfig.withUsbQueueProfile] presets so [UsbBufferProfile.BALANCED]
+     * keeps the SDK's default bus-queue geometry (`16 ms`, `8` transfers, `transferPeriodUs = null`,
+     * `adaptiveQueue = true`), enabling both ALSA feedback-period packet capping and automatic
+     * adaptive queue growth (`16 -> 30/32 ms`) on packet loss, paired with a generous software ring
+     * (`500 ms` target / `1,000 ms` capacity) to absorb Android multitasking scheduling stalls.
      *
      * When [UsbdacSessionOptions.strictClockVerification] is false (the safe default),
      * usbdac still attempts full clock readback and explicit/implicit feedback first
@@ -457,30 +526,26 @@ internal object UsbdacSessionHost {
         val bufferTargetMs = ringTargetMs(options.bufferProfile)
         val bufferCapacityMs: Int
         val startThresholdMs: Int
-        val busQueueMs: Int
-        val transfersInFlight: Int
-        val transferPeriodUs: Int
+        val queueProfile: UsbQueueProfile
+        val adaptiveQueue: Boolean
         when (options.bufferProfile) {
             UsbBufferProfile.BALANCED -> {
-                bufferCapacityMs = 1_500
+                bufferCapacityMs = 1_000
                 startThresholdMs = 100
-                busQueueMs = 30
-                transfersInFlight = 15
-                transferPeriodUs = 2_000
+                queueProfile = UsbQueueProfile.BALANCED
+                adaptiveQueue = true
             }
             UsbBufferProfile.LOW_LATENCY -> {
-                bufferCapacityMs = 600
+                bufferCapacityMs = 500
                 startThresholdMs = 80
-                busQueueMs = 12
-                transfersInFlight = 8
-                transferPeriodUs = 1_500
+                queueProfile = UsbQueueProfile.LOW_LATENCY
+                adaptiveQueue = false
             }
             UsbBufferProfile.LOW_CPU -> {
-                bufferCapacityMs = 2_000
+                bufferCapacityMs = 1_500
                 startThresholdMs = 120
-                busQueueMs = 28
-                transfersInFlight = 7
-                transferPeriodUs = 4_000
+                queueProfile = UsbQueueProfile.LOW_CPU
+                adaptiveQueue = false
             }
         }
         return DacConfig(
@@ -496,16 +561,14 @@ internal object UsbdacSessionHost {
             },
             clockReadbackPolicy = readbackPolicy,
             quirkPolicy = quirkPolicy,
-            busQueueMs = busQueueMs,
-            transfersInFlight = transfersInFlight,
-            transferPeriodUs = transferPeriodUs,
+            realtimePriority = true,
             startupVolume = StartupVolume.Attenuate(STARTUP_CAP_DB),
             requireHardwareVolume = options.requireHardwareVolume,
             captureFeedbackTrace = options.captureFeedbackTrace,
             handBack = HandBack.RESTORE_ORIGINAL,
             cancelInFlightOnFlush = true,
-            adaptiveQueue = false,
-        )
+            adaptiveQueue = adaptiveQueue,
+        ).withUsbQueueProfile(queueProfile)
     }
 
     /** Opens a `dev.usbdac.DacSession` off the main thread and caches its capabilities. */
@@ -519,6 +582,7 @@ internal object UsbdacSessionHost {
         }
         applyNativeLogLevel()
         ensureNoPendingCleanup(device.deviceId)
+        awaitSessionHandBack(device.deviceId)
         val info = UsbDac.describe(device)
             ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
         val config = buildConfig(options)
@@ -554,6 +618,7 @@ internal object UsbdacSessionHost {
         }
         applyNativeLogLevel()
         ensureNoPendingCleanup(device.deviceId)
+        awaitSessionHandBack(device.deviceId)
         val info = UsbDac.describe(device)
             ?: throw BitPerfectTransportException("no_usb", kind = FailureKind.ROUTE_CHANGED)
         val config = buildConfig(options)
@@ -691,7 +756,9 @@ internal object UsbdacSessionHost {
             ) {
                 return ExactPcmSupport.SUPPORTED
             }
-            if (matchingAlts.any { it.sampleRates.isEmpty() && it.rateRanges.isEmpty() }) {
+            if (matchingAlts.isNotEmpty()) {
+                // UAC2/3 DACs can expose additional rates via live clock-range queries or
+                // alternate selectors that static descriptors omit; let live negotiation decide.
                 return ExactPcmSupport.UNCERTAIN
             }
         }
@@ -732,7 +799,6 @@ internal object UsbdacSessionHost {
     internal fun failureKindFor(code: DacErrorCode): FailureKind = when (code) {
         DacErrorCode.UNSUPPORTED,
         DacErrorCode.IMPLICIT_FEEDBACK_UNSUPPORTED,
-        DacErrorCode.CLOCK_UNVERIFIED,
         DacErrorCode.INVALID_ARGUMENT,
         DacErrorCode.CONFIGURATION_UNAVAILABLE,
         DacErrorCode.CONFIGURATION_SELECTION_FAILED,
@@ -753,6 +819,7 @@ internal object UsbdacSessionHost {
             DacErrorCode.OPEN_FAILED, DacErrorCode.CLAIM -> UsbdacDirectTransport.CANNOT_OPEN_MESSAGE
             DacErrorCode.UNSUPPORTED -> UsbdacDirectTransport.RATE_NOT_OFFERED
             DacErrorCode.TRANSFER -> UsbdacDirectTransport.TRANSFER_FAILED
+            DacErrorCode.CLOCK_UNVERIFIED -> UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE
             else -> error.code.name.lowercase()
         }
         return BitPerfectTransportException(
