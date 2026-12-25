@@ -109,6 +109,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.player.ArtworkMeshBackdrop
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.LyricsSubTrack
 import com.music.bitchord.ui.player.SyncedLyricsPanel
 import com.music.bitchord.ui.player.TvPosterArtworkPanel
 import com.music.bitchord.ui.player.TvPosterInteractiveLyricsPanel
@@ -202,8 +203,7 @@ fun TvPlayerBackground(
 private fun TvLyricsPane(
     song: Song,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     position: PlaybackPosition,
     lyricsLoading: Boolean,
     isPlaying: Boolean,
@@ -235,8 +235,7 @@ private fun TvLyricsPane(
                     position = position,
                     isPlaying = isPlaying,
                     accent = accent,
-                    subLines = subLines,
-                    subAlpha = subAlpha,
+                    subTracks = subTracks,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -276,7 +275,7 @@ private fun TvLyricsPane(
                 looking = lyricsLoading,
                 isPlaying = isPlaying,
                 onSeekToLine = onSeek,
-                subLines = subLines,
+                subTracks = subTracks,
                 centerFocus = true,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -341,8 +340,7 @@ internal fun TvNowPlayingStage(
     isPlaying: Boolean,
     position: PlaybackPosition,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
     interactiveLyrics: Boolean,
@@ -448,8 +446,7 @@ internal fun TvNowPlayingStage(
             TvLyricsPane(
                 song = song,
                 lyrics = lyrics,
-                subLines = subLines,
-                subAlpha = subAlpha,
+                subTracks = subTracks,
                 position = position,
                 lyricsLoading = lyricsLoading,
                 isPlaying = isPlaying,
@@ -483,8 +480,7 @@ internal fun TvVinylNowPlayingStage(
     durationMs: Long,
     scrubTargetMs: Long?,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
     interactiveLyrics: Boolean,
@@ -541,8 +537,7 @@ internal fun TvVinylNowPlayingStage(
                 TvLyricsPane(
                     song = song,
                     lyrics = lyrics,
-                    subLines = subLines,
-                    subAlpha = subAlpha,
+                    subTracks = subTracks,
                     position = position,
                     lyricsLoading = lyricsLoading,
                     isPlaying = isPlaying,
@@ -575,8 +570,7 @@ internal fun TvTapeDeckNowPlayingStage(
     durationMs: Long,
     scrubTargetMs: Long?,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
     interactiveLyrics: Boolean,
@@ -594,8 +588,7 @@ internal fun TvTapeDeckNowPlayingStage(
         isPlaying = isPlaying,
         position = position,
         lyrics = lyrics,
-        subLines = subLines,
-        subAlpha = subAlpha,
+        subTracks = subTracks,
         showLyrics = showLyrics,
         lyricsLoading = lyricsLoading,
         interactiveLyrics = interactiveLyrics,
@@ -634,8 +627,7 @@ internal fun TvSpeakerNowPlayingStage(
     durationMs: Long,
     scrubTargetMs: Long?,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
     interactiveLyrics: Boolean,
@@ -651,8 +643,7 @@ internal fun TvSpeakerNowPlayingStage(
         isPlaying = isPlaying,
         position = position,
         lyrics = lyrics,
-        subLines = subLines,
-        subAlpha = subAlpha,
+        subTracks = subTracks,
         showLyrics = showLyrics,
         lyricsLoading = lyricsLoading,
         interactiveLyrics = interactiveLyrics,
@@ -684,8 +675,7 @@ private fun TvDeckNowPlayingStage(
     isPlaying: Boolean,
     position: PlaybackPosition,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsLoading: Boolean,
     interactiveLyrics: Boolean,
@@ -740,8 +730,7 @@ private fun TvDeckNowPlayingStage(
                     TvLyricsPane(
                         song = song,
                         lyrics = lyrics,
-                        subLines = subLines,
-                        subAlpha = subAlpha,
+                        subTracks = subTracks,
                         position = position,
                         lyricsLoading = lyricsLoading,
                         isPlaying = isPlaying,
@@ -794,8 +783,7 @@ internal fun TvPosterNowPlayingStage(
     durationMs: Long,
     scrubTargetMs: Long?,
     lyrics: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack>,
     showLyrics: Boolean,
     lyricsHidden: Boolean,
     lyricsLoading: Boolean,
@@ -865,8 +853,7 @@ internal fun TvPosterNowPlayingStage(
                 TvLyricsPane(
                     song = song,
                     lyrics = lyrics,
-                    subLines = subLines,
-                    subAlpha = subAlpha,
+                    subTracks = subTracks,
                     position = position,
                     lyricsLoading = lyricsLoading,
                     isPlaying = isPlaying,

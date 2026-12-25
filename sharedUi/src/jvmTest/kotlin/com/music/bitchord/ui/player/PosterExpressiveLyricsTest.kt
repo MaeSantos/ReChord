@@ -51,15 +51,77 @@ class PosterExpressiveLyricsTest {
                 background = LyricLine(timeMs = 2_500L, text = "sí sí"),
             ),
         )
-        val prepared = posterPrepareLines(lines, subs, 0.56f)
+        val prepared = posterPrepareLines(
+            lines,
+            listOf(LyricsSubTrack(subs, alpha = 0.56f, isRomanization = false)),
+        )
         assertEquals(2, prepared.size)
         assertEquals("Hello world", prepared[0].line.text)
-        assertEquals("Hola mundo", prepared[0].subText)
+        assertEquals(listOf(PosterSubLine("Hola mundo", 0.56f)), prepared[0].subTexts)
         assertFalse(prepared[0].isBackground)
         assertEquals("yeah yeah", prepared[1].line.text)
-        assertEquals("sí sí", prepared[1].subText)
+        assertEquals(listOf(PosterSubLine("sí sí", 0.56f)), prepared[1].subTexts)
         assertEquals(LyricAlignment.End, prepared[1].line.alignment)
         assertTrue(prepared[1].isBackground)
+    }
+
+    @Test
+    fun prepareLinesSupportsSimultaneousRomanizationAndTranslationWithDeduplication() {
+        val lines = listOf(
+            LyricLine(
+                timeMs = 1_000L,
+                text = "하루종일 너를 그리워 하다",
+                background = LyricLine(timeMs = 1_500L, text = "그리워"),
+            ),
+            LyricLine(timeMs = 4_000L, text = "Falling down"),
+            LyricLine(timeMs = 7_000L, text = "사랑"),
+        )
+        val romanized = listOf(
+            LyricLine(
+                timeMs = 1_000L,
+                text = "halujong-il neoleul geuliwo hada",
+                background = LyricLine(timeMs = 1_500L, text = "geuliwo"),
+            ),
+            LyricLine(timeMs = 4_000L, text = "Falling down"),
+            LyricLine(timeMs = 7_000L, text = "sarang"),
+        )
+        val translated = listOf(
+            LyricLine(
+                timeMs = 1_000L,
+                text = "Aku merindukanmu sepanjang hari",
+                background = LyricLine(timeMs = 1_500L, text = "Merindukanmu"),
+            ),
+            LyricLine(timeMs = 4_000L, text = "falling down"),
+            LyricLine(timeMs = 7_000L, text = "Sarang"),
+        )
+        val prepared = posterPrepareLines(
+            lines = lines,
+            subTracks = listOf(
+                LyricsSubTrack(romanized, alpha = 0.74f, isRomanization = true),
+                LyricsSubTrack(translated, alpha = 0.56f, isRomanization = false),
+            ),
+        )
+        assertEquals(4, prepared.size)
+        // Korean lead gets both romanization and translation in order
+        assertEquals(
+            listOf(
+                PosterSubLine("halujong-il neoleul geuliwo hada", 0.74f),
+                PosterSubLine("Aku merindukanmu sepanjang hari", 0.56f),
+            ),
+            prepared[0].subTexts,
+        )
+        // Korean backing vocal gets both sub-lines in order
+        assertEquals(
+            listOf(
+                PosterSubLine("geuliwo", 0.74f),
+                PosterSubLine("Merindukanmu", 0.56f),
+            ),
+            prepared[1].subTexts,
+        )
+        // Unchanged English line drops both duplicate sub-lines
+        assertTrue(prepared[2].subTexts.isEmpty())
+        // Duplicate between sub 1 and sub 2 keeps only the first
+        assertEquals(listOf(PosterSubLine("sarang", 0.74f)), prepared[3].subTexts)
     }
 
     @Test

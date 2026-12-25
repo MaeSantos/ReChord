@@ -188,7 +188,6 @@ fun TvNowPlayingScreen(
         lyrics = lyrics,
         lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
     )
-    val lyricsSubAlpha = if (lyricsTranslation.showingRomanization) 0.74f else 0.56f
 
     var controlsVisible by remember { mutableStateOf(true) }
     var upNextOpen by remember { mutableStateOf(false) }
@@ -325,8 +324,7 @@ fun TvNowPlayingScreen(
                 isPlaying = isPlaying,
                 position = position,
                 lyrics = lyricsTranslation.primaryLines,
-                subLines = lyricsTranslation.subLines,
-                subAlpha = lyricsSubAlpha,
+                subTracks = lyricsTranslation.subTracks,
                 showLyrics = showLyrics,
                 lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
                 interactiveLyrics = interactiveLyrics,
@@ -342,8 +340,7 @@ fun TvNowPlayingScreen(
                 durationMs = durationMs,
                 scrubTargetMs = scrubTarget,
                 lyrics = lyricsTranslation.primaryLines,
-                subLines = lyricsTranslation.subLines,
-                subAlpha = lyricsSubAlpha,
+                subTracks = lyricsTranslation.subTracks,
                 showLyrics = showLyrics,
                 lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
                 interactiveLyrics = interactiveLyrics,
@@ -363,8 +360,7 @@ fun TvNowPlayingScreen(
                 durationMs = durationMs,
                 scrubTargetMs = scrubTarget,
                 lyrics = lyricsTranslation.primaryLines,
-                subLines = lyricsTranslation.subLines,
-                subAlpha = lyricsSubAlpha,
+                subTracks = lyricsTranslation.subTracks,
                 showLyrics = showLyrics,
                 lyricsHidden = lyricsHidden,
                 lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
@@ -384,8 +380,7 @@ fun TvNowPlayingScreen(
                 durationMs = durationMs,
                 scrubTargetMs = scrubTarget,
                 lyrics = lyricsTranslation.primaryLines,
-                subLines = lyricsTranslation.subLines,
-                subAlpha = lyricsSubAlpha,
+                subTracks = lyricsTranslation.subTracks,
                 showLyrics = showLyrics,
                 lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
                 interactiveLyrics = interactiveLyrics,
@@ -410,8 +405,7 @@ fun TvNowPlayingScreen(
                 durationMs = durationMs,
                 scrubTargetMs = scrubTarget,
                 lyrics = lyricsTranslation.primaryLines,
-                subLines = lyricsTranslation.subLines,
-                subAlpha = lyricsSubAlpha,
+                subTracks = lyricsTranslation.subTracks,
                 showLyrics = showLyrics,
                 lyricsLoading = !lyricsChecked && lyrics == null && !lyricsHidden,
                 interactiveLyrics = interactiveLyrics,
