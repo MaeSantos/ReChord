@@ -725,4 +725,116 @@ class UsbdacSessionHostTest {
         UsbdacSessionHost.awaitSessionHandBack(deviceId, timeoutMs = 50L, pollStepMs = 5L)
         UsbdacSessionHost.onDetached(deviceId)
     }
+
+    @Test
+    fun persistedPcmCapabilitiesRoundTripMatchesLiveSupportAndPreservesWinningDepths() {
+        val alt16 = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 2,
+            validBits = 16,
+            rateRanges = emptyList(),
+            sampleRates = listOf(44_100, 48_000),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 512,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.ExplicitFeedback(0x81),
+        )
+        val alt24 = alt16.copy(
+            altSetting = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            sampleRates = listOf(44_100, 48_000, 96_000),
+            rateRanges = listOf(RateRange(44_100, 192_000, 0)),
+        )
+        val live = caps(altSettings = listOf(alt16, alt24))
+        val saved = PersistedPcmCapabilities.from(
+            capabilities = live,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+            appVersionCode = 320,
+            descriptorSignature = "deadbeef12345678",
+        )
+            .withConfirmedExactPcm(rate = 44_100, sourceBits = 16, negotiatedBits = 24)
+            .withConfirmedExactPcm(rate = 96_000, sourceBits = 24, negotiatedBits = 32)
+            .withConfirmedExactPcm(rate = 384_000, sourceBits = 16, negotiatedBits = 16)
+
+        val decoded = PersistedPcmCapabilities.decode(saved.encode())!!
+        assertEquals(saved, decoded)
+        assertEquals(24, decoded.preferredWireDepth(44_100, 16))
+        assertEquals(32, decoded.preferredWireDepth(96_000, 24))
+        assertNull(decoded.preferredWireDepth(384_000, 16))
+
+        // Exact parity with live DacCapabilities; rate confirmed at 16-bit stays UNCERTAIN at 24-bit.
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 96_000, 2, 24))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 48_000, 1, 16))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 384_000, 2, 16))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(decoded, 384_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(decoded, 768_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNSUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 96_000, 2, 32))
+
+        // Direct confirmation at native depth or mid-stream failure clears a prior wider preference.
+        val cleared = decoded.withConfirmedExactPcm(rate = 44_100, sourceBits = 16, negotiatedBits = 16)
+        assertNull(cleared.preferredWireDepth(44_100, 16))
+        val afterFault = decoded.withoutPreferredWireDepth(rate = 96_000, sourceBits = 24, matchingBits = 32)
+        assertNull(afterFault.preferredWireDepth(96_000, 24))
+        assertEquals(24, afterFault.preferredWireDepth(44_100, 16))
+
+        // Descriptor signature or compatibility mismatch drops prior merged preferences cleanly.
+        val afterUacSwitch = PersistedPcmCapabilities.from(
+            capabilities = live,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+            appVersionCode = 320,
+            descriptorSignature = "0000111122223333",
+            existing = decoded,
+        )
+        assertTrue(afterUacSwitch.confirmedPcm.isEmpty())
+        assertTrue(afterUacSwitch.preferredWireDepths.isEmpty())
+
+        // Corrupt or unknown schema fails open to null.
+        assertNull(PersistedPcmCapabilities.decode(""))
+        assertNull(PersistedPcmCapabilities.decode("v=99;uac=V2;pcm=1"))
+        assertNull(PersistedPcmCapabilities.decode("corrupt"))
+    }
+
+    @Test
+    fun orderExactPcmDepthsPrioritizesSavedWinnerOnNormalOpenAndTriesOthersOnRetry() {
+        val available = listOf(16, 24, 32)
+        // Normal open with saved 24-bit winner for 16-bit track: 24 first, 16 & 32 stay as fallbacks.
+        assertEquals(
+            listOf(24, 16, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = 24),
+        )
+        // Normal open with saved 32-bit winner for 16-bit or 24-bit track.
+        assertEquals(
+            listOf(32, 16, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = 32),
+        )
+        assertEquals(
+            listOf(32, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 24, preferWiderContainer = false, preferredDepth = 32),
+        )
+        // Retry after a failure deprioritizes the saved depth so untested depths run first.
+        assertEquals(
+            listOf(32, 16, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = true, preferredDepth = 24),
+        )
+        assertEquals(
+            listOf(24, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 24, preferWiderContainer = true, preferredDepth = 32),
+        )
+        // No saved preference preserves default ascending (normal) / descending (retry).
+        assertEquals(
+            listOf(16, 24, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = null),
+        )
+        assertEquals(
+            listOf(32, 24, 16),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = true, preferredDepth = null),
+        )
+    }
 }

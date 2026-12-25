@@ -19,6 +19,7 @@ import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.FailureKind
 import com.music.bitchord.playback.audio.bitperfect.HardwareVolumeSnapshot
 import com.music.bitchord.playback.audio.bitperfect.OutputDiagnostics
+import dev.usbdac.AltFormat
 import dev.usbdac.AsyncFallbackPolicy
 import dev.usbdac.ClockReadbackPolicy
 import dev.usbdac.DacCapabilities
@@ -33,8 +34,10 @@ import dev.usbdac.HandBack
 import dev.usbdac.PendingUsbConfigurationRestore
 import dev.usbdac.PlaybackConfigurationFallback
 import dev.usbdac.QuirkPolicy
+import dev.usbdac.RateRange
 import dev.usbdac.StartupVolume
 import dev.usbdac.StreamRequest
+import dev.usbdac.UacVersion
 import dev.usbdac.UsbDac
 import dev.usbdac.UsbHostHandBack
 import dev.usbdac.UsbQueueProfile
@@ -121,6 +124,243 @@ internal data class PersistedDsdCapabilities(
             }
             if (!sawChannels) return null
             return PersistedDsdCapabilities(channels, nativeRates, dopMax, compat, explicitDop)
+        }
+    }
+}
+
+/** Compact PCM alternate setting summary persisted across cold attaches and restarts. */
+internal data class PersistedPcmAlt(
+    val channels: Int,
+    val validBits: Int,
+    val sampleRates: Set<Int>,
+    val rateRanges: List<RateRange>,
+)
+
+/**
+ * Positive-only per-DAC PCM capability summary persisted across cold attaches and restarts.
+ * Never stores failures or rate refusals; invalidated automatically on compatibility mode,
+ * app version, or USB interface descriptor changes.
+ */
+internal data class PersistedPcmCapabilities(
+    val uacVersion: UacVersion,
+    val supportsPcm: Boolean,
+    val alts: List<PersistedPcmAlt>,
+    val confirmedPcm: Set<String> = emptySet(),
+    val preferredWireDepths: Map<String, Int> = emptyMap(),
+    val descriptorSignature: String = "",
+    val compatibilityMode: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD,
+    val appVersionCode: Int = BuildConfig.VERSION_CODE,
+) {
+    fun preferredWireDepth(rate: Int, sourceBits: Int): Int? =
+        preferredWireDepths["$rate:$sourceBits"]?.takeIf { it >= sourceBits }
+
+    fun withConfirmedExactPcm(rate: Int, sourceBits: Int, negotiatedBits: Int): PersistedPcmCapabilities {
+        if (rate <= 0 || sourceBits <= 0) return this
+        val normalized = normalizeDepth(negotiatedBits)
+        val key = "$rate:$sourceBits"
+        val nextConfirmed = LinkedHashSet<String>(confirmedPcm.size + 1).apply {
+            addAll(confirmedPcm)
+            remove(key)
+            add(key)
+            while (size > MAX_REMEMBERED_ENTRIES) remove(first())
+        }
+        val nextPreferred = LinkedHashMap<String, Int>(preferredWireDepths.size + 1).apply {
+            putAll(preferredWireDepths)
+            remove(key)
+            if (normalized > sourceBits) {
+                put(key, normalized)
+                while (size > MAX_REMEMBERED_ENTRIES) remove(keys.first())
+            }
+        }
+        return copy(confirmedPcm = nextConfirmed, preferredWireDepths = nextPreferred)
+    }
+
+    fun withoutPreferredWireDepth(rate: Int, sourceBits: Int, matchingBits: Int? = null): PersistedPcmCapabilities {
+        val key = "$rate:$sourceBits"
+        val current = preferredWireDepths[key] ?: return this
+        if (matchingBits != null && current != normalizeDepth(matchingBits)) return this
+        val nextPreferred = LinkedHashMap(preferredWireDepths).apply { remove(key) }
+        return copy(preferredWireDepths = nextPreferred)
+    }
+
+    fun encode(): String = buildString {
+        append("v=").append(SCHEMA_VERSION)
+        append(";app=").append(appVersionCode)
+        append(";uac=").append(uacVersion.name)
+        append(";pcm=").append(if (supportsPcm) '1' else '0')
+        append(";compat=").append(compatibilityMode.name)
+        if (descriptorSignature.isNotEmpty()) append(";sig=").append(descriptorSignature)
+        if (alts.isNotEmpty()) {
+            append(";alts=")
+            append(
+                alts.joinToString("|") { alt ->
+                    val rates = alt.sampleRates.sorted().joinToString(",")
+                    val ranges = alt.rateRanges.joinToString(",") { "${it.minHz}-${it.maxHz}-${it.stepHz}" }
+                    "${alt.channels}:${alt.validBits}:$rates:$ranges"
+                },
+            )
+        }
+        if (confirmedPcm.isNotEmpty()) {
+            // Preserve insertion/recency order so the 32-entry cap evicts oldest entries.
+            append(";ok=").append(confirmedPcm.joinToString(","))
+        }
+        if (preferredWireDepths.isNotEmpty()) {
+            append(";pref=").append(
+                preferredWireDepths.entries.joinToString(",") { "${it.key}=${it.value}" },
+            )
+        }
+    }
+
+    companion object {
+        private const val SCHEMA_VERSION = 1
+        internal const val MAX_REMEMBERED_ENTRIES = 32
+
+        private fun normalizeDepth(bits: Int): Int = when {
+            bits <= 16 -> 16
+            bits <= 24 -> 24
+            else -> 32
+        }
+
+        fun from(
+            capabilities: DacCapabilities,
+            compatibilityMode: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD,
+            appVersionCode: Int = BuildConfig.VERSION_CODE,
+            descriptorSignature: String = "",
+            existing: PersistedPcmCapabilities? = null,
+        ): PersistedPcmCapabilities {
+            val matchingExisting = existing?.takeIf {
+                it.compatibilityMode == compatibilityMode &&
+                    it.appVersionCode == appVersionCode &&
+                    it.descriptorSignature == descriptorSignature
+            }
+            val alts = capabilities.altSettings
+                .filter { alt ->
+                    (alt.format == AltFormat.PCM || alt.format == AltFormat.PCM_FLOAT32) &&
+                        alt.channels in 1..2 &&
+                        alt.validBits > 0
+                }
+                .map { alt ->
+                    PersistedPcmAlt(
+                        channels = alt.channels,
+                        validBits = alt.validBits,
+                        sampleRates = alt.sampleRates.filter { it > 0 }.toSet(),
+                        rateRanges = alt.rateRanges.filter { it.minHz > 0 && it.maxHz >= it.minHz },
+                    )
+                }
+                .distinct()
+            return PersistedPcmCapabilities(
+                uacVersion = capabilities.uacVersion,
+                supportsPcm = capabilities.supportsPcm,
+                alts = alts,
+                confirmedPcm = matchingExisting?.confirmedPcm.orEmpty(),
+                preferredWireDepths = matchingExisting?.preferredWireDepths.orEmpty(),
+                descriptorSignature = descriptorSignature,
+                compatibilityMode = compatibilityMode,
+                appVersionCode = appVersionCode,
+            )
+        }
+
+        fun decode(encoded: String?): PersistedPcmCapabilities? {
+            if (encoded.isNullOrBlank()) return null
+            var version = 0
+            var appVersionCode = 0
+            var uacVersion: UacVersion? = null
+            var supportsPcm: Boolean? = null
+            var compat = UsbCompatibilityMode.STANDARD
+            var sig = ""
+            var alts: List<PersistedPcmAlt> = emptyList()
+            var confirmedPcm: Set<String> = emptySet()
+            var preferredDepths: Map<String, Int> = emptyMap()
+            for (part in encoded.split(';')) {
+                when {
+                    part.startsWith("v=") -> version = part.substringAfter("v=").toIntOrNull() ?: return null
+                    part.startsWith("app=") -> appVersionCode = part.substringAfter("app=").toIntOrNull() ?: return null
+                    part.startsWith("uac=") -> {
+                        uacVersion = UacVersion.entries.firstOrNull { it.name == part.substringAfter("uac=") }
+                            ?: return null
+                    }
+                    part.startsWith("pcm=") -> {
+                        supportsPcm = when (part.substringAfter("pcm=")) {
+                            "1" -> true
+                            "0" -> false
+                            else -> return null
+                        }
+                    }
+                    part.startsWith("compat=") -> {
+                        compat = UsbCompatibilityMode.entries.firstOrNull { it.name == part.substringAfter("compat=") }
+                            ?: return null
+                    }
+                    part.startsWith("sig=") -> sig = part.substringAfter("sig=")
+                    part.startsWith("alts=") -> {
+                        val rawAlts = part.substringAfter("alts=")
+                        if (rawAlts.isNotEmpty()) {
+                            val parsed = ArrayList<PersistedPcmAlt>()
+                            for (altToken in rawAlts.split('|')) {
+                                val cols = altToken.split(':')
+                                if (cols.size != 4) return null
+                                val ch = cols[0].toIntOrNull()?.takeIf { it in 1..2 } ?: return null
+                                val bits = cols[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+                                val rates = if (cols[2].isEmpty()) {
+                                    emptySet()
+                                } else {
+                                    cols[2].split(',').mapNotNullTo(LinkedHashSet()) { it.toIntOrNull()?.takeIf { r -> r > 0 } }
+                                }
+                                val ranges = if (cols[3].isEmpty()) {
+                                    emptyList()
+                                } else {
+                                    cols[3].split(',').mapNotNull { token ->
+                                        val r = token.split('-')
+                                        if (r.size != 3) return@mapNotNull null
+                                        val minHz = r[0].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                                        val maxHz = r[1].toIntOrNull()?.takeIf { it >= minHz } ?: return@mapNotNull null
+                                        val stepHz = r[2].toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
+                                        RateRange(minHz, maxHz, stepHz)
+                                    }
+                                }
+                                parsed += PersistedPcmAlt(ch, bits, rates, ranges)
+                            }
+                            alts = parsed
+                        }
+                    }
+                    part.startsWith("ok=") -> {
+                        val set = LinkedHashSet<String>()
+                        for (token in part.substringAfter("ok=").split(',')) {
+                            val parts = token.split(':')
+                            if (parts.size != 2) continue
+                            val r = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: continue
+                            val b = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: continue
+                            set += "$r:$b"
+                        }
+                        confirmedPcm = set
+                    }
+                    part.startsWith("pref=") -> {
+                        val map = LinkedHashMap<String, Int>()
+                        for (entry in part.substringAfter("pref=").split(',')) {
+                            val eq = entry.indexOf('=')
+                            if (eq <= 0) continue
+                            val key = entry.substring(0, eq)
+                            val keyParts = key.split(':')
+                            if (keyParts.size != 2) continue
+                            val rate = keyParts[0].toIntOrNull()?.takeIf { it > 0 } ?: continue
+                            val srcBits = keyParts[1].toIntOrNull()?.takeIf { it > 0 } ?: continue
+                            val wireBits = entry.substring(eq + 1).toIntOrNull()?.takeIf { it >= srcBits } ?: continue
+                            map["$rate:$srcBits"] = normalizeDepth(wireBits)
+                        }
+                        preferredDepths = map
+                    }
+                }
+            }
+            if (version != SCHEMA_VERSION || uacVersion == null || supportsPcm == null) return null
+            return PersistedPcmCapabilities(
+                uacVersion = uacVersion,
+                supportsPcm = supportsPcm,
+                alts = alts,
+                confirmedPcm = confirmedPcm,
+                preferredWireDepths = preferredDepths,
+                descriptorSignature = sig,
+                compatibilityMode = compat,
+                appVersionCode = appVersionCode,
+            )
         }
     }
 }
@@ -731,7 +971,7 @@ internal object UsbdacSessionHost {
     /**
      * Evaluates whether [capabilities] explicitly support ([ExactPcmSupport.SUPPORTED]),
      * optimistically warrant trying ([ExactPcmSupport.UNCERTAIN], e.g. untried UAC3 legacy
-     * fallback or empty dynamic UAC2 rate lists), or rule out ([ExactPcmSupport.UNSUPPORTED])
+     * fallback or unlisted UAC2/3 rates), or rule out ([ExactPcmSupport.UNSUPPORTED])
      * an exact PCM stream for ([rate], [channels], [sourceBits]).
      */
     fun supportsExactPcmState(
@@ -740,12 +980,59 @@ internal object UsbdacSessionHost {
         channels: Int,
         sourceBits: Int,
         allowUac3LegacyFallback: Boolean = false,
+        confirmedPcm: Set<String> = emptySet(),
+    ): ExactPcmSupport {
+        val alts = capabilities.altSettings
+            .filter { alt ->
+                (alt.format == AltFormat.PCM || alt.format == AltFormat.PCM_FLOAT32) &&
+                    alt.channels in 1..2 &&
+                    alt.validBits > 0
+            }
+            .map { PersistedPcmAlt(it.channels, it.validBits, it.sampleRates.toSet(), it.rateRanges) }
+        return supportsExactPcmState(
+            uacVersion = capabilities.uacVersion,
+            supportsPcm = capabilities.supportsPcm,
+            alts = alts,
+            confirmedPcm = confirmedPcm,
+            rate = rate,
+            channels = channels,
+            sourceBits = sourceBits,
+            allowUac3LegacyFallback = allowUac3LegacyFallback,
+        )
+    }
+
+    /** Evaluates persisted positive-only PCM capabilities on cold start before a live session opens. */
+    fun supportsExactPcmState(
+        capabilities: PersistedPcmCapabilities,
+        rate: Int,
+        channels: Int,
+        sourceBits: Int,
+        allowUac3LegacyFallback: Boolean = false,
+    ): ExactPcmSupport = supportsExactPcmState(
+        uacVersion = capabilities.uacVersion,
+        supportsPcm = capabilities.supportsPcm,
+        alts = capabilities.alts,
+        confirmedPcm = capabilities.confirmedPcm,
+        rate = rate,
+        channels = channels,
+        sourceBits = sourceBits,
+        allowUac3LegacyFallback = allowUac3LegacyFallback,
+    )
+
+    private fun supportsExactPcmState(
+        uacVersion: UacVersion,
+        supportsPcm: Boolean,
+        alts: List<PersistedPcmAlt>,
+        confirmedPcm: Set<String>,
+        rate: Int,
+        channels: Int,
+        sourceBits: Int,
+        allowUac3LegacyFallback: Boolean,
     ): ExactPcmSupport {
         if (channels !in 1..2) return ExactPcmSupport.UNSUPPORTED
-        if (capabilities.supportsPcm) {
-            val matchingAlts = capabilities.altSettings.filter { alt ->
-                (alt.format == dev.usbdac.AltFormat.PCM || alt.format == dev.usbdac.AltFormat.PCM_FLOAT32) &&
-                    (alt.channels == channels || (channels == 1 && alt.channels == 2)) &&
+        if (supportsPcm) {
+            val matchingAlts = alts.filter { alt ->
+                (alt.channels == channels || (channels == 1 && alt.channels == 2)) &&
                     alt.validBits >= sourceBits
             }
             if (matchingAlts.any { alt ->
@@ -756,13 +1043,23 @@ internal object UsbdacSessionHost {
             ) {
                 return ExactPcmSupport.SUPPORTED
             }
+            if (matchingAlts.isNotEmpty() && confirmedPcm.any { key ->
+                    val colon = key.indexOf(':')
+                    if (colon <= 0) return@any false
+                    val confirmedRate = key.substring(0, colon).toIntOrNull() ?: return@any false
+                    val confirmedBits = key.substring(colon + 1).toIntOrNull() ?: return@any false
+                    confirmedRate == rate && confirmedBits >= sourceBits
+                }
+            ) {
+                return ExactPcmSupport.SUPPORTED
+            }
             if (matchingAlts.isNotEmpty()) {
                 // UAC2/3 DACs can expose additional rates via live clock-range queries or
                 // alternate selectors that static descriptors omit; let live negotiation decide.
                 return ExactPcmSupport.UNCERTAIN
             }
         }
-        if (capabilities.uacVersion == dev.usbdac.UacVersion.V3 && allowUac3LegacyFallback) {
+        if (uacVersion == UacVersion.V3 && allowUac3LegacyFallback) {
             return ExactPcmSupport.UNCERTAIN
         }
         return ExactPcmSupport.UNSUPPORTED
