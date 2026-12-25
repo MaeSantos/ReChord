@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Accedi al tuo account Google per vedere i brani che ti piacciono, le playlist e la cronologia di YouTube Music.</string>
     <string name="new_playlist">Nuova playlist</string>
     <string name="on_device">Sul dispositivo</string>
+    <string name="local_artists">Artisti locali</string>
     <string name="personalized_recommendations">Ricevi consigli personalizzati per te</string>
     <string name="pinned">Fissato</string>
     <string name="play_next">Riproduci dopo</string>

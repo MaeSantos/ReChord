@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Inicia sesión en tu cuenta de Google para ver tus canciones favoritas, playlists e historial de YouTube Music.</string>
     <string name="new_playlist">Nueva lista</string>
     <string name="on_device">En el dispositivo</string>
+    <string name="local_artists">Artistas locales</string>
     <string name="personalized_recommendations">Recibe recomendaciones personalizadas</string>
     <string name="pinned">Fijado</string>
     <string name="play_next">Reproducir después</string>

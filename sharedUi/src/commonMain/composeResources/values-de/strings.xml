@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Melde dich mit deinem Google-Konto an, um deine gelikten Songs, Playlists und den YouTube-Music-Verlauf zu sehen.</string>
     <string name="new_playlist">Neue Playlist</string>
     <string name="on_device">Auf dem Gerät</string>
+    <string name="local_artists">Lokale Künstler</string>
     <string name="personalized_recommendations">Erhalte personalisierte Empfehlungen</string>
     <string name="pinned">Angeheftet</string>
     <string name="play_next">Als Nächstes wiedergeben</string>

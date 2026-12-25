@@ -126,6 +126,8 @@ fun LibraryScreen(
      * whole. Left off the page entirely while there are none.
      */
     deviceItems: List<ShelfItem>,
+    /** Favorited Local Music artists pinned to the Library. Omitted when empty. */
+    favoriteLocalArtists: List<ShelfItem> = emptyList(),
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
     /** Purely Local mode hides online YouTube Music shelves and sign-in prompts. */
@@ -133,6 +135,7 @@ fun LibraryScreen(
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
+    val localArtistsTitle = stringResource(Res.string.local_artists)
     com.music.bitchord.ui.components.ProvideShimmerClock(active = !localOnly && signedIn && state is UiState.Loading) {
     PullToRefresh(
         refreshing = refreshing,
@@ -167,6 +170,17 @@ fun LibraryScreen(
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onShowAll = { onShowAll(onDeviceShelf) },
+                    )
+                }
+            }
+            if (favoriteLocalArtists.isNotEmpty()) {
+                item(key = "shelf:local_artists") {
+                    val localArtistsShelf = HomeShelf(title = localArtistsTitle, items = favoriteLocalArtists)
+                    LibraryGridShelf(
+                        shelf = localArtistsShelf,
+                        onItemClick = onShelfItemClick,
+                        onItemLongPress = onShelfItemLongPress,
+                        onShowAll = { onShowAll(localArtistsShelf) },
                     )
                 }
             }

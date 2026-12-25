@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">登录 Google 账号即可查看你喜欢的歌曲、播放列表和 YouTube Music 历史记录。</string>
     <string name="new_playlist">新建播放列表</string>
     <string name="on_device">设备内</string>
+    <string name="local_artists">本地艺人</string>
     <string name="personalized_recommendations">获取个性化推荐</string>
     <string name="pinned">已固定</string>
     <string name="play_next">下一首播放</string>

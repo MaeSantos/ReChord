@@ -12,8 +12,12 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.SecureDnsMode
+import com.music.bitchord.data.parseFavoriteLocalArtists
+import com.music.bitchord.data.serializeFavoriteLocalArtists
+import com.music.bitchord.data.toggleFavoriteLocalArtistList
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -1148,6 +1152,9 @@ object AppSettings {
     /** How many playlists [pinnedPlaylists] can hold at once. */
     const val MAX_PINNED_PLAYLISTS = 5
 
+    /** Local Music artists & album artists favorited by the user, newest first. */
+    val favoriteLocalArtists = MutableStateFlow<List<FavoriteLocalArtist>>(emptyList())
+
     // ── Scrobbling ──────────────────────────────────────────────────────
 
     /** One release gate shared by the settings UI and the playback service. */
@@ -1819,6 +1826,7 @@ object AppSettings {
             jellyfinUserId.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
+        favoriteLocalArtists.value = readFavoriteLocalArtists()
         val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
         val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
         val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
@@ -3820,6 +3828,27 @@ object AppSettings {
         return stored.split(",").filter { it.isNotBlank() }
     }
 
+    /**
+     * Toggles [artist] in [favoriteLocalArtists], returning whether it is favorited afterwards.
+     * Persisted in [AppSettings] so favorites work offline and are included in backups.
+     */
+    fun toggleFavoriteLocalArtist(artist: FavoriteLocalArtist): Boolean {
+        val current = favoriteLocalArtists.value
+        val updated = toggleFavoriteLocalArtistList(current, artist)
+        if (updated === current) return current.any { it.browseId == artist.browseId.trim() }
+        favoriteLocalArtists.value = updated
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_FAVORITE_LOCAL_ARTISTS, serializeFavoriteLocalArtists(updated)).apply()
+        }
+        return updated.any { it.browseId == artist.browseId.trim() }
+    }
+
+    fun isFavoriteLocalArtist(browseId: String): Boolean =
+        favoriteLocalArtists.value.any { it.browseId == browseId }
+
+    private fun readFavoriteLocalArtists(): List<FavoriteLocalArtist> =
+        parseFavoriteLocalArtists(prefs.getString(KEY_FAVORITE_LOCAL_ARTISTS, null))
+
     /** Forgets the account: token and cached profile. */
     fun clearDiscordAccount() {
         setDiscordToken("")
@@ -4156,6 +4185,7 @@ object AppSettings {
     private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
     private const val KEY_JELLYFIN_DEVICE_ID = "jellyfin_device_id"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
+    private const val KEY_FAVORITE_LOCAL_ARTISTS = "favorite_local_artists_json"
 
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"

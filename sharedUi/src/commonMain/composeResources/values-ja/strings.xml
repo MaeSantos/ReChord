@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Googleアカウントにログインすると、高評価した曲、プレイリスト、YouTube Musicの履歴が表示されます。</string>
     <string name="new_playlist">新しいプレイリスト</string>
     <string name="on_device">デバイス内</string>
+    <string name="local_artists">ローカルアーティスト</string>
     <string name="personalized_recommendations">あなたに合わせたおすすめを受け取る</string>
     <string name="pinned">ピン留め済み</string>
     <string name="play_next">次に再生</string>
