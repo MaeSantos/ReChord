@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Inicia sesión en tu cuenta de Google para ver tus canciones favoritas, playlists e historial de YouTube Music.</string>
     <string name="new_playlist">Nueva lista</string>
     <string name="on_device">En el dispositivo</string>
+    <string name="local_artists">Artistas locales</string>
     <string name="personalized_recommendations">Recibe recomendaciones personalizadas</string>
     <string name="pinned">Fijado</string>
     <string name="play_next">Reproducir después</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">Se aplica a todas las canciones sin reemplazar los ajustes por canción</string>
     <string name="lyrics_offset_global_combined">Todas %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Esta canción %1$s · Total %2$s</string>
+    <string name="automix_phase_looping_beat">Repitiendo ritmo</string>
+    <string name="automix_phase_ramping_tempo">Ajustando tempo</string>
+    <string name="automix_phase_ramping_tempo_bpm">Tempo %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">Sincronizando ritmo</string>
+    <string name="automix_phase_filter_sweep">Barrido de filtro</string>
+    <string name="automix_phase_swapping_bass">Cambiando graves</string>
+    <string name="automix_phase_clearing_vocals">Despejando voces</string>
+    <string name="automix_phase_leveling_volume">Igualando volumen</string>
+    <string name="automix_phase_blending">Mezclando suavemente</string>
+    <string name="automix_phase_handing_over">Pasando al siguiente</string>
+    <string name="automix_status_analyzing">Analizando canciones…</string>
+    <string name="automix_status_next">Próxima mezcla</string>
+    <string name="automix_status_next_bpm">Próxima mezcla · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">Beatmatch</string>
+    <string name="automix_chip_bass_swap">Graves</string>
+    <string name="automix_chip_filter">Filtro</string>
+    <string name="automix_chip_loudness">Volumen</string>
+    <string name="automix_chip_key_match">Tonalidad</string>
+    <string name="stop_after_badge">Detener tras</string>
+    <string name="stopping_after_this_song">Se detendrá tras esta canción</string>
+    <string name="stopping_after_track">Se detendrá tras %1$s</string>
+    <string name="cancel_stop_after">Cancelar detención tras pista</string>
 </resources>

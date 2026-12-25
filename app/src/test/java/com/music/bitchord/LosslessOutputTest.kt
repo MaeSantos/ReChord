@@ -83,4 +83,20 @@ class LosslessOutputTest {
         assertFalse(state.capable)
         assertTrue(state.bluetoothCodecUnknown)
     }
+
+    @Test
+    fun `dock sinks from USB-C chargers do not count as cabled lossless output`() {
+        val digitalDock = LosslessOutput.decide(
+            outputTypes = setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_DOCK),
+            bluetoothCodec = null,
+            bluetoothActive = false,
+        )
+        val analogDock = LosslessOutput.decide(
+            outputTypes = setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 31),
+            bluetoothCodec = null,
+            bluetoothActive = false,
+        )
+        assertFalse(digitalDock.capable)
+        assertFalse(analogDock.capable)
+    }
 }

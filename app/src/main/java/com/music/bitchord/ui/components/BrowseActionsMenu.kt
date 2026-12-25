@@ -133,6 +133,8 @@ fun BrowseActionsMenu(
      */
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    isFavoriteLocalArtist: Boolean = false,
+    onToggleFavoriteLocalArtist: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null,
     /**
      * Opens the reorder page for one of the account's own playlists — set
@@ -305,6 +307,13 @@ fun BrowseActionsMenu(
                 ActionRow(
                     SfIcons.Pin,
                     stringResource(if (isPinned) R.string.unpin else R.string.pin),
+                    onClick = it,
+                )
+            }
+            onToggleFavoriteLocalArtist?.let {
+                ActionRow(
+                    if (isFavoriteLocalArtist) SfIcons.StarFill else SfIcons.Star,
+                    stringResource(if (isFavoriteLocalArtist) R.string.remove_from_library else R.string.add_to_library),
                     onClick = it,
                 )
             }

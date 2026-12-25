@@ -124,6 +124,7 @@
     <string name="library_sign_in_description">Sign in to your Google account to see your liked songs, playlists, and YouTube Music history.</string>
     <string name="new_playlist">New playlist</string>
     <string name="on_device">On Device</string>
+    <string name="local_artists">Local Artists</string>
     <string name="personalized_recommendations">Get personalized recommendations for you</string>
     <string name="pinned">Pinned</string>
     <string name="play_next">Play next</string>
@@ -368,4 +369,26 @@
     <string name="lyrics_offset_global_description">Applies to all songs without replacing per-song adjustments</string>
     <string name="lyrics_offset_global_combined">All songs %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">This song %1$s · Total %2$s</string>
+    <string name="automix_phase_looping_beat">Looping beat</string>
+    <string name="automix_phase_ramping_tempo">Ramping tempo</string>
+    <string name="automix_phase_ramping_tempo_bpm">Ramping %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">Beatmatching</string>
+    <string name="automix_phase_filter_sweep">Filter sweep</string>
+    <string name="automix_phase_swapping_bass">Swapping bass</string>
+    <string name="automix_phase_clearing_vocals">Clearing vocals</string>
+    <string name="automix_phase_leveling_volume">Leveling volume</string>
+    <string name="automix_phase_blending">Blending smoothly</string>
+    <string name="automix_phase_handing_over">Handing over</string>
+    <string name="automix_status_analyzing">Analyzing tracks…</string>
+    <string name="automix_status_next">Upcoming mix</string>
+    <string name="automix_status_next_bpm">Upcoming mix · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">Beatmatch</string>
+    <string name="automix_chip_bass_swap">Bass Swap</string>
+    <string name="automix_chip_filter">Filter</string>
+    <string name="automix_chip_loudness">Loudness</string>
+    <string name="automix_chip_key_match">Key Match</string>
+    <string name="stop_after_badge">Stop after</string>
+    <string name="stopping_after_this_song">Stopping after this song</string>
+    <string name="stopping_after_track">Stopping after %1$s</string>
+    <string name="cancel_stop_after">Cancel stop after track</string>
 </resources>

@@ -84,6 +84,12 @@ internal class UsbdacDirectTransport private constructor(
     private val keepAliveSpeaker: AudioDeviceInfo?,
     private val sessionWorkerTids: IntArray = intArrayOf(),
     streamWorkerTids: IntArray = intArrayOf(),
+    /** Source format & negotiation facts used once audio proves advancing (never saved on open alone). */
+    val sourceRateHz: Int = format.sampleRate,
+    val sourceBits: Int = format.validBits,
+    val isConverted: Boolean = false,
+    /** Exact `StreamRequest.pcm` bit depth (`16`/`24`/`32`) that succeeded during negotiation. */
+    val negotiatedRequestBits: Int = normalizePcmBitDepth(format.validBits),
 ) : BitPerfectTransport {
 
     private val workerTids: IntArray = (sessionWorkerTids + streamWorkerTids).filter { it > 0 }.distinct().toIntArray()
@@ -92,6 +98,7 @@ internal class UsbdacDirectTransport private constructor(
         softwareVolumePreference && dsdMode == DsdTransportMode.NONE && session.volume?.available != true
 
     val capabilities: DacCapabilities get() = session.capabilities
+    val compatibilityMode: com.music.bitchord.data.settings.UsbCompatibilityMode get() = options.compatibilityMode
     val setupLabel: String get() = UsbdacTelemetry.openDiagnosticDetail(session.capabilities.uacVersion, format)
 
     override val driver = BitPerfectDriver.USB_DIRECT
@@ -140,10 +147,6 @@ internal class UsbdacDirectTransport private constructor(
         } else {
             1f
         }
-
-    /** If non-null, override DAC volume to this fraction before closing with HandBack.KEEP. */
-    @Volatile
-    var releaseLevel: Float? = null
 
     private val openedAtMs: Long = SystemClock.elapsedRealtime()
     override val streamElapsedMs: Long
@@ -271,13 +274,13 @@ internal class UsbdacDirectTransport private constructor(
         if (frameBytes <= 0 || buffer.remaining() % frameBytes != 0) {
             return WriteResult.Failed(TransportFailure(FailureKind.PROTOCOL, "Unaligned USB audio write"))
         }
-        val toOffer = minOf(buffer.remaining(), MAX_WRITE_BYTES)
-            .let { (it / frameBytes) * frameBytes }
-        if (toOffer == 0) return WriteResult.Backpressure
-
-        val slice = buffer.duplicate()
-        slice.limit(slice.position() + toOffer)
         val writtenBytes = try {
+            val writable = output.writableBytes.coerceAtLeast(0)
+            val toOffer = minOf(buffer.remaining(), writable, MAX_WRITE_BYTES)
+                .let { (it / frameBytes) * frameBytes }
+            if (toOffer == 0) return WriteResult.Backpressure
+            val slice = buffer.duplicate()
+            slice.limit(slice.position() + toOffer)
             val staging = nativeDsdStaging
             if (staging != null) {
                 writeNativeDsdWordAligned(slice, staging)
@@ -520,6 +523,7 @@ internal class UsbdacDirectTransport private constructor(
         convert: Boolean,
         dsdBitRate: Int? = null,
         requestedDsdMode: DsdTransportMode = DsdTransportMode.NONE,
+        preferredDepth: Int? = null,
         savedLevel: ((VolumeKind) -> Float?)? = null,
     ): UsbdacDirectTransport {
         check(parked && !closed && !detached) { "USB DAC is not parked" }
@@ -540,8 +544,9 @@ internal class UsbdacDirectTransport private constructor(
                 usbIds = usbIds,
                 options = options,
                 keepAliveSpeaker = keepAliveSpeaker,
-                preNegotiatedFormat = null,
+                preNegotiated = null,
                 preferWiderContainer = false,
+                preferredDepth = preferredDepth,
                 sessionWorkerTids = sessionWorkerTids,
                 restoreLateHardwareVolume = if (!hadHwVolBefore && savedLevel != null) {
                     { restoreHardwareVolumeIfAvailable(session, usbDeviceId, savedLevel) }
@@ -556,7 +561,6 @@ internal class UsbdacDirectTransport private constructor(
             eventScope.cancel()
             throw error
         }
-        opened.releaseLevel = releaseLevel
         // Ownership of `session` transferred to the new transport instance.
         closed = true
         parked = false
@@ -579,22 +583,23 @@ internal class UsbdacDirectTransport private constructor(
         val handBack = if (detached || session.state.value == DacState.LOST) {
             HandBack.KEEP
         } else {
-            val safeRelease = releaseLevel
             val vol = session.volume
-            if (safeRelease != null && vol != null && vol.available) {
-                runCatching {
-                    val targetDb = DacVolume.dbOf(
-                        UsbdacSessionHost.snapshotOf(vol) ?: return@runCatching,
-                        safeRelease,
-                    )
-                    vol.applyInitialHandoff(targetDb, muted = false)
-                }
-                HandBack.KEEP
+            if (vol != null && vol.available) {
+                val openedUnity = runCatching {
+                    val snap = UsbdacSessionHost.snapshotOf(vol) ?: return@runCatching false
+                    if (!snap.minDb.isFinite() || !snap.maxDb.isFinite() || snap.maxDb < snap.minDb) {
+                        return@runCatching false
+                    }
+                    val targetDb = handBackUnityDb(snap)
+                    val applied = vol.applyInitialHandoff(targetDb, muted = false)
+                    isHandBackUnityConfirmed(snap, targetDb, applied.db, vol.hasMute, applied.muted)
+                }.getOrDefault(false)
+                if (openedUnity) HandBack.KEEP else HandBack.RESTORE_ORIGINAL
             } else {
                 HandBack.RESTORE_ORIGINAL
             }
         }
-        runCatching { session.close(handBack) }
+        runCatching { UsbdacSessionHost.closeSessionTracked(usbDeviceId, session, handBack) }
             .onFailure { Log.w(TAG, "USB session close failed", it) }
         // Per usbdac support-diagnostics contract, read feedbackTraceJson() after close() completes.
         val faulted = failure != null || detached || session.state.value == DacState.LOST
@@ -630,7 +635,7 @@ internal class UsbdacDirectTransport private constructor(
             }
             is DacEvent.LostFrames -> {
                 val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, runCatching { stream.stats() }.getOrNull())
-                AppDiagnostics.recordUsb("USB lost frames: usb=$usbIds frames=${event.frames}$fb")
+                AppDiagnostics.recordUsb("USB lost frames: usb=$usbIds frames=${event.frames} elapsedMs=$streamElapsedMs$fb")
             }
             is DacEvent.FeedbackStale -> {
                 val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, runCatching { stream.stats() }.getOrNull())
@@ -697,20 +702,20 @@ internal class UsbdacDirectTransport private constructor(
                 UsbdacSilentKeepAlive.enableOnSchedulerStall(generation, keepAliveSpeaker)
             }
             AppDiagnostics.recordUsb(
-                "USB scheduler stall: usb=$usbIds gapsOver50ms=${stats.workerGapOver50ms} maxGapMs=${stats.maxWorkerGapUs / 1_000L}",
+                "USB scheduler stall: usb=$usbIds gapsOver50ms=${stats.workerGapOver50ms} maxGapMs=${stats.maxWorkerGapUs / 1_000L} elapsedMs=$streamElapsedMs",
             )
         }
         if (shouldReportUsbUnderruns(stats.underruns, lastReportedUnderruns)) {
             lastReportedUnderruns = stats.underruns
             val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, stats)
             AppDiagnostics.recordUsb(
-                "USB underruns: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} fbLocked=${stats.feedbackLocked}$fb",
+                "USB underruns: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} fbLocked=${stats.feedbackLocked} elapsedMs=$streamElapsedMs$fb",
             )
         }
         if (stats.lostFrames > lastReportedLost) {
             lastReportedLost = stats.lostFrames
             AppDiagnostics.recordUsb(
-                "USB frames lost total: usb=$usbIds lost=${stats.lostFrames} timeouts=${stats.urbTimeouts} short=${stats.shortPackets}",
+                "USB frames lost total: usb=$usbIds lost=${stats.lostFrames} timeouts=${stats.urbTimeouts} short=${stats.shortPackets} elapsedMs=$streamElapsedMs",
             )
         }
     }
@@ -744,6 +749,8 @@ internal class UsbdacDirectTransport private constructor(
         const val CANNOT_OPEN_MESSAGE = "usb_open_failed"
         const val RATE_NOT_OFFERED = "rate_not_offered"
         const val RETUNE_FAILED = "usb_retune_failed"
+        const val TRANSFER_FAILED = "transfer"
+        const val CLOCK_UNVERIFIED_MESSAGE = "clock_unverified"
 
         internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean {
             if (count < 3L) return false
@@ -759,6 +766,31 @@ internal class UsbdacDirectTransport private constructor(
 
         internal fun isSupportedPcmEncoding(encoding: StreamEncoding): Boolean =
             encoding == StreamEncoding.PCM || encoding == StreamEncoding.PCM_FLOAT32
+
+        /**
+         * Unity hardware hand-back level for Android when Direct USB closes: 0.0 dB
+         * (never positive boost above 0 dB), clamped inside the DAC's supported range.
+         */
+        internal fun handBackUnityDb(snap: HardwareVolumeSnapshot): Double =
+            minOf(snap.maxDb, 0.0).coerceAtLeast(snap.minDb)
+
+        /**
+         * Verifies that [dev.usbdac.DacVolume.applyInitialHandoff] actually reached [targetDb]
+         * (within one DAC step or 1 dB rounding tolerance) and left hardware mute cleared.
+         */
+        internal fun isHandBackUnityConfirmed(
+            snap: HardwareVolumeSnapshot,
+            targetDb: Double,
+            appliedDb: Double,
+            hasMute: Boolean,
+            appliedMuted: Boolean?,
+        ): Boolean {
+            if (!appliedDb.isFinite() || !targetDb.isFinite()) return false
+            val tolerance = maxOf(snap.stepDb.takeIf(Double::isFinite) ?: 0.0, 1.0)
+            if (appliedDb < targetDb - tolerance) return false
+            if (hasMute && appliedMuted == true) return false
+            return true
+        }
 
         internal fun safeRestoreDb(
             snap: HardwareVolumeSnapshot,
@@ -808,6 +840,7 @@ internal class UsbdacDirectTransport private constructor(
             dsdBitRate: Int? = null,
             requestedDsdMode: DsdTransportMode = DsdTransportMode.NONE,
             preferWiderContainer: Boolean = false,
+            preferredDepth: Int? = null,
         ): UsbdacDirectTransport {
             val isDsd = dsdBitRate != null && options.dsdMode != UsbDsdMode.PCM
             val effectiveSoftwareVol = softwareVolume && !isDsd
@@ -821,7 +854,7 @@ internal class UsbdacDirectTransport private constructor(
                 UsbdacHintSession.snapshotTaskIds(),
             )
             val usbIds = "${UsbdacTelemetry.hex4(device.vendorId)}:${UsbdacTelemetry.hex4(device.productId)}"
-            var preNegotiatedFormat: StreamFormat? = null
+            var preNegotiated: NegotiatedFormat? = null
             try {
                 val effectiveDsdMode = if (dsdBitRate != null) {
                     if (requestedDsdMode != DsdTransportMode.NONE) {
@@ -856,16 +889,19 @@ internal class UsbdacDirectTransport private constructor(
                             dsdBitRate = null,
                             dsdMode = DsdTransportMode.NONE,
                             preferWiderContainer = preferWiderContainer,
+                            preferredDepth = preferredDepth,
                         )
                     }
                     if (initialFormat.isSuccess) {
-                        preNegotiatedFormat = initialFormat.getOrNull()
+                        preNegotiated = initialFormat.getOrNull()
                     } else {
                         val initialError = initialFormat.exceptionOrNull()
                         val unsupportedExact = (initialError as? BitPerfectTransportException)?.kind == FailureKind.FORMAT_REJECTED &&
                             initialError.message == RATE_NOT_OFFERED
                         if (unsupportedExact) {
-                            runCatching { session.close(HandBack.RESTORE_ORIGINAL) }
+                            runCatching {
+                                UsbdacSessionHost.closeSessionTracked(device.deviceId, session, HandBack.RESTORE_ORIGINAL)
+                            }
                             val beforeFallbackTasks = UsbdacHintSession.snapshotTaskIds()
                             val fallbackPrep = tryOpenUac3LegacyFallback(
                                 context = context,
@@ -874,16 +910,18 @@ internal class UsbdacDirectTransport private constructor(
                                 channels = channels,
                                 sourceBits = sourceBits,
                                 options = sessionOptions,
+                                preferWiderContainer = preferWiderContainer,
+                                preferredDepth = preferredDepth,
                             )
                             if (fallbackPrep != null) {
-                                session = fallbackPrep.session
+                                session = fallbackPrep.first.session
                                 sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
                                     beforeFallbackTasks,
                                     UsbdacHintSession.snapshotTaskIds(),
                                 )
-                                preNegotiatedFormat = fallbackPrep.format
+                                preNegotiated = NegotiatedFormat(fallbackPrep.first.format, fallbackPrep.second)
                                 AppDiagnostics.recordUsb(
-                                    "USB UAC3 legacy-config fallback opened: usb=$usbIds ${UsbdacTelemetry.setupSummary(session.capabilities.uacVersion, fallbackPrep.format)}",
+                                    "USB UAC3 legacy-config fallback opened: usb=$usbIds ${UsbdacTelemetry.setupSummary(session.capabilities.uacVersion, fallbackPrep.first.format)}",
                                 )
                             } else {
                                 UsbdacSessionHost.noteUac3LegacyRejected(device.deviceId, rate, channels, sourceBits)
@@ -931,8 +969,9 @@ internal class UsbdacDirectTransport private constructor(
                     usbIds = usbIds,
                     options = sessionOptions,
                     keepAliveSpeaker = keepAliveSpeaker,
-                    preNegotiatedFormat = preNegotiatedFormat,
+                    preNegotiated = preNegotiated,
                     preferWiderContainer = preferWiderContainer,
+                    preferredDepth = preferredDepth,
                     sessionWorkerTids = sessionWorkerTids,
                     restoreLateHardwareVolume = if (!restoredBeforeStream) {
                         { restoreHardwareVolumeIfAvailable(session, device.deviceId, savedLevel) }
@@ -941,7 +980,9 @@ internal class UsbdacDirectTransport private constructor(
                     },
                 )
             } catch (error: Throwable) {
-                runCatching { session.close(HandBack.RESTORE_ORIGINAL) }
+                runCatching {
+                    UsbdacSessionHost.closeSessionTracked(device.deviceId, session, HandBack.RESTORE_ORIGINAL)
+                }
                 if (error is BitPerfectTransportException) throw error
                 if (error is DacException) throw UsbdacSessionHost.mapException(error, claimed = true)
                 throw BitPerfectTransportException(
@@ -953,6 +994,8 @@ internal class UsbdacDirectTransport private constructor(
             }
         }
 
+        private data class NegotiatedFormat(val format: StreamFormat, val requestedBits: Int)
+
         private fun tryOpenUac3LegacyFallback(
             context: Context,
             device: UsbDevice,
@@ -960,9 +1003,16 @@ internal class UsbdacDirectTransport private constructor(
             channels: Int,
             sourceBits: Int,
             options: UsbdacSessionOptions,
-        ): dev.usbdac.DacPlaybackPreparation? {
+            preferWiderContainer: Boolean = false,
+            preferredDepth: Int? = null,
+        ): Pair<dev.usbdac.DacPlaybackPreparation, Int>? {
             val channelCandidates = if (channels == 1) listOf(1, 2) else listOf(channels)
-            val depthCandidates = listOf(16, 24, 32).filter { it >= sourceBits }.ifEmpty { listOf(sourceBits) }
+            val depthCandidates = orderExactPcmDepths(
+                availableDepths = listOf(16, 24, 32),
+                sourceBits = sourceBits,
+                preferWiderContainer = preferWiderContainer,
+                preferredDepth = preferredDepth,
+            ).ifEmpty { listOf(sourceBits) }
             for (ch in channelCandidates) {
                 for (bits in depthCandidates) {
                     val req = StreamRequest.pcm(rate, ch, bits, RatePolicy.EXACT)
@@ -985,8 +1035,10 @@ internal class UsbdacDirectTransport private constructor(
                         }
                         throw error
                     }
-                    if (isSupportedPcmEncoding(prep.format.encoding)) return prep
-                    runCatching { prep.close() }
+                    if (isSupportedPcmEncoding(prep.format.encoding)) return prep to bits
+                    runCatching {
+                        UsbdacSessionHost.closeSessionTracked(device.deviceId, prep.session, HandBack.RESTORE_ORIGINAL)
+                    }
                 }
             }
             return null
@@ -1007,12 +1059,13 @@ internal class UsbdacDirectTransport private constructor(
             usbIds: String,
             options: UsbdacSessionOptions,
             keepAliveSpeaker: AudioDeviceInfo?,
-            preNegotiatedFormat: StreamFormat?,
+            preNegotiated: NegotiatedFormat?,
             preferWiderContainer: Boolean = false,
+            preferredDepth: Int? = null,
             sessionWorkerTids: IntArray = intArrayOf(),
             restoreLateHardwareVolume: (() -> Boolean)?,
         ): UsbdacDirectTransport {
-            val resolvedFormat = preNegotiatedFormat ?: negotiateBestFormat(
+            val negotiated = preNegotiated ?: negotiateBestFormat(
                 session = session,
                 rate = rate,
                 channels = channels,
@@ -1021,7 +1074,9 @@ internal class UsbdacDirectTransport private constructor(
                 dsdBitRate = dsdBitRate,
                 dsdMode = requestedDsdMode,
                 preferWiderContainer = preferWiderContainer,
+                preferredDepth = preferredDepth,
             )
+            val resolvedFormat = negotiated.format
             val beforeStreamTasks = UsbdacHintSession.snapshotTaskIds()
             val stream = try {
                 session.openStream(resolvedFormat)
@@ -1064,6 +1119,10 @@ internal class UsbdacDirectTransport private constructor(
                 keepAliveSpeaker = keepAliveSpeaker,
                 sessionWorkerTids = sessionWorkerTids,
                 streamWorkerTids = streamWorkerTids,
+                sourceRateHz = rate,
+                sourceBits = sourceBits,
+                isConverted = convert,
+                negotiatedRequestBits = negotiated.requestedBits,
             )
         }
 
@@ -1076,17 +1135,18 @@ internal class UsbdacDirectTransport private constructor(
             dsdBitRate: Int?,
             dsdMode: DsdTransportMode,
             preferWiderContainer: Boolean = false,
-        ): StreamFormat {
+            preferredDepth: Int? = null,
+        ): NegotiatedFormat {
             if (dsdMode == DsdTransportMode.NATIVE_DSD && dsdBitRate != null) {
                 return try {
-                    session.negotiate(StreamRequest.dsdNative(dsdBitRate, channels))
+                    NegotiatedFormat(session.negotiate(StreamRequest.dsdNative(dsdBitRate, channels)), 1)
                 } catch (error: DacException) {
                     throw UsbdacSessionHost.mapException(error, claimed = true)
                 }
             }
             if (dsdMode == DsdTransportMode.DOP && dsdBitRate != null) {
                 return try {
-                    session.negotiate(StreamRequest.dop(dsdBitRate, channels))
+                    NegotiatedFormat(session.negotiate(StreamRequest.dop(dsdBitRate, channels)), 1)
                 } catch (error: DacException) {
                     throw UsbdacSessionHost.mapException(error, claimed = true)
                 }
@@ -1096,10 +1156,13 @@ internal class UsbdacDirectTransport private constructor(
                 add(channels)
                 if (channels == 1 && 2 in caps.channelCounts) add(2)
             }
-            val availableDepths = caps.pcmBitDepths.ifEmpty { listOf(16, 24, 32) }.distinct()
-            val exactDepths = availableDepths.filter { it >= sourceBits }.let {
-                if (preferWiderContainer) it.sortedDescending() else it.sorted()
-            }
+            val availableDepths = normalizePcmBitDepths(caps.pcmBitDepths)
+            val exactDepths = orderExactPcmDepths(
+                availableDepths = availableDepths,
+                sourceBits = sourceBits,
+                preferWiderContainer = preferWiderContainer,
+                preferredDepth = preferredDepth,
+            )
             val narrowerDepths = if (convert) availableDepths.filter { it < sourceBits }.sortedDescending() else emptyList()
             val depthOrder = (exactDepths + narrowerDepths).ifEmpty { listOf(sourceBits) }
 
@@ -1110,10 +1173,26 @@ internal class UsbdacDirectTransport private constructor(
                     if (!convert && bits < sourceBits) continue
                     try {
                         val candidate = session.negotiate(StreamRequest.pcm(rate, ch, bits, RatePolicy.EXACT))
-                        if (isSupportedPcmEncoding(candidate.encoding)) return candidate
-                        lastError = DacException(DacErrorCode.UNSUPPORTED, "Unsupported PCM encoding ${candidate.encoding}")
+                        if (!isSupportedPcmEncoding(candidate.encoding)) {
+                            lastError = preferredNegotiationError(
+                                lastError,
+                                DacException(DacErrorCode.UNSUPPORTED, "Unsupported PCM encoding ${candidate.encoding}"),
+                            )
+                            continue
+                        }
+                        if (!convert && candidate.validBits < sourceBits) {
+                            lastError = preferredNegotiationError(
+                                lastError,
+                                DacException(
+                                    DacErrorCode.UNSUPPORTED,
+                                    "DAC validBits ${candidate.validBits} < sourceBits $sourceBits",
+                                ),
+                            )
+                            continue
+                        }
+                        return NegotiatedFormat(candidate, bits)
                     } catch (error: DacException) {
-                        lastError = error
+                        lastError = preferredNegotiationError(lastError, error)
                         if (error.code == DacErrorCode.DEVICE_LOST || error.code == DacErrorCode.VOLUME_UNAVAILABLE) {
                             throw UsbdacSessionHost.mapException(error, claimed = true)
                         }
@@ -1126,10 +1205,13 @@ internal class UsbdacDirectTransport private constructor(
                     for (bits in depthOrder) {
                         try {
                             val candidate = session.negotiate(StreamRequest.pcm(rate, ch, bits, RatePolicy.NEAREST_SUPPORTED))
-                            if (isSupportedPcmEncoding(candidate.encoding)) return candidate
-                            lastError = DacException(DacErrorCode.UNSUPPORTED, "Unsupported PCM encoding ${candidate.encoding}")
+                            if (isSupportedPcmEncoding(candidate.encoding)) return NegotiatedFormat(candidate, bits)
+                            lastError = preferredNegotiationError(
+                                lastError,
+                                DacException(DacErrorCode.UNSUPPORTED, "Unsupported PCM encoding ${candidate.encoding}"),
+                            )
                         } catch (error: DacException) {
-                            lastError = error
+                            lastError = preferredNegotiationError(lastError, error)
                             if (error.code == DacErrorCode.DEVICE_LOST || error.code == DacErrorCode.VOLUME_UNAVAILABLE) {
                                 throw UsbdacSessionHost.mapException(error, claimed = true)
                             }
@@ -1140,6 +1222,49 @@ internal class UsbdacDirectTransport private constructor(
             throw lastError?.let { UsbdacSessionHost.mapException(it, claimed = true) }
                 ?: BitPerfectTransportException(RATE_NOT_OFFERED, kind = FailureKind.FORMAT_REJECTED, awaitsHandback = true)
         }
+
+        internal fun normalizePcmBitDepth(depth: Int): Int = when {
+            depth <= 16 -> 16
+            depth <= 24 -> 24
+            else -> 32
+        }
+
+        /** Maps raw descriptor bit depths (e.g. 20-bit) into `StreamRequest.pcm` accepted depths (16/24/32). */
+        internal fun normalizePcmBitDepths(raw: List<Int>): List<Int> =
+            raw.ifEmpty { listOf(16, 24, 32) }
+                .map(::normalizePcmBitDepth)
+                .distinct()
+
+        /**
+         * Orders lossless PCM wire depths (`>= sourceBits`). When a previously winning lossless depth
+         * ([preferredDepth]) is remembered for this `(rate, sourceBits)`, normal opens try it first
+         * while keeping every other lossless depth as fallback; retries ([preferWiderContainer]) try
+         * the other lossless depths first so a failing depth is not repeated ahead of untested ones.
+         */
+        internal fun orderExactPcmDepths(
+            availableDepths: List<Int>,
+            sourceBits: Int,
+            preferWiderContainer: Boolean,
+            preferredDepth: Int? = null,
+        ): List<Int> {
+            val lossless = availableDepths.filter { it >= sourceBits }.distinct()
+            if (preferredDepth != null && preferredDepth in lossless) {
+                return if (preferWiderContainer) {
+                    lossless.filterNot { it == preferredDepth }.sortedDescending() + preferredDepth
+                } else {
+                    listOf(preferredDepth) + lossless.filterNot { it == preferredDepth }.sorted()
+                }
+            }
+            return if (preferWiderContainer) lossless.sortedDescending() else lossless.sorted()
+        }
+
+        /** Preserves specific non-`UNSUPPORTED` errors (e.g. `TRANSFER`, `CLOCK_UNVERIFIED`) over later `UNSUPPORTED` probes. */
+        internal fun preferredNegotiationError(previous: DacException?, current: DacException): DacException =
+            if (previous == null || previous.code == DacErrorCode.UNSUPPORTED || current.code != DacErrorCode.UNSUPPORTED) {
+                current
+            } else {
+                previous
+            }
 
         internal fun mapStreamFailure(error: DacException): TransportFailure = TransportFailure(
             kind = UsbdacSessionHost.failureKindFor(error.code),

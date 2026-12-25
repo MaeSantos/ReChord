@@ -12,7 +12,6 @@ import android.os.SystemClock
 import com.music.bitchord.data.AppDiagnostics
 import android.util.Log
 import android.util.LruCache
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -51,6 +50,7 @@ import com.music.bitchord.playback.output.OutputRouter
 import com.music.bitchord.playback.output.BluetoothLossGuard
 import com.music.bitchord.playback.output.OutputTriggers
 import com.music.bitchord.playback.output.PlayerRebuilder
+import com.music.bitchord.playback.recovery.checkDirectManifestReopen
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
 import com.music.bitchord.MainActivity
@@ -63,7 +63,6 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.lyricsArtist
-import com.music.bitchord.data.settings.NowPlayingLayout
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.Http
@@ -339,7 +338,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val bluetoothLoss = BluetoothLossGuard(
         outputListed = { kind ->
-            val allOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val allOutputs = audioManager?.let(AudioRouting::outputDevices)
             (kind == AudioRouting.Kind.USB && BitPerfectOutput.isUsbAttached(this)) ||
                 allOutputs?.any { AudioRouting.kindOf(it, allOutputs) == kind } == true
         },
@@ -439,7 +438,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val effectSession by lazy { AudioEffectSessionAdvertiser(this) }
 
-    private val dsp: SessionDsp = SessionDsp(scope, this) { player }
+    private val dsp: SessionDsp = SessionDsp(scope, this, { player }, ::syncSpatialAudioAttributes)
 
     private val nerdStats: NerdStatsPublisher by lazy {
         NerdStatsPublisher(this, scope, { player }, { currentAudioInputFormat })
@@ -667,6 +666,8 @@ class PlaybackService : MediaLibraryService() {
         override fun setSessionOwner(target: ExoPlayer, owns: Boolean): Unit =
             this@PlaybackService.setSessionOwner(target, owns)
 
+        override fun onTransitionSettled(): Unit = syncSpatialAudioAttributes()
+
         override fun publishWidgetState(playing: Boolean?): Unit =
             this@PlaybackService.publishWidgetState(playing)
 
@@ -748,6 +749,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun setSessionOwner(target: ExoPlayer, owns: Boolean): Unit =
             this@PlaybackService.setSessionOwner(target, owns)
+
+        override fun onTransitionSettled(): Unit = syncSpatialAudioAttributes()
 
         override fun onTrackBecameCurrent(
             mediaItem: MediaItem?,
@@ -1182,14 +1185,13 @@ class PlaybackService : MediaLibraryService() {
          */
         override fun onPlayerError(error: PlaybackException) {
             recordPlaybackMemory("error")
-            val rawDsd = AudioErrorRecovery.findRawDsdFallback(error)
-            if (rawDsd != null) AppDiagnostics.recordUsb(
-                "${if (rawDsd.disconnected) "Raw DSD paused on disconnect" else "Raw DSD fallback to PCM"}: ${rawDsd.message.orEmpty()}",
-            ) else AppDiagnostics.record("Playback error ${error.errorCode}", error)
             crossfade?.cancelAutoMixVisual()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
-            val exoPlayer = player ?: return
+            val exoPlayer = player ?: run {
+                PlaybackErrorRecovery.recordFallbackDiagnostic(error)
+                return
+            }
             recovery.recoverFrom(error, exoPlayer)
         }
 
@@ -1201,7 +1203,7 @@ class PlaybackService : MediaLibraryService() {
             // session is currently pointed at.
             val exoPlayer = player ?: return
             if (state == Player.STATE_ENDED) {
-                if (SleepTimer.afterTrack.value) exoPlayer.pause()
+                if (SleepTimer.hasTrackStop) exoPlayer.pause()
                 SleepTimer.cancel()
                 // The queue ran dry, so no transition will ever close the last
                 // track out. Without this its history entry keeps whatever
@@ -1496,44 +1498,39 @@ class PlaybackService : MediaLibraryService() {
         // well would not override that — OkHttpDataSource *appends* the
         // factory's agent after the request's, and the fetch would go out
         // carrying two contradictory User-Agent headers.
-        val resolvingFactory = ResolvingDataSource.Factory(
+        fun buildResolvingFactory(reopenManifests: Boolean) = ResolvingDataSource.Factory(
             // Innermost, so it chunks the real googlevideo URL the resolver
             // above has already substituted in — see [ChunkedDataSource] for
             // why an open-ended read of one is worth avoiding.
             ChunkedDataSource.Factory(OkHttpDataSource.Factory(Http.client), STREAM_CHUNK_BYTES),
         ) { dataSpec ->
-            // Wrapped rather than folded into the resolver above so the record
-            // is made in one place for every branch of it, and made from what
-            // the resolver *returned* rather than from what each branch meant
-            // to return. Nothing above this line knows what is really on the
-            // end of a `bitchord://` URI and nothing below it knows which
-            // track's bytes it is fetching; this is the seam where both are in
-            // hand. See [StreamContainer].
+            // Record the real resolved URL at this seam for [StreamContainer]
+            // and [AudioCache.Origin]; direct playback aborts before reading
+            // manifest bytes so recovery reopens as Dash/HlsMediaSource.
             streamResolver.resolveDataSpec(dataSpec).also { resolved ->
                 mediaIdIn(dataSpec.uri)?.let { StreamContainer.served(it, resolved.uri.toString()) }
-                // The same seam tells the cache whose file it is writing, which
-                // decides whether the entry outlives the track — see
-                // [AudioCache.Origin].
+                checkDirectManifestReopen(dataSpec.uri, resolved.uri.toString(), reopenManifests)
                 AudioCache.recordServed(dataSpec, resolved.uri.toString())
             }
         }
-        // Read-ahead resolves streams through the same chain the player does.
-        // smb:// tracks read straight off the share below the cache (so they
-        // cache and seek like HTTP); everything else flows as before, and the
-        // YouTube resolver never sees a scheme it cannot answer.
-        val defaultDataSourceFactory = SmbDataSource.RoutingFactory(
-            DefaultDataSource.Factory(this, resolvingFactory),
+        // smb:// reads directly off the share below the cache; read-ahead and
+        // watch streams keep reopenManifests=false while player mediaSourceFactory enables it.
+        val upstreamDataSourceFactory = SmbDataSource.RoutingFactory(
+            DefaultDataSource.Factory(this, buildResolvingFactory(reopenManifests = false)),
         )
-        AudioCache.setUpstream(defaultDataSourceFactory)
+        val playbackDataSourceFactory = SmbDataSource.RoutingFactory(
+            DefaultDataSource.Factory(this, buildResolvingFactory(reopenManifests = true)),
+        )
+        AudioCache.setUpstream(upstreamDataSourceFactory)
         // DsdExtractorsFactory: the stock extractors plus DSF/DFF, which Media3
         // cannot open at all. A DSD file leaves the extractor as float PCM.
         mediaSourceFactory = DefaultMediaSourceFactory(
-            MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory)),
+            MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(playbackDataSourceFactory)),
             DsdExtractorsFactory(),
         )
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
         // The watch, when it is the speaker, reads tracks through this same chain.
-        WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))
+        WearBridge.attachStreams(AudioCache.playbackFactory(upstreamDataSourceFactory))
         AudioRouting.setAutoCompanionConnected(false); AudioRouting.setRemoteSpeakerActive(false)
 
         configuredFloatOutput = outputRouter.floatOutput()
@@ -1744,7 +1741,7 @@ class PlaybackService : MediaLibraryService() {
     private var autoMixArtworkGeneration: Long? = null
 
     private fun allowsAutoMixArtwork(generation: Long, mini: Boolean = false): Boolean =
-        AppSettings.nowPlayingLayout.value == NowPlayingLayout.DEFAULT &&
+        allowsAutoMixArtworkForLayout(AppSettings.nowPlayingLayout.value) &&
             AppSettings.autoMixArtwork.value.allows(AppSettings.smartFadeEnabled.value, generation, mini)
 
     private fun allowsAnyAutoMixArtwork(generation: Long): Boolean =
@@ -1845,6 +1842,7 @@ class PlaybackService : MediaLibraryService() {
                 dsp.setBlendTrim(trim)
             },
             onSettled = {
+                syncSpatialAudioAttributes()
                 if (queue.boundedEditState.hasPendingEdits) {
                     scope.launch {
                         queue.applyDeferredBoundedQueueEdit()
@@ -1986,6 +1984,14 @@ class PlaybackService : MediaLibraryService() {
         queue.loadAutoplayForCurrentTrack()
     }
 
+    private fun currentAudioAttributes() = AudioOutputPolicy.playbackAudioAttributes(AppSettings.spatialAudio.value, AppSettings.dolbyAtmos.value)
+
+    private fun syncSpatialAudioAttributes() {
+        if (serviceDestroyed || !outputHost.isSettled()) return
+        val attrs = currentAudioAttributes()
+        eachPlayer { if (AudioOutputPolicy.shouldSyncAudioAttributes(true, attrs, it.audioAttributes)) it.setAudioAttributes(attrs, it === player) }
+    }
+
     /**
      * Only one player may handle audio focus at a time.
      *
@@ -1995,7 +2001,8 @@ class PlaybackService : MediaLibraryService() {
      * session. "Becoming noisy" is [outputTriggers]' to hear: only Bluetooth loss pauses.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+        val attrs = AudioOutputPolicy.sessionOwnerAudioAttributes(outputHost.isSettled(), currentAudioAttributes(), target.audioAttributes)
+        target.setAudioAttributes(attrs, /* handleAudioFocus = */ owns)
     }
 
     /**
@@ -2302,6 +2309,9 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
+            AppSettings.automixSmartQueueOrder.collect { on -> if (on && AppSettings.smartFadeEnabled.value) com.music.bitchord.playback.queue.SmartQueueOrderingHelper.reorderUpcoming(queue, trackAnalyzer::analysisFor) }
+        }
+        scope.launch {
             AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
         }
         scope.launch {
@@ -2458,18 +2468,6 @@ class PlaybackService : MediaLibraryService() {
             MEDIA_MORE_ID,
         )
 
-        /**
-         * Shared by both players. Identical on purpose: they take turns being
-         * the session, and a difference here would be an audible change of
-         * routing at the handoff.
-         */
-        val AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
-            .build()
-
-
         const val CHANNEL_ID = "bitchord_playback"
         const val SESSION_ID = "BitChordPlayback"
 
@@ -2509,15 +2507,6 @@ class PlaybackService : MediaLibraryService() {
          * range that stops short of the first frame buys nothing at all.
          */
         const val UPGRADE_HEADER_BYTES = 1L * 1024 * 1024
-
-
-
-
-
-
-
-
-
 
         /**
          * The pause before a retry. Media3 refuses to remove a cache entry a

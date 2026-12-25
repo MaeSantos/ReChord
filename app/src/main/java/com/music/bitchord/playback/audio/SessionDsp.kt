@@ -53,6 +53,8 @@ internal class SessionDsp(
     private val context: Context? = null,
     /** The player the session is on, read on the main thread. */
     private val player: () -> ExoPlayer?,
+    /** Notified when the user toggles ReChord's in-app Spatial Audio setting. */
+    private val onSpatialAudioChanged: () -> Unit = {},
 ) {
     /** The stages built into one player's sink. */
     class Chain(
@@ -150,7 +152,11 @@ internal class SessionDsp(
      */
     fun observeSettings() {
         scope.launch {
-            AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
+            var initialized = false
+            AppSettings.spatialAudio.collect {
+                applySpatialAudioEnabled()
+                if (initialized) onSpatialAudioChanged() else initialized = true
+            }
         }
         scope.launch {
             AppSettings.loudnessNormalization.collect {

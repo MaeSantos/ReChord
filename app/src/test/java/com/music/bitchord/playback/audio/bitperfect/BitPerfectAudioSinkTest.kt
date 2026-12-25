@@ -130,8 +130,10 @@ class BitPerfectAudioSinkTest {
 
         /** Candidates left on the ladder after the one now open. */
         var remainingCandidates = 0
+        var recoverCalls = 0
         val recovered = mutableListOf<TransportFailure>()
         override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any): Boolean {
+            recoverCalls++
             if (remainingCandidates == 0) return false
             remainingCandidates--
             recovered += reason
@@ -1644,14 +1646,16 @@ class BitPerfectAudioSinkTest {
         assertTrue(second.playing)
 
         // Skip to Track 3 (same 96 kHz 24-bit format, decoder reused without configure()):
+        // Direct USB flushes the open stream in-place instead of tearing it down.
         sink.pause()
         sink.flush()
         now += 4_000L
         val track3Buf = ByteBuffer.allocateDirect(480 * 6).order(ByteOrder.LITTLE_ENDIAN)
         track3Buf.position(480 * 6).flip()
         assertTrue(sink.handleBuffer(track3Buf, 0, 1))
-        assertTrue(second.released)
-        assertEquals(480L, outputs.opened.last().written)
+        assertFalse(second.released)
+        assertEquals(2, outputs.opened.size)
+        assertEquals(480L, second.written)
     }
 
     @Test
@@ -1964,11 +1968,173 @@ class BitPerfectAudioSinkTest {
         assertFalse(transport.playing)
         assertFalse(transport.released)
 
-        // Next PCM buffer auto-resumes on the same open USB transport.
+        // Small refill (10 ms < 80 ms resume threshold) stays paused while priming the ring.
         assertTrue(sink.handleBuffer(pcm16(441), 10_000, 1))
+        assertFalse(transport.playing)
+
+        // Once >= 80 ms (3,528 frames at 44.1 kHz) are buffered, playback resumes on the same transport.
+        assertTrue(sink.handleBuffer(pcm16(3_200), 20_000, 1))
         assertTrue(transport.playing)
         assertEquals(1, outputs.opened.size)
         assertFalse(transport.released)
+    }
+
+    @Test
+    fun sameFormatSeekOnDirectUsbFlushesInPlaceWithoutReopening() {
+        val fake = FakeOutputs().apply {
+            driver = BitPerfectDriver.USB_DIRECT
+            dacBits = 16
+        }
+        val outputs = ParkingOutputs(fake)
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format(rate = 44100)))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441, start = 1), 0, 1))
+        val transport = fake.opened.single()
+        transport.advance(200L)
+        sink.tick()
+
+        // Same-format seek: flushes open Direct USB transport in-place (no park, no close).
+        sink.flush()
+        assertFalse(transport.released)
+        assertEquals(0, outputs.parks)
+        assertEquals(0L, transport.written)
+
+        // Next seek position plays on the same transport cleanly.
+        assertTrue(sink.handleBuffer(pcm16(441, start = 500), 30_000_000L, 1))
+        assertEquals(1, fake.opened.size)
+        assertTrue(transport.playing)
+        assertEquals(441L, transport.written)
+        assertEquals(500, samples(transport).first())
+    }
+
+    @Test
+    fun seekWithPendingNextConfigUsesFormatChangeFlushInsteadOfInPlace() {
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val outputs = ParkingOutputs(fake)
+        val sink = BitPerfectAudioSink(outputs)
+        val router = BitPerfectRoutingSink(NoOpSink(), sink)
+        router.play()
+        router.configure(config(format(rate = 44100)))
+        assertTrue(router.handleBuffer(pcm16(441), 0, 1))
+        val first = fake.opened.single()
+        assertEquals(44100, first.sampleRate)
+
+        // Queue a new sample rate, then seek before drain completes.
+        router.configure(config(format(rate = 96000)))
+        router.flush()
+        assertEquals(1, outputs.parks)
+        assertTrue(router.handleBuffer(pcm16(960), 0, 1))
+        assertEquals(2, fake.opened.size)
+        assertEquals(96000, fake.opened.last().sampleRate)
+    }
+
+    @Test
+    fun seekAfterEndOfStreamOnDirectUsbDoesNotFlushInPlace() {
+        val fake = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+        val outputs = ParkingOutputs(fake)
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format(rate = 44100)))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        sink.playToEndOfStream()
+
+        sink.flush()
+        assertEquals(1, outputs.parks)
+    }
+
+    @Test
+    fun starvationPauseResumesOnBackpressureWhenRingSmallerThanThreshold() {
+        var now = 0L
+        val smallTransport = object : FakeTransport(
+            sampleRate = 44100,
+            channelCount = 2,
+            outputBits = 16,
+            capacityFrames = 1_000,
+            driver = BitPerfectDriver.USB_DIRECT,
+        ) {
+            // Advertise a larger bufferSizeFrames (> 80 ms) so only Backpressure can trigger resume.
+            override val bufferSizeFrames = 8_192L
+        }
+        val outputs = object : BitPerfectOutputs by FakeOutputs() {
+            override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) = true
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) = smallTransport
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format(rate = 44100)))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(500), 0, 1))
+        smallTransport.advance(500L)
+        sink.tick()
+        now += BitPerfectAudioSink.USB_STARVATION_PAUSE_MS
+        sink.tick()
+        assertFalse(smallTransport.playing)
+
+        // Offering 1,200 frames fills the 1,000-frame ring and hits Backpressure before the 80 ms threshold,
+        // forcing resume without deadlocking.
+        assertTrue(sink.handleBuffer(pcm16(1_200), 20_000, 1))
+        assertTrue(smallTransport.playing)
+    }
+
+    @Test
+    fun skipToNewRateAfterInPlaceFlushDoesNotStallWhenEmptyPausedTransportNeverReportsDrained() {
+        val opened = mutableListOf<FakeTransport>()
+        val outputs = object : BitPerfectOutputs by FakeOutputs() {
+            override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) = true
+            override fun open(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
+                val t = object : FakeTransport(sampleRate, channels, 16, driver = BitPerfectDriver.USB_DIRECT) {
+                    override fun healthCheck(): HealthSnapshot {
+                        val base = super.healthCheck()
+                        // Simulate a paused, empty native stream that stays PAUSED on drain(0).
+                        return if (written == 0L && stopped && !released) {
+                            base.copy(state = TransportState.PAUSED)
+                        } else {
+                            base
+                        }
+                    }
+                }
+                opened += t
+                return t
+            }
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        val router = BitPerfectRoutingSink(NoOpSink(), sink)
+        router.play()
+        router.configure(config(format(rate = 44100)))
+        assertTrue(router.handleBuffer(pcm16(441), 0, 1))
+        val first = opened.single()
+        first.advance(200L)
+        router.getCurrentPositionUs(false)
+
+        // Flush keeps the 44.1 kHz Direct USB stream open in-place with 0 written frames.
+        router.flush()
+        assertFalse(first.released)
+
+        // Skipping to a 96 kHz track must drain immediately (0 accepted frames) and open 96 kHz.
+        router.configure(config(format(rate = 96000)))
+        assertTrue(router.handleBuffer(pcm16(960), 0, 1))
+        assertTrue(first.released)
+        assertEquals(2, opened.size)
+        assertEquals(96000, opened.last().sampleRate)
+    }
+
+    @Test
+    fun finalRecoveryDeclineIsOnlyReportedOnceAcrossRepeatedTicks() {
+        val outputs = FakeOutputs().apply {
+            driver = BitPerfectDriver.USB_DIRECT
+            remainingCandidates = 0
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val transport = outputs.opened.single()
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
+
+        sink.tick()
+        sink.tick()
+        assertNotNull(sink.pendingFailure())
+        assertEquals(1, outputs.recoverCalls)
     }
 }
 

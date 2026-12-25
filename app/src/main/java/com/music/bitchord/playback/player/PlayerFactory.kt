@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.AudioOutputPolicy
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
@@ -24,7 +25,6 @@ import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.PlaybackBufferControl
 import com.music.bitchord.playback.PlaybackBufferRole
 import com.music.bitchord.playback.PlaybackMemoryBudget
-import com.music.bitchord.playback.PlaybackService.Companion.AUDIO_ATTRIBUTES
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
 import com.music.bitchord.playback.audio.DspChain
@@ -77,7 +77,13 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             .setRenderersFactory(silenceSkippingRenderers(stages.spatial, stages.equalizer, stages.filter, stages.loudness, playerToken))
             .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
             .setLoadControl(loadControl)
-            .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
+            .setAudioAttributes(
+                AudioOutputPolicy.playbackAudioAttributes(
+                    inAppSpatialEnabled = AppSettings.spatialAudio.value,
+                    dolbyAtmosEnabled = AppSettings.dolbyAtmos.value,
+                ),
+                /* handleAudioFocus = */ ownsSession,
+            )
             // Keep both CPU and Wi-Fi awake while playing so screen-off OEM
             // sleep policies do not throttle network streams or wired audio.
             .setWakeMode(C.WAKE_MODE_NETWORK)

@@ -279,11 +279,20 @@ object QualityUpgrade {
     internal fun isUpgradableScheme(scheme: String?): Boolean =
         scheme.equals("bitchord", ignoreCase = true)
 
+    /**
+     * Video uploads (`m=1`) are skipped on automatic background upgrades because
+     * videos often carry intros, skits, or different cuts, but an explicit
+     * manual "Upgrade quality" request ([askByHand]) is allowed to search
+     * add-ons under the normal duration/artist checks.
+     */
+    internal fun allowsVideoUpgrade(mediaId: String, isVideo: Boolean): Boolean =
+        !isVideo || mediaId in handAsked
+
     fun couldStillUpgrade(mediaId: String, uri: Uri?): Boolean {
         if (uri == null || !isUpgradableScheme(uri.scheme) ||
-            uri.getQueryParameter("v") == null ||
-            uri.getQueryParameter("m") == "1"
+            uri.getQueryParameter("v") == null
         ) return false
+        if (!allowsVideoUpgrade(mediaId, uri.getQueryParameter("m") == "1")) return false
         // Already upgraded: this *is* the better copy. Except when the listener
         // has asked by hand, where the marker is on a *reverted* item and
         // saying "this is the copy that was chosen" is the very thing being
@@ -519,6 +528,7 @@ object QualityUpgrade {
                 waiting.target.copy(durationSec = effectiveDurationSec),
                 playing = waiting.playing,
                 servedBy = waiting.servedBy,
+                allowVideo = mediaId in handAsked,
             ).also {
                 found = it
                 if (it != null && needsLosslessFollowUp(it.format)) {

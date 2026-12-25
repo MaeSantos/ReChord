@@ -620,6 +620,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * optimistic, rolled back on refusal, and a no-op on a page whose header
      * never offered a subscribe button — a signed-out response among them.
      */
+    fun toggleLocalArtistFavorite(browseId: String) = localDelegate.toggleFavoriteArtist(browseId)
+
     fun toggleSubscription(browseId: String) {
         if (!requireSignIn()) return
         val current = _detailStack.value

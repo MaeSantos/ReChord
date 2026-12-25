@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Masuk ke akun Google Anda untuk melihat lagu yang disukai, playlist, dan riwayat YouTube Music Anda.</string>
     <string name="new_playlist">Playlist baru</string>
     <string name="on_device">Di Perangkat</string>
+    <string name="local_artists">Artis Lokal</string>
     <string name="personalized_recommendations">Dapatkan rekomendasi yang dipersonalisasi</string>
     <string name="pinned">Disematkan</string>
     <string name="play_next">Putar berikutnya</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">Berlaku untuk semua lagu tanpa mengganti penyesuaian per lagu</string>
     <string name="lyrics_offset_global_combined">Semua lagu %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Lagu ini %1$s · Total %2$s</string>
+    <string name="automix_phase_looping_beat">Loop ketukan</string>
+    <string name="automix_phase_ramping_tempo">Menyelaraskan tempo</string>
+    <string name="automix_phase_ramping_tempo_bpm">Tempo %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">Menyamakan beat</string>
+    <string name="automix_phase_filter_sweep">Sapuan filter</string>
+    <string name="automix_phase_swapping_bass">Tukar bass</string>
+    <string name="automix_phase_clearing_vocals">Memisahkan vokal</string>
+    <string name="automix_phase_leveling_volume">Menyamakan volume</string>
+    <string name="automix_phase_blending">Memadukan halus</string>
+    <string name="automix_phase_handing_over">Berpindah lagu</string>
+    <string name="automix_status_analyzing">Menganalisis lagu…</string>
+    <string name="automix_status_next">Mix berikutnya</string>
+    <string name="automix_status_next_bpm">Mix berikutnya · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">Beatmatch</string>
+    <string name="automix_chip_bass_swap">Tukar Bass</string>
+    <string name="automix_chip_filter">Filter</string>
+    <string name="automix_chip_loudness">Volume</string>
+    <string name="automix_chip_key_match">Nada Cocok</string>
+    <string name="stop_after_badge">Berhenti</string>
+    <string name="stopping_after_this_song">Berhenti setelah lagu ini</string>
+    <string name="stopping_after_track">Berhenti setelah %1$s</string>
+    <string name="cancel_stop_after">Batalkan berhenti setelah lagu</string>
 </resources>

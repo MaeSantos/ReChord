@@ -6,6 +6,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionHost
+import dev.usbdac.DacException
 
 /**
  * What the exported log says about the exclusive outputs. Everything here is written only when
@@ -37,6 +38,22 @@ internal object OutputDiagnostics {
         return if (at < 0) text to null else text.substring(0, at) to sanitize(text.substring(at + 3))
     }
 
+    /** Walks the cause chain for a [DacException] and returns its sanitized native detail, if any. */
+    fun nativeDetail(error: Throwable?): String? {
+        var current = error
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current is DacException) {
+                return sanitize(current.detail, 120).takeIf(String::isNotBlank)
+            }
+            val next = current.cause
+            if (next === current) break
+            current = next
+            depth++
+        }
+        return null
+    }
+
     fun openFailureLine(
         driver: BitPerfectDriver,
         rate: Int,
@@ -45,9 +62,11 @@ internal object OutputDiagnostics {
         error: BitPerfectTransportException,
     ): String {
         val attempts = splitNative(error.cause?.message).second
+        val detail = nativeDetail(error)
         return "open failed: ${driver.name} ${rate}Hz/${bits}bit convert=${if (convert) "yes" else "no"}, " +
             "code=${sanitize(error.message.orEmpty(), 64)}, kind=${error.kind.name}, " +
             "awaitsHandback=${if (error.awaitsHandback) "yes" else "no"}" +
+            (detail?.let { ", detail=$it" } ?: "") +
             (attempts?.let { ", attempts=$it" } ?: "")
     }
 

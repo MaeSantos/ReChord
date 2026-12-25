@@ -66,10 +66,11 @@ internal class OutputTriggers(
             // A new connection takes over; [AudioRouting.sync] drops any earlier pick.
             if (!router.syncArrivals() && foldUsbHandoff(addedDevices)) return
             BitPerfectOutput.refreshReady(context)
-            listener.request(rebuild = rebuildsFor(addedDevices))
+            listener.request(rebuild = rebuildsFor(addedDevices, checkRoutable = true))
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            val ignoredRemovedIds = AudioRouting.consumeUnroutedWired(removedDevices.map { it.id })
             syncCarMode()
             listener.onDevicesChanging()
             listener.forgetOutputFailures()
@@ -92,7 +93,13 @@ internal class OutputTriggers(
                 targetsDirect = BitPerfectOutput.targetsDirectUsb,
                 modeChanged = BitPerfectOutput.currentMode != modeBefore,
             )
-            listener.request(rebuild = !unused && rebuildsFor(removedDevices))
+            listener.request(
+                rebuild = !unused && rebuildsFor(
+                    removedDevices,
+                    checkRoutable = false,
+                    ignoredWiredIds = ignoredRemovedIds,
+                ),
+            )
         }
     }
 
@@ -139,12 +146,18 @@ internal class OutputTriggers(
         return folds
     }
 
-    private fun rebuildsFor(devices: Array<AudioDeviceInfo>) = OutputTriggerPolicy.rebuildsForDevices(
+    private fun rebuildsFor(
+        devices: Array<AudioDeviceInfo>,
+        checkRoutable: Boolean,
+        ignoredWiredIds: Set<Int> = emptySet(),
+    ) = OutputTriggerPolicy.rebuildsForDevices(
         AppSettings.effectiveBitPerfectMode(),
         devices.any {
             it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                 it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                ExclusiveTransport.isWiredHiResDevice(it) ||
+                (it.id !in ignoredWiredIds &&
+                    ExclusiveTransport.isWiredHiResDevice(it) &&
+                    (!checkRoutable || AudioRouting.isRoutableWiredDevice(audioManager, it))) ||
                 AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH
         },
     )

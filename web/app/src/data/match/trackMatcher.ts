@@ -43,6 +43,8 @@ interface TitleParts {
 const BASE = 100;
 const ARTIST_EXACT = 25;
 const ARTIST_SHARED = 10;
+const VIDEO_CHANNEL_BONUS = 20;
+const VIDEO_TITLE_ARTIST = 5;
 const CREDITS_DISAGREE = -30;
 const CREDIT_OVERRIDE_SEC = 2;
 const DURATION_TIGHT = 40;
@@ -110,6 +112,7 @@ const TRAILING_NOISE = new Set([
   'official', 'full', 'hd', 'hq', '4k', 'mp3', 'ost', 'soundtrack',
 ]);
 const JOINING_WORDS = new Set(['and']);
+const ARTIST_CONNECTORS = new Set(['x', 'and', 'feat', 'ft', 'featuring', 'with', 'vs']);
 
 // ── Small helpers ──────────────────────────────────────────────────────────
 
@@ -164,6 +167,67 @@ export function sharesArtist(wanted: string, got: string): boolean {
 
 export function best<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T | null {
   return ranked(candidates, target)[0] ?? null;
+}
+
+/**
+ * Fallback matcher for YouTube video uploads when YouTube Music's official
+ * Songs catalog has no match. Ports TrackMatcher.bestVideoFallback.
+ */
+export function bestVideoFallback<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T | null {
+  const wanted = parseTitle(target.title, target.artist ?? '');
+  if (!wanted.core.trim()) return null;
+  const scored = candidates.flatMap((candidate) => {
+    const value = videoFallbackScore(candidate, target, wanted);
+    return value === null ? [] : [{ candidate, value }];
+  });
+  return scored.sort((a, b) => b.value - a.value)[0]?.candidate ?? null;
+}
+
+function videoFallbackScore(candidate: MatchCandidate, target: MatchTarget, wanted: TitleParts): number | null {
+  const targetArtist = target.artist ?? '';
+  const gotByChannel = parseTitle(candidate.title, candidate.artist);
+  const gotByTarget = parseTitle(candidate.title, targetArtist);
+  const got = titleCoreMatches(wanted, gotByChannel)
+    ? gotByChannel
+    : titleCoreMatches(wanted, gotByTarget)
+      ? gotByTarget
+      : null;
+  if (!got) return null;
+
+  const albumMarks = albumVersionMarkers(candidate.album);
+  const effectiveVersions = union(got.versions, intersect(albumMarks, NOVOCAL_TAKES), intersect(albumMarks, wanted.versions));
+  if (!sameSet(wanted.versions, effectiveVersions)) return null;
+
+  const channelArtist = artistNames(targetArtist).length ? artistScore(targetArtist, candidate.artist) : null;
+  const titleArtist = channelArtist === null && titleCreditsArtist(candidate.title, targetArtist, wanted.core);
+  if (channelArtist === null && !titleArtist) return null;
+
+  const duration = durationScore(target.durationSec ?? null, positive(candidate.durationSec), true);
+  if (duration === null) return null;
+
+  const artistPoints = channelArtist !== null ? channelArtist + VIDEO_CHANNEL_BONUS : VIDEO_TITLE_ARTIST;
+  const explicit = explicitScore(target.isExplicit ?? null, candidate.explicit ?? null);
+  if (explicit === null) return null;
+  return BASE + artistPoints + duration + albumScore(target.album ?? null, candidate.album) + explicit + contextScore(wanted, got);
+}
+
+function titleCoreMatches(wanted: TitleParts, got: TitleParts): boolean {
+  if (!got.core.trim()) return false;
+  return (
+    wanted.core === got.core ||
+    romajiOf(wanted.core) === romajiOf(got.core) ||
+    isTranslationMatch(wanted, got)
+  );
+}
+
+function titleCreditsArtist(rawTitle: string, targetArtist: string, wantedCore: string): boolean {
+  if (!artistNames(targetArtist).length) return false;
+  const normalized = normalize(rawTitle);
+  if (!DASH.test(normalized)) return false;
+  return normalized.split(DASH).some((segment) => {
+    const cleaned = segment.replace(BRACKETED, ' ').trim();
+    return cleaned.length > 0 && parseTitle(cleaned).core !== wantedCore && sharesArtist(targetArtist, cleaned);
+  });
 }
 
 export function ranked<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T[] {
@@ -338,9 +402,9 @@ export function isTranslationMatch(wanted: TitleParts, got: TitleParts): boolean
 
 function isArtistName(text: string, artist: string): boolean {
   if (!artist.trim()) return false;
-  const words = wordsOf(text);
+  const words = wordsOf(text).filter((w) => !ARTIST_CONNECTORS.has(w));
   if (!words.length) return false;
-  const credited = new Set(wordsOf(normalize(artist)));
+  const credited = new Set(wordsOf(normalize(artist)).filter((w) => !ARTIST_CONNECTORS.has(w)));
   return words.every((w) => credited.has(w));
 }
 

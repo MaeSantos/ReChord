@@ -1,6 +1,6 @@
 import type { SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
-import { best, type MatchCandidate } from '@/data/match/trackMatcher';
-import { searchSongs } from '@/data/music/api';
+import { best, bestVideoFallback, primaryArtist, searchableTitle, type MatchCandidate } from '@/data/match/trackMatcher';
+import { searchSongs, searchVideos } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
 
@@ -76,24 +76,40 @@ export function candidateOf(track: Track): MatchCandidate {
 const matched = new Map<string, Track | null>();
 
 /**
- * The YouTube Music song that is [track], or null if there is none:
- * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
+ * The YouTube Music song (or YouTube video fallback) that is [track], or null
+ * if there is none: prefers a strict song match, falls back to a strict video
+ * match when no studio song exists, and failing that the first song hit.
  */
 export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
   if (matched.has(track.id)) return matched.get(track.id)!;
-  const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
-  const candidates = await searchSongs(query);
   const target = {
     title: track.title,
     artist: track.artist,
     durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
     album: track.album,
   };
-  const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
+  const cleanQuery = [searchableTitle(track.title, track.artist), primaryArtist(track.artist)].filter((s) => s.trim()).join(' ');
+  const query = cleanQuery || [track.title, track.artist].filter((s) => s.trim()).join(' ');
+  const songCandidates = await searchSongs(query);
+  const scoredSong = best(songCandidates.map((c) => ({ ...candidateOf(c), track: c })), target);
+  let found: Track | null = scoredSong?.track ?? null;
+  let cacheResult = true;
+  if (!found) {
+    try {
+      const videoCandidates = await searchVideos(query);
+      const scoredVideo = bestVideoFallback(videoCandidates.map((c) => ({ ...candidateOf(c), track: c })), target);
+      found = scoredVideo?.track ?? songCandidates[0] ?? null;
+    } catch (err) {
+      if (songCandidates[0]) {
+        found = songCandidates[0];
+        cacheResult = false;
+      } else {
+        throw err;
+      }
+    }
+  }
   const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
-  matched.set(track.id, result);
+  if (cacheResult) matched.set(track.id, result);
   return result;
 }
 

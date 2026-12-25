@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Đăng nhập vào tài khoản Google của bạn để xem các bài hát đã thích, danh sách phát và lịch sử YouTube Music.</string>
     <string name="new_playlist">Danh sách phát mới</string>
     <string name="on_device">Trên thiết bị</string>
+    <string name="local_artists">Nghệ sĩ cục bộ</string>
     <string name="personalized_recommendations">Nhận các đề xuất dành riêng cho bạn</string>
     <string name="pinned">Đã ghim</string>
     <string name="play_next">Phát tiếp theo</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">Áp dụng cho mọi bài hát mà không thay thế mức chỉnh riêng của từng bài</string>
     <string name="lyrics_offset_global_combined">Tất cả %1$s · Tổng %2$s</string>
     <string name="lyrics_offset_song_combined">Bài này %1$s · Tổng %2$s</string>
+    <string name="automix_phase_looping_beat">Lặp nhịp</string>
+    <string name="automix_phase_ramping_tempo">Chuyển nhịp độ</string>
+    <string name="automix_phase_ramping_tempo_bpm">Nhịp %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">Khớp nhịp</string>
+    <string name="automix_phase_filter_sweep">Quét bộ lọc</string>
+    <string name="automix_phase_swapping_bass">Đổi âm trầm</string>
+    <string name="automix_phase_clearing_vocals">Tách giọng hát</string>
+    <string name="automix_phase_leveling_volume">Cân bằng âm lượng</string>
+    <string name="automix_phase_blending">Hòa trộn mượt</string>
+    <string name="automix_phase_handing_over">Chuyển sang bài mới</string>
+    <string name="automix_status_analyzing">Đang phân tích bài hát…</string>
+    <string name="automix_status_next">Lần trộn tiếp theo</string>
+    <string name="automix_status_next_bpm">Lần trộn tiếp · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">Khớp nhịp</string>
+    <string name="automix_chip_bass_swap">Đổi Bass</string>
+    <string name="automix_chip_filter">Bộ lọc</string>
+    <string name="automix_chip_loudness">Âm lượng</string>
+    <string name="automix_chip_key_match">Hợp tông</string>
+    <string name="stop_after_badge">Dừng sau</string>
+    <string name="stopping_after_this_song">Sẽ dừng sau bài này</string>
+    <string name="stopping_after_track">Sẽ dừng sau %1$s</string>
+    <string name="cancel_stop_after">Hủy dừng sau bài hát</string>
 </resources>

@@ -30,6 +30,7 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -39,6 +40,7 @@ import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.AutoMixVisualFeed
+import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
@@ -93,6 +95,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         com.music.bitchord.playback.audio.PosterSpectrumTap.readBass()
 
     override val lyricsAutoSync get() = autoSyncEngine.state
+
+    override val stopAfterCurrentTrack: StateFlow<Boolean> get() = SleepTimer.afterTrack
+
+    override val stopAfterTrack: StateFlow<StopAfterTrack?> get() = SleepTimer.stopAfterTrack
+
+    override fun cancelStopAfterTrack() = SleepTimer.cancel()
 
     override fun startLyricsAutoSync(
         songId: String,
@@ -172,10 +180,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val automixDetail get() = AppSettings.automixDetail
         override val smartFadeEnabled get() = AppSettings.smartFadeEnabled
         override val autoMixArtwork get() = AppSettings.autoMixArtwork
+        override val automixLiveBadge get() = AppSettings.automixLiveBadge
         override val smartMixInProgress get() = AppSettings.smartMixInProgress
         override val smartMixBlend get() = AppSettings.smartMixBlend
         override val smartMixView get() = AppSettings.smartMixView
         override val smartMixProgress get() = AppSettings.smartMixProgress
+        override val smartMixStatus get() = AppSettings.smartMixStatus
         override val smartMixPreview get() = AppSettings.smartMixPreview
         override val smartTransitionWindow get() = AppSettings.smartTransitionWindow
         override val spotifyCanvasAutoHide get() = AppSettings.effectiveSpotifyCanvasAutoHide
@@ -495,14 +505,12 @@ private class CastAwareVolume(
         CastController.volume,
         CastController.state.map { it.casting },
         WearBridge.watchOutput,
-        // The DAC's own level, else the loudness being held while Android will not lower its volume.
-        combine(DacVolume.level, BitPerfectOutput.guardedMediaLevel) { dac, held -> dac ?: held },
+        DacVolume.level,
     ) { phone, receiver, casting, watch, dac ->
         when {
             casting -> receiver
             watch.active -> watch.volume
-            // Direct USB: the music stream no longer reaches the DAC, so its
-            // own hardware volume is the only one that means anything.
+            // Direct USB / Android 14+ bit-perfect mixer: ReChord owns the volume.
             dac != null -> dac
             else -> phone
         }
@@ -514,7 +522,6 @@ private class CastAwareVolume(
             CastController.state.value.casting -> CastController.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
-            BitPerfectOutput.adjustGuardedMediaLevel(level) -> Unit
             else -> system.set(level)
         }
     }
@@ -522,12 +529,45 @@ private class CastAwareVolume(
     override fun refresh() = system.refresh()
 }
 
+/** Normalizes `STREAM_MUSIC` volume to `0f..1f`, returning `0f` when the stream is muted. */
+internal fun resolveMusicStreamLevel(
+    volume: Int,
+    maxVolume: Int,
+    isMuted: Boolean,
+): Float {
+    if (isMuted) return 0f
+    val max = maxVolume.coerceAtLeast(1)
+    return (volume.toFloat() / max).coerceIn(0f, 1f)
+}
+
 /**
- * The music stream's volume. Hardware keys and the system panel change it
- * behind the app's back, so Settings is watched and the level follows.
+ * Resolves the integer `STREAM_MUSIC` index to write for a slider drag [level], or `null`
+ * when the step has not changed (preventing 60-120 Hz redundant Bluetooth AVRCP writes while
+ * still allowing a write to unmute a muted stream).
+ */
+internal fun resolveMusicStreamWriteIndex(
+    level: Float,
+    maxVolume: Int,
+    currentVolume: Int,
+    isMuted: Boolean,
+): Int? {
+    val max = maxVolume.coerceAtLeast(1)
+    val clamped = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f
+    val wanted = (clamped * max).roundToInt().coerceIn(0, max)
+    if (wanted == currentVolume && !(isMuted && wanted > 0)) return null
+    return wanted
+}
+
+/**
+ * The music stream's volume. Hardware keys, Bluetooth AVRCP/LE Audio volume
+ * updates, mute changes, and route swaps all move it behind the app's back, so
+ * Settings, audio broadcasts, and [android.media.AudioDeviceCallback] are
+ * watched together.
  */
 private class MusicStreamVolume(private val context: Context) : SystemVolume {
     private val manager = context.getSystemService(AudioManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val settleToken = Any()
     private val _level = MutableStateFlow(read())
     override val level: StateFlow<Float> = _level.asStateFlow()
 
@@ -535,35 +575,106 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
         context.contentResolver.registerContentObserver(
             Settings.System.CONTENT_URI,
             true,
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
+            object : ContentObserver(mainHandler) {
                 override fun onChange(selfChange: Boolean) = refresh()
             },
         )
-        // The system's own notice of a music volume change, which also covers a change of output.
+        // System volume, mute, Android 14+ volume-group (LE Audio), and Bluetooth
+        // route/active-device notices. Route changes schedule settled re-reads because
+        // Android swaps the per-device Bluetooth index a beat after announcing the route.
+        val filter = android.content.IntentFilter().apply {
+            addAction(VOLUME_CHANGED_ACTION)
+            addAction(STREAM_DEVICES_CHANGED_ACTION)
+            addAction(STREAM_MUTE_CHANGED_ACTION)
+            addAction(VOLUME_GROUP_CHANGED_ACTION)
+            addAction(BT_A2DP_ACTIVE_DEVICE_CHANGED_ACTION)
+        }
         androidx.core.content.ContextCompat.registerReceiver(
             context,
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: android.content.Intent) {
-                    if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) == AudioManager.STREAM_MUSIC) refresh()
+                    when (intent.action) {
+                        VOLUME_CHANGED_ACTION, STREAM_MUTE_CHANGED_ACTION -> {
+                            val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, -1)
+                            if (stream == AudioManager.STREAM_MUSIC || stream == -1) refresh()
+                        }
+                        STREAM_DEVICES_CHANGED_ACTION -> {
+                            val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, -1)
+                            if (stream == AudioManager.STREAM_MUSIC || stream == -1) scheduleSettleRefresh()
+                        }
+                        VOLUME_GROUP_CHANGED_ACTION -> refresh()
+                        BT_A2DP_ACTIVE_DEVICE_CHANGED_ACTION -> scheduleSettleRefresh()
+                    }
                 }
             },
-            android.content.IntentFilter(VOLUME_CHANGED_ACTION),
+            filter,
             androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
+        manager?.registerAudioDeviceCallback(
+            object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    scheduleSettleRefresh()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    scheduleSettleRefresh()
+                }
+            },
+            mainHandler,
+        )
+    }
+
+    private fun scheduleSettleRefresh() {
+        mainHandler.removeCallbacksAndMessages(settleToken)
+        VolumeFollowsRoute.READS_AT_MS.forEach { delayMs ->
+            if (delayMs == 0L) {
+                refresh()
+            } else {
+                mainHandler.postAtTime(
+                    { refresh() },
+                    settleToken,
+                    android.os.SystemClock.uptimeMillis() + delayMs,
+                )
+            }
+        }
     }
 
     private companion object {
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        const val STREAM_DEVICES_CHANGED_ACTION = "android.media.STREAM_DEVICES_CHANGED_ACTION"
+        const val STREAM_MUTE_CHANGED_ACTION = "android.media.STREAM_MUTE_CHANGED_ACTION"
+        const val VOLUME_GROUP_CHANGED_ACTION = "android.media.VOLUME_GROUP_CHANGED_ACTION"
+        const val BT_A2DP_ACTIVE_DEVICE_CHANGED_ACTION =
+            "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
         const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 
     private fun max(): Int = manager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
 
-    private fun read(): Float =
-        (manager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).toFloat() / max()
+    private fun isMuted(): Boolean =
+        runCatching { manager?.isStreamMute(AudioManager.STREAM_MUSIC) == true }.getOrDefault(false)
+
+    private fun read(): Float {
+        val audio = manager ?: return 0f
+        return resolveMusicStreamLevel(
+            volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+            maxVolume = max(),
+            isMuted = isMuted(),
+        )
+    }
 
     override fun set(level: Float) {
-        manager?.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max()).roundToInt(), 0)
+        val audio = manager ?: return
+        val maxVolume = max()
+        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val wanted = resolveMusicStreamWriteIndex(
+            level = level,
+            maxVolume = maxVolume,
+            currentVolume = current,
+            isMuted = isMuted(),
+        ) ?: return
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, wanted, 0)
+        _level.value = read()
     }
 
     override fun refresh() {

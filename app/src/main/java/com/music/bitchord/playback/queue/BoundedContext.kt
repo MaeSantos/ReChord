@@ -318,6 +318,17 @@ internal fun SessionQueue.startBoundedContinuationLoading(contextToken: String) 
                 ContinuationPage(songs = songs, continuationToken = page.continuation),
             )
             if (result.status != ContinuationResultStatus.COMPLETED) return@launch
+            if (songs.isNotEmpty()) {
+                boundedContextRegistry.snapshot()
+                    ?.takeIf { it.contextToken == boundedContextToken }
+                    ?.let { boundedContextWindow?.extendTo(it.songs.size) }
+            }
+            if (songs.isNotEmpty() || page.continuation == null) {
+                scheduleBoundedContextTopUp()
+            }
+            if (page.continuation == null) {
+                loadAutoplayForCurrentTrack()
+            }
         }
     }
 }

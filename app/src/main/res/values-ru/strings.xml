@@ -871,6 +871,27 @@
     <string name="automix_mode_performance">Производительный</string>
 
     <string name="automix_mode_performance_subtitle">4 потока · самый быстрый анализ · выше нагрев и расход</string>
+    <string name="automix_style">Стиль перехода</string>
+    <string name="automix_style_subtitle">Выберите, как Automix сводит треки</string>
+    <string name="automix_style_footer">Плавное затухание требует меньше всего ресурсов и подходит для слабых устройств.</string>
+    <string name="automix_style_auto">Авто</string>
+    <string name="automix_style_auto_subtitle">Подбирает переход по темпу, ритму и тональности</string>
+    <string name="automix_style_smooth">Плавный</string>
+    <string name="automix_style_smooth_subtitle">Более длинное мягкое сведение с плавной сменой баса</string>
+    <string name="automix_style_rise">Подъём</string>
+    <string name="automix_style_rise_subtitle">Нарастающий фильтр к вступлению следующего трека</string>
+    <string name="automix_style_club_blend">Клубный микс</string>
+    <string name="automix_style_club_blend_subtitle">Точное сведение в бит с чёткой сменой баса</string>
+    <string name="automix_style_fade">Затухание (Меньше ЦП)</string>
+    <string name="automix_style_fade_subtitle">Чистый кроссфейд без изменения темпа</string>
+    <string name="automix_loudness_match">Выравнивание громкости</string>
+    <string name="automix_loudness_match_subtitle">Мягко приглушает более громкий трек во время перехода</string>
+    <string name="automix_harmonic_aware">Гармоническое сведение</string>
+    <string name="automix_harmonic_aware_subtitle">Корректирует наложение при конфликте тональностей</string>
+    <string name="automix_live_badge">Индикатор сведения</string>
+    <string name="automix_live_badge_subtitle">Показывать значок сведения в плеере во время перехода</string>
+    <string name="automix_smart_queue_order">Умный порядок очереди</string>
+    <string name="automix_smart_queue_order_subtitle">Сортировать следующие треки (кроме альбомов) по темпу и тональности</string>
 
 
     <string name="automix_performance">Производительность Automix</string>
@@ -2099,15 +2120,15 @@
     <string name="usb_strict_clock_verification">Строгая проверка тактирования USB</string>
     <string name="usb_strict_clock_verification_subtitle">Только Direct USB. Требует аппаратную обратную связь тактовой частоты от ЦАП. Оставьте выключенным для широкой совместимости. Сохраняется для этого ЦАП.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
-    <string name="bit_perfect_block_dolby_atmos">Direct USB на паузе · Включён Dolby Atmos</string>
+    <string name="bit_perfect_block_dolby_atmos">Bit-Perfect на паузе · Включён Dolby Atmos</string>
     <string name="bit_perfect_block_permission_needed">Direct USB ждёт · Нажмите для доступа к USB</string>
     <string name="bit_perfect_block_volume_approval">Direct USB ждёт · Подтвердите фикс. громкость</string>
     <string name="bit_perfect_block_usb_host_unavailable">Direct USB недоступен · USB Host не открыт</string>
     <string name="bit_perfect_block_car_projection">Bit-Perfect на паузе · Активен Android Auto</string>
-    <string name="bit_perfect_block_non_usb_output">Direct USB ждёт · Активен не-USB выход</string>
+    <string name="bit_perfect_block_non_usb_output">Bit-Perfect ждёт · Активен не-USB выход</string>
     <string name="bit_perfect_block_multichannel">Bit-Perfect на паузе · Многоканальный трек (&gt;2 кан.)</string>
-    <string name="bit_perfect_block_unsupported_format">Direct USB ждёт · Формат не поддерживается ЦАП</string>
-    <string name="bit_perfect_block_temporary_hold">Direct USB на паузе · Восстановление после ошибки</string>
+    <string name="bit_perfect_block_unsupported_format">Bit-Perfect ждёт · Формат не поддерживается ЦАП</string>
+    <string name="bit_perfect_block_temporary_hold">Bit-Perfect на паузе · Восстановление после ошибки</string>
     <string name="bit_perfect_block_wired_standard">Проводной Hi-Res выкл. · Выбран AudioTrack</string>
     <string name="bit_perfect_block_native_unavailable">Direct USB недоступен · Нет библиотеки драйвера</string>
     <string name="turn_off_dolby_atmos">Выключить Dolby Atmos</string>
@@ -2132,7 +2153,7 @@
     <string name="usb_group_driver_precision">Драйвер и точность</string>
     <string name="audio_output_builtin_dac">Встроенный ЦАП</string>
     <string name="bit_perfect_action_match_dac_rate">Подобрать частоту под ЦАП</string>
-    <string name="bit_perfect_action_retry_direct_usb">Повторить Direct USB</string>
+    <string name="bit_perfect_action_retry_direct_usb">Повторить Bit-Perfect</string>
     <string name="bit_perfect_action_try_dop">Попробовать DoP на этом ЦАП</string>
     <string name="bit_perfect_action_try_dop_subtitle">Переключить этот ЦАП на DSD over PCM (сначала уменьшите громкость)</string>
     <string name="usb_dop_confirm_title">Попробовать DoP на этом ЦАП?</string>
@@ -2180,4 +2201,21 @@
     <string name="qobuz_webview_unavailable">Android WebView недоступен на этом устройстве. Закройте этот экран и войдите с помощью токена авторизации.</string>
     <string name="native_aspect_cover_art">Исходные пропорции обложки</string>
     <string name="native_aspect_cover_art_subtitle">Показывает неквадратные обложки в их исходных пропорциях вместо обрезки в квадрат</string>
+    <string name="automix_preview_matched">Выровнено</string>
+    <string name="automix_preview_live_sample">Синхр. ритма · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Скрыто при миксе</string>
+    <string name="automix_preview_blend">Плавный</string>
+    <string name="automix_preview_cut">Резкий</string>
+    <string name="automix_preview_fade">Затухание</string>
+    <string name="automix_preview_snap">Сразу</string>
+    <string name="automix_preview_curve_scurve">S-кривая</string>
+    <string name="automix_preview_curve_filter">Фильтр</string>
+    <string name="automix_preview_curve_bass_swap">Смена баса</string>
+    <string name="automix_preview_curve_low_cpu">Низкий CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Только бит</string>
+    <string name="automix_preview_perf_balanced">Бит + Вокал</string>
+    <string name="automix_preview_perf_performance">Полный · Приоритет</string>
+    <string name="stop_after_this_track">Остановить после этого трека</string>
+    <string name="cancel_stop_after_track">Отменить остановку после трека</string>
+    <string name="after_selected_track">После %1$s</string>
 </resources>

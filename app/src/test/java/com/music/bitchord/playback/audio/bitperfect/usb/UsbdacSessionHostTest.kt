@@ -27,10 +27,13 @@ import dev.usbdac.StartupVolume
 import dev.usbdac.StreamEncoding
 import dev.usbdac.SyncType
 import dev.usbdac.UacVersion
+import dev.usbdac.UsbHostHandBack
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,14 +72,15 @@ class UsbdacSessionHostTest {
         assertTrue(config.allowUnsynchronizedAsync)
         assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), config.startupVolume)
         assertEquals(HandBack.RESTORE_ORIGINAL, config.handBack)
-        assertEquals(1_000, config.bufferTargetMs)
-        assertEquals(1_500, config.bufferCapacityMs)
+        assertEquals(500, config.bufferTargetMs)
+        assertEquals(1_000, config.bufferCapacityMs)
         assertEquals(100, config.startThresholdMs)
-        assertEquals(30, config.busQueueMs)
-        assertEquals(15, config.transfersInFlight)
-        assertEquals(2_000, config.transferPeriodUs)
+        assertEquals(16, config.busQueueMs)
+        assertEquals(8, config.transfersInFlight)
+        assertNull(config.transferPeriodUs)
+        assertTrue(config.realtimePriority)
         assertTrue(config.captureFeedbackTrace)
-        assertFalse(config.adaptiveQueue)
+        assertTrue(config.adaptiveQueue)
     }
 
     @Test
@@ -97,23 +101,24 @@ class UsbdacSessionHostTest {
         assertFalse(strict.allowUnsynchronizedAsync)
         assertFalse(strict.requireHardwareVolume)
         assertTrue(strict.captureFeedbackTrace)
-        assertEquals(1_500, strict.bufferTargetMs)
-        assertEquals(2_000, strict.bufferCapacityMs)
+        assertEquals(1_000, strict.bufferTargetMs)
+        assertEquals(1_500, strict.bufferCapacityMs)
         assertEquals(120, strict.startThresholdMs)
-        assertEquals(28, strict.busQueueMs)
-        assertEquals(7, strict.transfersInFlight)
-        assertEquals(4_000, strict.transferPeriodUs)
+        assertEquals(16, strict.busQueueMs)
+        assertEquals(4, strict.transfersInFlight)
+        assertNull(strict.transferPeriodUs)
         assertFalse(strict.adaptiveQueue)
 
         val lowLatency = UsbdacSessionHost.buildConfig(
             UsbdacSessionOptions(bufferProfile = UsbBufferProfile.LOW_LATENCY),
         )
-        assertEquals(400, lowLatency.bufferTargetMs)
-        assertEquals(600, lowLatency.bufferCapacityMs)
+        assertEquals(250, lowLatency.bufferTargetMs)
+        assertEquals(500, lowLatency.bufferCapacityMs)
         assertEquals(80, lowLatency.startThresholdMs)
-        assertEquals(12, lowLatency.busQueueMs)
+        assertEquals(8, lowLatency.busQueueMs)
         assertEquals(8, lowLatency.transfersInFlight)
-        assertEquals(1_500, lowLatency.transferPeriodUs)
+        assertEquals(1_000, lowLatency.transferPeriodUs)
+        assertFalse(lowLatency.adaptiveQueue)
     }
 
     @Test
@@ -651,5 +656,224 @@ class UsbdacSessionHostTest {
             UsbdacSessionHost.failureKindFor(DacErrorCode.CLOCK_UNVERIFIED),
             UsbdacDirectTransport.mapStreamFailure(DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock")).kind,
         )
+    }
+
+    @Test
+    fun clockUnverifiedMapsToTransientIoWithDedicatedMessage() {
+        val mapped = UsbdacSessionHost.mapException(
+            DacException(DacErrorCode.CLOCK_UNVERIFIED, "readback 0Hz"),
+            claimed = true,
+        )
+        assertEquals(FailureKind.IO, mapped.kind)
+        assertEquals(UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE, mapped.message)
+        assertTrue(mapped.awaitsHandback)
+        assertFalse(mapped.retrySame)
+    }
+
+    @Test
+    fun unlistedRateWithMatchingAltStaysUncertainInsteadOfRejectingEarly() {
+        val alt = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            rateRanges = listOf(RateRange(44_100, 192_000, 0)),
+            sampleRates = listOf(44_100, 48_000, 96_000),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 1024,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.ExplicitFeedback(0x81),
+        )
+        val c = caps(altSettings = listOf(alt))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(c, 96_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(c, 384_000, 2, 24))
+        // Depth above validBits has no matching alt and still reports UNSUPPORTED.
+        assertEquals(ExactPcmSupport.UNSUPPORTED, UsbdacSessionHost.supportsExactPcmState(c, 96_000, 2, 32))
+    }
+
+    @Test
+    fun normalizePcmBitDepthsMapsNonStandardDepthsAndPreferredErrorPreservesNonUnsupported() {
+        assertEquals(listOf(16, 24), UsbdacDirectTransport.normalizePcmBitDepths(listOf(16, 20, 24)))
+        assertEquals(listOf(24), UsbdacDirectTransport.normalizePcmBitDepths(listOf(20)))
+        assertEquals(listOf(16, 24, 32), UsbdacDirectTransport.normalizePcmBitDepths(emptyList()))
+
+        val transfer = DacException(DacErrorCode.TRANSFER, "pipe error")
+        val unsupported = DacException(DacErrorCode.UNSUPPORTED, "32-bit unsupported")
+        assertEquals(transfer, UsbdacDirectTransport.preferredNegotiationError(transfer, unsupported))
+        assertEquals(transfer, UsbdacDirectTransport.preferredNegotiationError(unsupported, transfer))
+    }
+
+    @Test
+    fun awaitSessionHandBackThrowsClosingWhilePendingAndClearsOnceReleased() {
+        val deviceId = 1234
+        val flow = MutableStateFlow<UsbHostHandBack>(UsbHostHandBack.Pending)
+        UsbdacSessionHost.registerPendingSessionHandBackForTest(deviceId, flow)
+
+        val err = assertThrows(com.music.bitchord.playback.audio.bitperfect.BitPerfectTransportException::class.java) {
+            UsbdacSessionHost.awaitSessionHandBack(deviceId, timeoutMs = 15L, pollStepMs = 5L)
+        }
+        assertEquals(UsbdacDirectTransport.CLOSING_MESSAGE, err.message)
+        assertTrue(err.retrySame)
+        assertTrue(err.awaitsHandback)
+
+        flow.value = UsbHostHandBack.Released
+        UsbdacSessionHost.awaitSessionHandBack(deviceId, timeoutMs = 50L, pollStepMs = 5L)
+        UsbdacSessionHost.onDetached(deviceId)
+    }
+
+    @Test
+    fun persistedPcmCapabilitiesRoundTripMatchesLiveSupportAndPreservesWinningDepths() {
+        val alt16 = AltSetting(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            format = AltFormat.PCM,
+            channels = 2,
+            subslotBytes = 2,
+            validBits = 16,
+            rateRanges = emptyList(),
+            sampleRates = listOf(44_100, 48_000),
+            syncType = SyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x81,
+            maxPacketBytes = 512,
+            serviceIntervalUs = 125,
+            uacVersion = UacVersion.V2,
+            pacing = Pacing.ExplicitFeedback(0x81),
+        )
+        val alt24 = alt16.copy(
+            altSetting = 2,
+            subslotBytes = 4,
+            validBits = 24,
+            sampleRates = listOf(44_100, 48_000, 96_000),
+            rateRanges = listOf(RateRange(44_100, 192_000, 0)),
+        )
+        val live = caps(altSettings = listOf(alt16, alt24))
+        val saved = PersistedPcmCapabilities.from(
+            capabilities = live,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+            appVersionCode = 320,
+            descriptorSignature = "deadbeef12345678",
+        )
+            .withConfirmedExactPcm(rate = 44_100, sourceBits = 16, negotiatedBits = 24)
+            .withConfirmedExactPcm(rate = 96_000, sourceBits = 24, negotiatedBits = 32)
+            .withConfirmedExactPcm(rate = 384_000, sourceBits = 16, negotiatedBits = 16)
+
+        val decoded = PersistedPcmCapabilities.decode(saved.encode())!!
+        assertEquals(saved, decoded)
+        assertEquals(24, decoded.preferredWireDepth(44_100, 16))
+        assertEquals(32, decoded.preferredWireDepth(96_000, 24))
+        assertNull(decoded.preferredWireDepth(384_000, 16))
+
+        // Exact parity with live DacCapabilities; rate confirmed at 16-bit stays UNCERTAIN at 24-bit.
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 96_000, 2, 24))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 48_000, 1, 16))
+        assertEquals(ExactPcmSupport.SUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 384_000, 2, 16))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(decoded, 384_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNCERTAIN, UsbdacSessionHost.supportsExactPcmState(decoded, 768_000, 2, 24))
+        assertEquals(ExactPcmSupport.UNSUPPORTED, UsbdacSessionHost.supportsExactPcmState(decoded, 96_000, 2, 32))
+
+        // Direct confirmation at native depth or mid-stream failure clears a prior wider preference.
+        val cleared = decoded.withConfirmedExactPcm(rate = 44_100, sourceBits = 16, negotiatedBits = 16)
+        assertNull(cleared.preferredWireDepth(44_100, 16))
+        val afterFault = decoded.withoutPreferredWireDepth(rate = 96_000, sourceBits = 24, matchingBits = 32)
+        assertNull(afterFault.preferredWireDepth(96_000, 24))
+        assertEquals(24, afterFault.preferredWireDepth(44_100, 16))
+
+        // Descriptor signature or compatibility mismatch drops prior merged preferences cleanly.
+        val afterUacSwitch = PersistedPcmCapabilities.from(
+            capabilities = live,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+            appVersionCode = 320,
+            descriptorSignature = "0000111122223333",
+            existing = decoded,
+        )
+        assertTrue(afterUacSwitch.confirmedPcm.isEmpty())
+        assertTrue(afterUacSwitch.preferredWireDepths.isEmpty())
+
+        // Corrupt or unknown schema fails open to null.
+        assertNull(PersistedPcmCapabilities.decode(""))
+        assertNull(PersistedPcmCapabilities.decode("v=99;uac=V2;pcm=1"))
+        assertNull(PersistedPcmCapabilities.decode("corrupt"))
+    }
+
+    @Test
+    fun orderExactPcmDepthsPrioritizesSavedWinnerOnNormalOpenAndTriesOthersOnRetry() {
+        val available = listOf(16, 24, 32)
+        // Normal open with saved 24-bit winner for 16-bit track: 24 first, 16 & 32 stay as fallbacks.
+        assertEquals(
+            listOf(24, 16, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = 24),
+        )
+        // Normal open with saved 32-bit winner for 16-bit or 24-bit track.
+        assertEquals(
+            listOf(32, 16, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = 32),
+        )
+        assertEquals(
+            listOf(32, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 24, preferWiderContainer = false, preferredDepth = 32),
+        )
+        // Retry after a failure deprioritizes the saved depth so untested depths run first.
+        assertEquals(
+            listOf(32, 16, 24),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = true, preferredDepth = 24),
+        )
+        assertEquals(
+            listOf(24, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 24, preferWiderContainer = true, preferredDepth = 32),
+        )
+        // No saved preference preserves default ascending (normal) / descending (retry).
+        assertEquals(
+            listOf(16, 24, 32),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = false, preferredDepth = null),
+        )
+        assertEquals(
+            listOf(32, 24, 16),
+            UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = true, preferredDepth = null),
+        )
+    }
+
+    @Test
+    fun handBackUnityDbOpensHardwareToZeroDbWithoutPositiveBoost() {
+        // Standard negative-to-zero DAC opens to 0.0 dB unity.
+        assertEquals(
+            0.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0)),
+            1e-6,
+        )
+        // Positive-boost DAC caps at 0.0 dB unity (no digital/analog boost into clipping).
+        assertEquals(
+            0.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = 6.0)),
+            1e-6,
+        )
+        // Sub-zero maximum DAC opens to its full maxDb.
+        assertEquals(
+            -1.5,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = -1.5)),
+            1e-6,
+        )
+        // Positive-only range clamps cleanly inside [minDb, maxDb].
+        assertEquals(
+            1.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = 1.0, maxDb = 12.0)),
+            1e-6,
+        )
+    }
+
+    @Test
+    fun handBackUnityConfirmedChecksReadbackToleranceAndUnmute() {
+        val snap = HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0, stepDb = 0.5, hasMute = true)
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = false))
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -0.5, hasMute = true, appliedMuted = false))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -12.0, hasMute = true, appliedMuted = false))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
     }
 }

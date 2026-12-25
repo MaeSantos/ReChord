@@ -51,7 +51,7 @@ Features adopted from BitChord with explicit ReChord scope boundaries that must 
 
 When upstream changes conflict with any of the following ReChord areas, retain ReChord's implementation and port only targeted, non-conflicting bug fixes:
 
-- **Add-Ons:** Attestation-free `AddonSource.kt`, capability-checked structured metadata in `AddonClient.kt`, `AddonSourceTest.kt`, `SourcesTest.kt`, and multiline batch import in `SourcesScreen.kt`.
+- **Add-Ons:** Attestation-free `AddonSource.kt` and `AddonClient.kt` (no `AddonAuth` / `bitchordAuth` / `ADDON_AUTH_SERVER`), unconditional `title`/`artist` match hints, `worthPrefetching = false` for custom add-ons (preserving fast look-ahead and paused pre-warming for direct Qobuz), `AddonUrlCodec` share blobs, `AddonSourceTest.kt`, `SourcesTest.kt`, and multiline batch import in `SourcesScreen.kt`.
 - **YouTube Premium Audio:** Automatic, account-safe `ResolveKey` handling in `StreamResolver.kt`, `InnerTubeXResolver.kt`, and `AndroidStreamHooks.kt`.
 - **Local Music:** Incremental Local Music index, embedded + album-folder artwork resolution, and multi-disc track ordering in `LocalMediaRepository.kt` and `DetailScreen.kt`.
 - **Home, Featured & Explore:** Personalized Home shelves, Featured carousel, and shelf visibility filtering.

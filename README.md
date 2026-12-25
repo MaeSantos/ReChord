@@ -106,7 +106,7 @@ Licensed as a whole under **GNU General Public License v3.0 (GPL-3.0)** — see 
 - **Derivative Work:** Modified from [BitChord](https://github.com/kushagrasinghx/BitChord) (© BitChord / Kushagra Singh & contributors); ReChord changes © 2026 [@dabestakoh](https://github.com/dabestakoh) & contributors.
 - **Copyleft:** Free to use, study, share, and modify under GPL-3.0 while preserving credits, marking changes, and sharing Corresponding Source under GPL-3.0.
 - **No Warranty:** Provided **"as is"**, without warranty of any kind.
-- **Independence:** Not affiliated with YouTube, Google, Spotify, Apple, Qobuz, or any music service. Hosts no copyrighted media; users are responsible for local laws and service terms.
+- **Independence & Trademarks:** ReChord is an independent, unofficial client and is not affiliated with, endorsed by, or sponsored by YouTube, Google, Spotify, Apple, Qobuz, TIDAL, or any other music service. All service and product names (including Qobuz and TIDAL) are trademarks of their respective owners and are used solely to identify supported or referenced services. ReChord hosts no copyrighted media; users are responsible for local laws and each service's terms.
 
 ## Support
 

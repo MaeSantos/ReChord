@@ -187,8 +187,11 @@ object DirectSourceGate {
                 held.key.copy(target = target) == key)) return
         held?.scope?.cancel()
         val owner = CoroutineScope(Dispatchers.IO + SupervisorJob() + TrackLog.about(videoId))
+        val prewarmSources = SourceResolver.directAddons().filter { it.kind.worthPrefetching }
         preparations[videoId] = Preparation(
-            key, owner, SourceResolver.prepareDirectSources(owner, target),
+            key, owner,
+            if (prewarmSources.isEmpty()) emptyList()
+            else SourceResolver.prepareDirectSources(owner, target, prewarmSources),
             if (target.durationSec == null) owner.async { youTubeLength(videoId) } else null,
         )
     }
@@ -221,10 +224,14 @@ object DirectSourceGate {
         val work = preparation.work
         if (work == null || (work.isCompleted && now - preparation.startedAtMs >= STREAM_TTL_MS)) {
             preparation.startedAtMs = now
+            val preparedById = preparation.sources.associateBy { it.configId }
+            val lookupSources = SourceResolver.directAddons().map { source ->
+                preparedById[source.configId] ?: source
+            }
             preparation.work = preparation.scope.async(start = CoroutineStart.LAZY) {
                 SourceResolver.directStream(
                     preparation.key.target, lengthOf = { preparation.length?.await() },
-                    preparedSources = preparation.sources,
+                    preparedSources = lookupSources,
                 )
             }.also { it.start() }
         }

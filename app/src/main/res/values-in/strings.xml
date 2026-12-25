@@ -810,6 +810,27 @@
     <string name="automix_mode_performance">Performa</string>
 
     <string name="automix_mode_performance_subtitle">4 thread · analisis tercepat · penggunaan baterai lebih tinggi</string>
+    <string name="automix_style">Gaya transisi</string>
+    <string name="automix_style_subtitle">Pilih cara Automix memadukan satu lagu ke lagu berikutnya</string>
+    <string name="automix_style_footer">Fade memakai CPU paling sedikit dan disarankan untuk perangkat spesifikasi rendah.</string>
+    <string name="automix_style_auto">Otomatis</string>
+    <string name="automix_style_auto_subtitle">Menyesuaikan setiap transisi berdasarkan tempo, ketukan, dan nada</string>
+    <string name="automix_style_smooth">Halus</string>
+    <string name="automix_style_smooth_subtitle">Perpaduan lebih panjang dan lembut dengan pergantian bass halus</string>
+    <string name="automix_style_rise">Rise</string>
+    <string name="automix_style_rise_subtitle">Sapuan filter naik menuju lagu berikutnya</string>
+    <string name="automix_style_club_blend">Club Blend</string>
+    <string name="automix_style_club_blend_subtitle">Mix terkunci ketukan dengan pergantian bass tegas</string>
+    <string name="automix_style_fade">Fade (CPU Rendah)</string>
+    <string name="automix_style_fade_subtitle">Fade bersih tanpa time-stretching</string>
+    <string name="automix_loudness_match">Penyesuaian kenyaringan</string>
+    <string name="automix_loudness_match_subtitle">Menurunkan trek lebih keras secara halus saat transisi</string>
+    <string name="automix_harmonic_aware">Mixing harmonis</string>
+    <string name="automix_harmonic_aware_subtitle">Menyesuaikan tumpang tindih saat kunci nada bertabrakan</string>
+    <string name="automix_live_badge">Indikator Mixing langsung</string>
+    <string name="automix_live_badge_subtitle">Tampilkan lencana Mixing di pemutar saat transisi berlangsung</string>
+    <string name="automix_smart_queue_order">Urutan antrean pintar</string>
+    <string name="automix_smart_queue_order_subtitle">Urutkan lagu berikutnya (non-album) berdasarkan tempo dan nada</string>
 
 
     <string name="automix_performance">Performa Automix</string>
@@ -2014,15 +2035,15 @@
     <string name="usb_strict_clock_verification">Pemeriksaan clock USB ketat</string>
     <string name="usb_strict_clock_verification_subtitle">Hanya Direct USB. Mewajibkan umpan balik clock perangkat keras dari DAC. Matikan untuk dukungan dongle luas. Disimpan untuk DAC ini.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
-    <string name="bit_perfect_block_dolby_atmos">Direct USB dijeda · Dolby Atmos aktif</string>
+    <string name="bit_perfect_block_dolby_atmos">Bit-Perfect dijeda · Dolby Atmos aktif</string>
     <string name="bit_perfect_block_permission_needed">Direct USB menunggu · Ketuk untuk izin USB</string>
     <string name="bit_perfect_block_volume_approval">Direct USB menunggu · Setujui volume tetap</string>
     <string name="bit_perfect_block_usb_host_unavailable">Direct USB tidak tersedia · USB Host tidak tersedia</string>
     <string name="bit_perfect_block_car_projection">Bit-Perfect dijeda · Android Auto aktif</string>
-    <string name="bit_perfect_block_non_usb_output">Direct USB menunggu · Output non-USB aktif</string>
+    <string name="bit_perfect_block_non_usb_output">Bit-Perfect menunggu · Output non-USB aktif</string>
     <string name="bit_perfect_block_multichannel">Bit-Perfect dijeda · Trek surround (&gt;2 ch)</string>
-    <string name="bit_perfect_block_unsupported_format">Direct USB menunggu · Format tidak didukung DAC</string>
-    <string name="bit_perfect_block_temporary_hold">Direct USB dijeda · Memulihkan setelah galat output</string>
+    <string name="bit_perfect_block_unsupported_format">Bit-Perfect menunggu · Format tidak didukung DAC</string>
+    <string name="bit_perfect_block_temporary_hold">Bit-Perfect dijeda · Memulihkan setelah galat output</string>
     <string name="bit_perfect_block_wired_standard">Hi-Res kabel mati · AudioTrack standar dipilih</string>
     <string name="bit_perfect_block_native_unavailable">Direct USB tidak tersedia · Pustaka driver tidak ada</string>
     <string name="turn_off_dolby_atmos">Matikan Dolby Atmos</string>
@@ -2047,7 +2068,7 @@
     <string name="usb_group_driver_precision">Driver &amp; Presisi</string>
     <string name="audio_output_builtin_dac">DAC bawaan</string>
     <string name="bit_perfect_action_match_dac_rate">Sesuaikan laju sampel DAC</string>
-    <string name="bit_perfect_action_retry_direct_usb">Coba lagi Direct USB</string>
+    <string name="bit_perfect_action_retry_direct_usb">Coba lagi Bit-Perfect</string>
     <string name="bit_perfect_action_try_dop">Coba DoP di DAC ini</string>
     <string name="bit_perfect_action_try_dop_subtitle">Ubah DAC ini ke DSD over PCM (konfirmasi volume dulu)</string>
     <string name="usb_dop_confirm_title">Coba DoP di DAC ini?</string>
@@ -2095,4 +2116,21 @@
     <string name="qobuz_webview_unavailable">Android WebView tidak tersedia di perangkat ini. Tutup layar ini dan masuk menggunakan Auth Token.</string>
     <string name="native_aspect_cover_art">Rasio aspek sampul asli</string>
     <string name="native_aspect_cover_art_subtitle">Menyesuaikan sampul non-persegi ke bentuk aslinya alih-alih memotongnya menjadi persegi</string>
+    <string name="automix_preview_matched">Seimbang</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Tersembunyi saat mix</string>
+    <string name="automix_preview_blend">Padu</string>
+    <string name="automix_preview_cut">Potong</string>
+    <string name="automix_preview_fade">Pudar</string>
+    <string name="automix_preview_snap">Instan</string>
+    <string name="automix_preview_curve_scurve">Kurva-S</string>
+    <string name="automix_preview_curve_filter">Filter</string>
+    <string name="automix_preview_curve_bass_swap">Tukar Bass</string>
+    <string name="automix_preview_curve_low_cpu">CPU Rendah</string>
+    <string name="automix_preview_perf_efficient">1T · Beat saja</string>
+    <string name="automix_preview_perf_balanced">Beat + Vokal</string>
+    <string name="automix_preview_perf_performance">Penuh · Prioritas</string>
+    <string name="stop_after_this_track">Berhenti setelah lagu ini</string>
+    <string name="cancel_stop_after_track">Batalkan berhenti setelah lagu</string>
+    <string name="after_selected_track">Setelah %1$s</string>
 </resources>

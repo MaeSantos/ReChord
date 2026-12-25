@@ -808,6 +808,27 @@
     <string name="automix_mode_performance">高效能</string>
 
     <string name="automix_mode_performance_subtitle">4 個執行緒 · 分析最快 · 發熱和耗電較高</string>
+    <string name="automix_style">過渡風格</string>
+    <string name="automix_style_subtitle">選擇 Automix 銜接下一首歌曲的方式</string>
+    <string name="automix_style_footer">淡入淡出耗用 CPU 最少，建議於較舊或低階裝置使用。</string>
+    <string name="automix_style_auto">自動</string>
+    <string name="automix_style_auto_subtitle">依速度、節拍與調性自動調整每次過渡</string>
+    <string name="automix_style_smooth">順滑</string>
+    <string name="automix_style_smooth_subtitle">更長、更柔和的過渡與平滑低音銜接</string>
+    <string name="automix_style_rise">漸強</string>
+    <string name="automix_style_rise_subtitle">透過上揚濾波掃頻引入下一首歌</string>
+    <string name="automix_style_club_blend">派對混音</string>
+    <string name="automix_style_club_blend_subtitle">精準對拍混音與俐落的低音切換</string>
+    <string name="automix_style_fade">淡入淡出（低 CPU）</string>
+    <string name="automix_style_fade_subtitle">不進行變速拉伸的純淨等功率淡入淡出</string>
+    <string name="automix_loudness_match">響度匹配</string>
+    <string name="automix_loudness_match_subtitle">過渡期間柔和壓低較響曲目以維持音量平穩</string>
+    <string name="automix_harmonic_aware">和聲調性感知</string>
+    <string name="automix_harmonic_aware_subtitle">調性衝突時自動調整重疊以減少不和諧感</string>
+    <string name="automix_live_badge">即時混音指示器</string>
+    <string name="automix_live_badge_subtitle">過渡進行時在播放器中顯示混音徽章</string>
+    <string name="automix_smart_queue_order">智慧佇列排序</string>
+    <string name="automix_smart_queue_order_subtitle">利用已快取分析依速度與調性排列非專輯後續曲目</string>
 
 
     <string name="automix_performance">Automix 效能</string>
@@ -2009,15 +2030,15 @@
     <string name="usb_strict_clock_verification">嚴格 USB 時脈檢查</string>
     <string name="usb_strict_clock_verification_subtitle">僅限 Direct USB。要求 DAC 提供硬體時脈回饋。保持關閉以支援更多轉接器。已為此 DAC 儲存。</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
-    <string name="bit_perfect_block_dolby_atmos">Direct USB 已暫停 · 杜比全景聲已開啟</string>
+    <string name="bit_perfect_block_dolby_atmos">Bit-Perfect 已暫停 · 杜比全景聲已開啟</string>
     <string name="bit_perfect_block_permission_needed">Direct USB 等待中 · 點按授予 USB 權限</string>
     <string name="bit_perfect_block_volume_approval">Direct USB 等待中 · 請核准固定音量</string>
     <string name="bit_perfect_block_usb_host_unavailable">Direct USB 無法使用 · 未公開 USB 主機</string>
     <string name="bit_perfect_block_car_projection">Bit-Perfect 已暫停 · Android Auto 運作中</string>
-    <string name="bit_perfect_block_non_usb_output">Direct USB 等待中 · 目前為非 USB 輸出</string>
+    <string name="bit_perfect_block_non_usb_output">Bit-Perfect 等待中 · 目前為非 USB 輸出</string>
     <string name="bit_perfect_block_multichannel">Bit-Perfect 已暫停 · 環繞聲軌（&gt;2 聲道）</string>
-    <string name="bit_perfect_block_unsupported_format">Direct USB 等待中 · DAC 不支援此格式</string>
-    <string name="bit_perfect_block_temporary_hold">Direct USB 已暫停 · 輸出錯誤恢復中</string>
+    <string name="bit_perfect_block_unsupported_format">Bit-Perfect 等待中 · DAC 不支援此格式</string>
+    <string name="bit_perfect_block_temporary_hold">Bit-Perfect 已暫停 · 輸出錯誤恢復中</string>
     <string name="bit_perfect_block_wired_standard">有線高解析已關 · 已選標準 AudioTrack</string>
     <string name="bit_perfect_block_native_unavailable">Direct USB 無法使用 · 缺少驅動程式庫</string>
     <string name="turn_off_dolby_atmos">關閉杜比全景聲</string>
@@ -2042,7 +2063,7 @@
     <string name="usb_group_driver_precision">驅動與精度</string>
     <string name="audio_output_builtin_dac">內建 DAC</string>
     <string name="bit_perfect_action_match_dac_rate">配合 DAC 取樣率</string>
-    <string name="bit_perfect_action_retry_direct_usb">重試 Direct USB</string>
+    <string name="bit_perfect_action_retry_direct_usb">重試 Bit-Perfect</string>
     <string name="bit_perfect_action_try_dop">在此 DAC 上嘗試 DoP</string>
     <string name="bit_perfect_action_try_dop_subtitle">將此 DAC 切換為 DSD over PCM（請先確認音量）</string>
     <string name="usb_dop_confirm_title">在此 DAC 上嘗試 DoP？</string>
@@ -2090,4 +2111,21 @@
     <string name="qobuz_webview_unavailable">此裝置無法使用 Android WebView。請關閉此畫面並改用驗證權杖登入。</string>
     <string name="native_aspect_cover_art">原始封面比例</string>
     <string name="native_aspect_cover_art_subtitle">依非方形封面的原始比例顯示，而非裁切為正方形</string>
+    <string name="automix_preview_matched">已匹配</string>
+    <string name="automix_preview_live_sample">節拍同步 · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">混音時隱藏</string>
+    <string name="automix_preview_blend">融合</string>
+    <string name="automix_preview_cut">直切</string>
+    <string name="automix_preview_fade">淡入淡出</string>
+    <string name="automix_preview_snap">瞬切</string>
+    <string name="automix_preview_curve_scurve">S 曲線</string>
+    <string name="automix_preview_curve_filter">濾波</string>
+    <string name="automix_preview_curve_bass_swap">低音切換</string>
+    <string name="automix_preview_curve_low_cpu">低 CPU</string>
+    <string name="automix_preview_perf_efficient">1執行緒 · 僅節拍</string>
+    <string name="automix_preview_perf_balanced">節拍 + 人聲</string>
+    <string name="automix_preview_perf_performance">完整 · 高優先</string>
+    <string name="stop_after_this_track">在此曲目後停止</string>
+    <string name="cancel_stop_after_track">取消曲目後停止</string>
+    <string name="after_selected_track">在 %1$s 之後</string>
 </resources>

@@ -717,7 +717,7 @@ internal fun BoxScope.AppBottomChromeBars(
         }
     }
 
-    val miniArtwork = if (nowPlayingLayout == NowPlayingLayout.DEFAULT) {
+    val miniArtwork = if (nowPlayingLayout == NowPlayingLayout.DEFAULT || nowPlayingLayout == NowPlayingLayout.POSTER) {
         rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex, dock = activeDock)
     } else {
         null

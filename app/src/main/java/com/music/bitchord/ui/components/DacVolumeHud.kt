@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
+import android.media.AudioManager
 import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.runtime.Composable
@@ -69,7 +70,6 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -118,22 +118,12 @@ object VolumeHud {
 fun handleDacVolumeKey(event: KeyEvent): Boolean {
     val code = event.keyCode
     if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-    val hasDac = DacVolume.level.value != null
-    val hasGuarded = !hasDac && BitPerfectOutput.guardedMediaLevel.value != null
-    if ((!hasDac && !hasGuarded) || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
+    if (DacVolume.level.value == null || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
         return false
     }
     if (event.action == KeyEvent.ACTION_DOWN) {
         val direction = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-        if (hasDac) {
-            VolumeHud.pulse(direction, atLimit = !DacVolume.step(direction))
-        } else {
-            when (BitPerfectOutput.stepGuardedMediaLevel(direction)) {
-                BitPerfectOutput.GuardedStepResult.NOT_ENGAGED -> return false
-                BitPerfectOutput.GuardedStepResult.MOVED -> VolumeHud.pulse(direction, atLimit = false)
-                BitPerfectOutput.GuardedStepResult.AT_LIMIT -> VolumeHud.pulse(direction, atLimit = true)
-            }
-        }
+        VolumeHud.pulse(direction, atLimit = !DacVolume.step(direction))
     }
     return true
 }
@@ -146,6 +136,8 @@ fun handleDacVolumeKey(event: KeyEvent): Boolean {
 fun DacVolumeKeys() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     DisposableEffect(window) {
+        val originalStream = window.volumeControlStream
+        window.volumeControlStream = AudioManager.STREAM_MUSIC
         val original = window.callback
         val intercepting = object : Window.Callback by original {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -154,6 +146,9 @@ fun DacVolumeKeys() {
         window.callback = intercepting
         onDispose {
             if (window.callback === intercepting) window.callback = original
+            if (window.volumeControlStream == AudioManager.STREAM_MUSIC) {
+                window.volumeControlStream = originalStream
+            }
         }
     }
     DacVolumeHudOverlay(hazeState = null, usePopup = true)
@@ -194,12 +189,10 @@ private fun DacVolumeHudOverlay(
     usePopup: Boolean,
 ) {
     val level by DacVolume.level.collectAsStateWithLifecycle()
-    val guarded by BitPerfectOutput.guardedMediaLevel.collectAsStateWithLifecycle()
     var dragging by remember { mutableStateOf(false) }
     var lastActiveLevel by remember { mutableStateOf<Float?>(null) }
-    val liveLevel = level ?: guarded
-    if (liveLevel != null) lastActiveLevel = liveLevel
-    val current = liveLevel ?: (if (dragging) lastActiveLevel else null) ?: return
+    if (level != null) lastActiveLevel = level
+    val current = level ?: (if (dragging) lastActiveLevel else null) ?: return
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     val haptics = LocalHapticFeedback.current
@@ -326,7 +319,7 @@ private fun DacVolumeHudOverlay(
                         onDragStart = {
                             dragging = true
                             hideJob?.cancel()
-                            start = DacVolume.level.value ?: BitPerfectOutput.guardedMediaLevel.value ?: 0f
+                            start = DacVolume.level.value ?: 0f
                             travelled = 0f
                         },
                         onDragEnd = {
@@ -350,11 +343,7 @@ private fun DacVolumeHudOverlay(
                         travelled -= dragAmount
                         val wanted = start + travelled / heightPx
                         val clamped = wanted.coerceIn(0f, 1f)
-                        if (DacVolume.level.value != null) {
-                            DacVolume.set(clamped)
-                        } else {
-                            BitPerfectOutput.adjustGuardedMediaLevel(clamped)
-                        }
+                        DacVolume.set(clamped)
                         // Past either end the capsule follows the finger a little,
                         // with diminishing give, then springs back on release.
                         val over = when {

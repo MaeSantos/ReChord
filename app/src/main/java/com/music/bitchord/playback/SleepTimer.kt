@@ -1,6 +1,7 @@
 package com.music.bitchord.playback
 
 import android.os.SystemClock
+import com.music.bitchord.data.model.StopAfterTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.roundToInt
 
@@ -30,6 +31,12 @@ object SleepTimer {
      */
     val afterTrack = MutableStateFlow(false)
 
+    /**
+     * Pause once a specific queue track finishes instead of the current track
+     * or a fixed duration. Mutually exclusive with [deadline] and [afterTrack].
+     */
+    val stopAfterTrack = MutableStateFlow<StopAfterTrack?>(null)
+
     /** Durations offered in the picker. */
     val PRESETS = listOf(15, 30, 45, 60)
 
@@ -49,11 +56,15 @@ object SleepTimer {
     fun fractionOf(minutes: Int): Float =
         (minutes - STEP_MINUTES).toFloat() / (MAX_MINUTES - STEP_MINUTES)
 
+    /** True when either "after current track" or a specific queue track stop is armed. */
+    val hasTrackStop: Boolean get() = afterTrack.value || stopAfterTrack.value != null
+
     /** Whether any kind of timer is currently armed. */
-    val isRunning: Boolean get() = deadline.value != null || afterTrack.value
+    val isRunning: Boolean get() = deadline.value != null || hasTrackStop
 
     fun start(minutes: Int) {
         afterTrack.value = false
+        stopAfterTrack.value = null
         this.minutes.value = minutes
         deadline.value = SystemClock.elapsedRealtime() + minutes * 60_000L
     }
@@ -62,13 +73,39 @@ object SleepTimer {
     fun startAfterTrack() {
         minutes.value = null
         deadline.value = null
+        stopAfterTrack.value = null
         afterTrack.value = true
+    }
+
+    /** Pause once [target] finishes playing. */
+    fun startAfterTrack(target: StopAfterTrack) {
+        minutes.value = null
+        deadline.value = null
+        afterTrack.value = false
+        stopAfterTrack.value = target
+    }
+
+    /** Whether [mediaId]/[queueEntryId] is the currently selected queue stopping point. */
+    fun matchesStopAfterTrack(mediaId: String?, queueEntryId: String?): Boolean =
+        stopAfterTrack.value?.matches(mediaId, queueEntryId) == true
+
+    /** Whether playback should stop once the track identified by [mediaId]/[queueEntryId] finishes. */
+    fun shouldStopAfter(mediaId: String?, queueEntryId: String?): Boolean =
+        afterTrack.value || matchesStopAfterTrack(mediaId, queueEntryId)
+
+    /** Clears [stopAfterTrack] if the selected entry is no longer present in the live queue. */
+    fun reconcileQueue(entries: Sequence<Pair<String, String?>>) {
+        val target = stopAfterTrack.value ?: return
+        if (entries.none { (mediaId, entryId) -> target.matches(mediaId, entryId) }) {
+            stopAfterTrack.value = null
+        }
     }
 
     fun cancel() {
         minutes.value = null
         deadline.value = null
         afterTrack.value = false
+        stopAfterTrack.value = null
     }
 
     /** How long is left, or null when no timer is running. */

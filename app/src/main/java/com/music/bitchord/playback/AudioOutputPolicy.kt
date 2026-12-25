@@ -1,5 +1,7 @@
 package com.music.bitchord.playback
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import com.music.bitchord.data.settings.OutputPcmMode
 
 /**
@@ -52,4 +54,54 @@ internal object AudioOutputPolicy {
         return normalized == "c2.sec.flac.decoder" ||
             (normalized.startsWith("omx.sec.") && normalized.contains("flac"))
     }
+
+    /**
+     * Spatialization behavior for standard Media3 `AudioTrack` playback.
+     *
+     * Defaults to [C.SPATIALIZATION_BEHAVIOR_AUTO] (matching stock Media3 and
+     * mainstream players) so Android's `Spatializer`, multichannel Dolby Atmos
+     * streams, and OEM dual-speaker audio engines (e.g., HyperOS Dolby Atmos)
+     * are not opted out. Opts out with [C.SPATIALIZATION_BEHAVIOR_NEVER] when
+     * ReChord's in-app Spatial Audio setting is on and the Dolby Atmos setting
+     * is off (following the user preference rather than per-track MIME so
+     * track boundaries never flush `AudioTrack`).
+     *
+     * Exclusive / bit-perfect transports bypass `DefaultAudioSink` and do not
+     * use these attributes.
+     */
+    fun spatializationBehavior(
+        inAppSpatialEnabled: Boolean,
+        dolbyAtmosEnabled: Boolean,
+    ): Int = if (inAppSpatialEnabled && !dolbyAtmosEnabled) {
+        C.SPATIALIZATION_BEHAVIOR_NEVER
+    } else {
+        C.SPATIALIZATION_BEHAVIOR_AUTO
+    }
+
+    fun playbackAudioAttributes(
+        inAppSpatialEnabled: Boolean,
+        dolbyAtmosEnabled: Boolean,
+    ): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .setSpatializationBehavior(spatializationBehavior(inAppSpatialEnabled, dolbyAtmosEnabled))
+        .build()
+
+    /**
+     * Attributes to pass when moving audio focus between players. Reuses [current]
+     * while any blend/fade transition is active so moving focus never flushes an
+     * audible `AudioTrack` mid-transition; deferred updates apply once settled.
+     */
+    fun sessionOwnerAudioAttributes(
+        isSettled: Boolean,
+        desired: AudioAttributes,
+        current: AudioAttributes,
+    ): AudioAttributes = if (isSettled) desired else current
+
+    /** True when a settled player's attributes differ from [desired] and should be updated. */
+    fun shouldSyncAudioAttributes(
+        isSettled: Boolean,
+        desired: AudioAttributes,
+        current: AudioAttributes,
+    ): Boolean = isSettled && current != desired
 }

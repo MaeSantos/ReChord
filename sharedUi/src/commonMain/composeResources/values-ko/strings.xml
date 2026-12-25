@@ -125,6 +125,7 @@
         확인하세요.</string>
     <string name="new_playlist">새 재생목록</string>
     <string name="on_device">기기에 저장됨</string>
+    <string name="local_artists">로컬 아티스트</string>
     <string name="personalized_recommendations">맞춤 추천 받기</string>
     <string name="pinned">고정됨</string>
     <string name="play_next">다음에 재생</string>
@@ -359,4 +360,26 @@
     <string name="lyrics_offset_global_description">곡별 조정을 유지하면서 모든 곡에 적용됩니다</string>
     <string name="lyrics_offset_global_combined">모든 곡 %1$s · 합계 %2$s</string>
     <string name="lyrics_offset_song_combined">이 곡 %1$s · 합계 %2$s</string>
+    <string name="automix_phase_looping_beat">비트 루프 중</string>
+    <string name="automix_phase_ramping_tempo">템포 전환 중</string>
+    <string name="automix_phase_ramping_tempo_bpm">템포 %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">비트매칭 중</string>
+    <string name="automix_phase_filter_sweep">필터 스윕</string>
+    <string name="automix_phase_swapping_bass">베이스 전환 중</string>
+    <string name="automix_phase_clearing_vocals">보컬 정리 중</string>
+    <string name="automix_phase_leveling_volume">음량 맞추는 중</string>
+    <string name="automix_phase_blending">부드럽게 블렌딩 중</string>
+    <string name="automix_phase_handing_over">다음 곡으로 전환</string>
+    <string name="automix_status_analyzing">트랙 분석 중…</string>
+    <string name="automix_status_next">다음 믹스</string>
+    <string name="automix_status_next_bpm">다음 믹스 · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">비트매칭</string>
+    <string name="automix_chip_bass_swap">베이스 스왑</string>
+    <string name="automix_chip_filter">필터</string>
+    <string name="automix_chip_loudness">음량 맞춤</string>
+    <string name="automix_chip_key_match">키 일치</string>
+    <string name="stop_after_badge">이후 중지</string>
+    <string name="stopping_after_this_song">이 곡 후 재생 중지</string>
+    <string name="stopping_after_track">%1$s 후 재생 중지</string>
+    <string name="cancel_stop_after">트랙 후 중지 취소</string>
 </resources>

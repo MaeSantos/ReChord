@@ -519,9 +519,7 @@ object SourceResolver {
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
         val request = requestForNow()
-        val quick = rankedAbove(youtube.configId, active).filter {
-            it.kind.worthPrefetching || (request == StreamRequest.Lossless && it.kind == SourceKind.ADDON)
-        }
+        val quick = rankedAbove(youtube.configId, active).filter { it.kind.worthPrefetching }
         if (quick.isEmpty()) return null
         val (source, stream) = bestAcross(
             quick,
@@ -593,14 +591,22 @@ object SourceResolver {
      *   but not before spending a search and a stream call on it. See the
      *   'isn't worth swapping ... off' log line this was written to stop.
      */
+    internal fun canUpgradeTarget(
+        target: TrackMatcher.Target,
+        allowVideo: Boolean = false,
+    ): Boolean =
+        target.title.isNotBlank() &&
+            target.durationSec != null &&
+            (allowVideo || !target.isVideo) &&
+            TrackMatcher.hasKnownArtist(target.artist)
+
     suspend fun upgradeFor(
         target: TrackMatcher.Target,
         playing: StreamFormat? = null,
         servedBy: String? = null,
+        allowVideo: Boolean = false,
     ): SourceStream? {
-        if (target.title.isBlank() || target.durationSec == null || target.isVideo ||
-            !TrackMatcher.hasKnownArtist(target.artist)
-        ) return null
+        if (!canUpgradeTarget(target, allowVideo)) return null
         val request = requestForNow()
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null

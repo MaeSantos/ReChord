@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">היכנס לחשבון הגוגל שלך כדי לראות את השירים שאהבת, רשימות ההשמעה והיסטוריית ה-YouTube Music.</string>
     <string name="new_playlist">פלייליסט חדש</string>
     <string name="on_device">במכשיר</string>
+    <string name="local_artists">אמנים מקומיים</string>
     <string name="personalized_recommendations">קבל המלצות מותאמות אישית עבורך</string>
     <string name="pinned">נעוץ</string>
     <string name="play_next">נגן הבא</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">חל על כל השירים מבלי להחליף התאמות לשיר בודד</string>
     <string name="lyrics_offset_global_combined">כל השירים %1$s · סה״כ %2$s</string>
     <string name="lyrics_offset_song_combined">השיר הזה %1$s · סה״כ %2$s</string>
+    <string name="automix_phase_looping_beat">לולאת קצב</string>
+    <string name="automix_phase_ramping_tempo">התאמת קצב</string>
+    <string name="automix_phase_ramping_tempo_bpm">קצב %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">סנכרון קצב</string>
+    <string name="automix_phase_filter_sweep">סריקת פילטר</string>
+    <string name="automix_phase_swapping_bass">החלפת בס</string>
+    <string name="automix_phase_clearing_vocals">הפרדת שירה</string>
+    <string name="automix_phase_leveling_volume">איזון עוצמה</string>
+    <string name="automix_phase_blending">שילוב חלק</string>
+    <string name="automix_phase_handing_over">מעבר לשיר הבא</string>
+    <string name="automix_status_analyzing">מנתח שירים…</string>
+    <string name="automix_status_next">מיקס קרוב</string>
+    <string name="automix_status_next_bpm">מיקס קרוב · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">סנכרון</string>
+    <string name="automix_chip_bass_swap">החלפת בס</string>
+    <string name="automix_chip_filter">פילטר</string>
+    <string name="automix_chip_loudness">עוצמה</string>
+    <string name="automix_chip_key_match">סולם תואם</string>
+    <string name="stop_after_badge">עצור אחרי</string>
+    <string name="stopping_after_this_song">נעצר אחרי השיר הזה</string>
+    <string name="stopping_after_track">נעצר אחרי %1$s</string>
+    <string name="cancel_stop_after">בטל עצירה אחרי הרצועה</string>
 </resources>

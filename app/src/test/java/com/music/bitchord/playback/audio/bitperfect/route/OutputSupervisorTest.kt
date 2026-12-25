@@ -171,6 +171,127 @@ class OutputSupervisorTest {
         assertTrue(supervisor.retrying)
     }
 
+    @Test fun openTransferErrorGetsOneFreshRetryThenStaysTransient() {
+        val transfer = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.TRANSFER_FAILED,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        // First open-time transfer error: requests a single fresh retry without condemning Direct USB.
+        val first = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = transfer) }
+        assertTrue(first.retrySame)
+        assertTrue(first.awaitsHandback)
+        assertTrue(supervisor.retrying)
+        assertNull(memory.blocked(direct))
+
+        // Retry succeeds seamlessly.
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertFalse(supervisor.retrying)
+
+        // New stream where BOTH attempts hit transfer: 2nd failure condemns transiently (SkipReason.FAILED),
+        // never escalating to a 5-minute SkipReason.STALLED ban, and moves on to Android mixer.
+        supervisor.newStream()
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = transfer) }
+        assertTrue(supervisor.retrying)
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = transfer) }
+        assertFalse(second.retrySame)
+        assertFalse(supervisor.retrying)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, openUsb())
+    }
+
+    @Test fun failedRetuneFollowedByOpenTransferDoesNotRetryTwice() {
+        val retune = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.RETUNE_FAILED,
+            awaitsHandback = true,
+            retrySame = true,
+        )
+        val transfer = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.TRANSFER_FAILED,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = retune) }
+        assertTrue(supervisor.retrying)
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = transfer) }
+        assertFalse(second.retrySame)
+        assertFalse(supervisor.retrying)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+    }
+
+    @Test fun openClockUnverifiedGetsOneFreshRetryThenStaysTransient() {
+        val clockErr = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        val first = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        assertTrue(first.retrySame)
+        assertTrue(first.awaitsHandback)
+        assertTrue(supervisor.retrying)
+        assertNull(memory.blocked(direct))
+
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertFalse(supervisor.retrying)
+
+        supervisor.newStream()
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        assertFalse(second.retrySame)
+        assertFalse(supervisor.retrying)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, openUsb())
+    }
+
+    @Test fun openCannotOpenAfterRetuneStaysTransientInsteadOfStallBan() {
+        val retune = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.RETUNE_FAILED,
+            awaitsHandback = true,
+            retrySame = true,
+        )
+        val cannotOpen = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CANNOT_OPEN_MESSAGE,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = retune) }
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = cannotOpen) }
+        assertFalse(second.retrySame)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+    }
+
+    @Test fun physicalDisconnectStopsImmediatelyAndNeverStacksRouteRetry() {
+        // Physically unplugged (disconnected = true, mayRetry = false): returns false at once,
+        // even though Android mixer is still in the pre-unplug plan.
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertFalse(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = false, disconnected = true))
+        assertFalse(supervisor.retrying)
+
+        // Mid-song bus glitch while still attached (disconnected = true, mayRetry = true):
+        // allows at most 1 reconnect and never stacks takeRetry on ROUTE_CHANGED.
+        supervisor.newStream()
+        memory.clear()
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
+        assertFalse(supervisor.retrying)
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertFalse(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
+        assertFalse(supervisor.retrying)
+
+        // Android USB mixer brief disconnect while DAC stays attached (mayRetry = true, disconnected = true):
+        // reconnects once and stops cleanly on a 2nd disconnect, independent of earlier soft route losses.
+        supervisor.newStream()
+        memory.clear()
+        val androidOnlyPlan = RoutePlan(BitPerfectMode.USB_ANDROID, listOf(RouteStep.Try(mixer)))
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, supervisor.open(androidOnlyPlan) { it.driver })
+        assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = false, disconnected = false))
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, supervisor.open(androidOnlyPlan) { it.driver })
+        assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
+        assertFalse(supervisor.retrying)
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, supervisor.open(androidOnlyPlan) { it.driver })
+        assertFalse(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
+    }
+
     private fun candidate(bits: Int) =
         RouteCandidate(BitPerfectDriver.DIRECT_PCM, "wired:jack", 96_000, 2, bits, false)
 }

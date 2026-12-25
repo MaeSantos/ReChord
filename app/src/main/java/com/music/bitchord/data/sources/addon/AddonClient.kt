@@ -12,11 +12,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One addon server, and every question this app knows how to ask it.
@@ -37,7 +39,15 @@ import java.util.concurrent.TimeUnit
  * [pickedQuality] is the `quality` value the listener chose for this addon, or
  * null for the addon's first listed option. See [settingsFor] for when it applies.
  */
-class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null) {
+class AddonClient internal constructor(
+    rawBaseUrl: String,
+    private val pickedQuality: String? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val monotonicNowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+) {
+
+    constructor(rawBaseUrl: String, pickedQuality: String? = null) :
+        this(rawBaseUrl, pickedQuality, System::currentTimeMillis, { System.nanoTime() / 1_000_000L })
 
     /** Where this addon lives, with `/manifest.json` and trailing slashes off. */
     val baseUrl: String = normalizeBase(rawBaseUrl)
@@ -67,8 +77,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * fan-out simply re-trips the limiter with every sibling request and the
      * addon never gets the quiet it asked for.
      */
-    @Volatile
-    private var quietUntilMs = 0L
+    private val quietUntilMs = AtomicLong(Long.MIN_VALUE)
 
     // ── Manifest ──────────────────────────────────────────────────────────
 
@@ -144,9 +153,8 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         if (trimmed.isEmpty()) return Result.success(emptyList())
         val manifest = manifest().getOrNull()
         val params = settingsFor(tier, manifest = manifest)
-        val supportsMetadata = manifest?.searchMetadata == JsonPrimitive(true)
-        val titleHint = title?.trim()?.takeIf { supportsMetadata && it.isNotEmpty() && it.length <= 200 }
-        val artistHint = artist?.trim()?.takeIf { supportsMetadata && it.isNotEmpty() && it.length <= 200 }
+        val titleHint = title?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 }
+        val artistHint = artist?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 }
         val searchParams = params.toMutableMap().apply {
             put("q", trimmed)
             titleHint?.let { put("title", it) }
@@ -337,7 +345,16 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         var redirects = 0
         var currentUrl = url
         while (true) {
-            (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
+            while (true) {
+                val until = quietUntilMs.get()
+                if (until == Long.MIN_VALUE) break
+                val waitMs = until - monotonicNowMs()
+                if (waitMs <= 0L) break
+                if (waitMs > MAX_CALL_WAIT_MS) {
+                    throw AddonUnavailable("This addon is rate limiting ReChord")
+                }
+                delay(waitMs)
+            }
             val request = Request.Builder().url(currentUrl)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
@@ -361,8 +378,14 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                         throw AddonException("Addon server denied access (HTTP ${response.code})")
                     response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
                     response.code != 429 -> throw AddonException("HTTP ${response.code}")
-                    attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting ReChord")
-                    else -> retryAfterMs(response.header("Retry-After"), attempt)
+                    else -> {
+                        val backoff = retryAfterMs(response.header("Retry-After"), attempt)
+                        if (attempt >= MAX_RETRIES) {
+                            recordQuietUntil(backoff)
+                            throw AddonUnavailable("This addon is rate limiting ReChord")
+                        }
+                        backoff
+                    }
                 }
             }
             redirect?.let { next ->
@@ -374,17 +397,40 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 currentUrl = next
                 continue
             }
-            quietUntilMs = System.currentTimeMillis() + wait
+            recordQuietUntil(wait)
             attempt++
         }
         @Suppress("UNREACHABLE_CODE")
         throw AddonException("unreachable")
     }
 
-    /** How long to wait after a 429, from the header when it sent one. */
+    private fun recordQuietUntil(waitMs: Long) {
+        if (waitMs <= 0L) return
+        val next = monotonicNowMs() + waitMs
+        quietUntilMs.accumulateAndGet(next) { current, candidate ->
+            if (current == Long.MIN_VALUE) candidate else maxOf(current, candidate)
+        }
+    }
+
+    /** How long to wait after a 429, from Retry-After (seconds or HTTP-date) when sent. */
     private fun retryAfterMs(header: String?, attempt: Int): Long {
-        val stated = header?.trim()?.toDoubleOrNull()?.times(1000)?.toLong()
-        return (stated ?: (BACKOFF_BASE_MS shl attempt)).coerceIn(BACKOFF_BASE_MS, BACKOFF_CAP_MS)
+        val raw = header?.trim()?.takeIf { it.isNotEmpty() }
+        val deltaSec = raw?.toDoubleOrNull()
+        if (deltaSec != null && deltaSec.isFinite() && deltaSec >= 0.0) {
+            return (deltaSec * 1000.0).toLong().coerceIn(0L, BACKOFF_CAP_MS)
+        }
+        if (raw != null) {
+            val dateMs = runCatching {
+                ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
+            if (dateMs != null) {
+                val deltaMs = dateMs - now()
+                if (deltaMs > 0L) return deltaMs.coerceAtMost(BACKOFF_CAP_MS)
+            }
+        }
+        return (BACKOFF_BASE_MS shl attempt).coerceIn(BACKOFF_BASE_MS, BACKOFF_CAP_MS)
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
@@ -400,7 +446,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         manifests.clear()
         searches.clear()
         streams.clear()
-        quietUntilMs = 0L
+        quietUntilMs.set(Long.MIN_VALUE)
     }
 
     /**
@@ -458,7 +504,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
          * to `…/addon.json/search`.
          */
         fun normalizeBase(raw: String): String {
-            val trimmed = raw.trim().trimEnd('/')
+            val trimmed = AddonUrlCodec.resolve(raw).trim().trimEnd('/')
             val lastSegment = trimmed.substringAfterLast('/', "")
             return if (lastSegment.endsWith(".json", ignoreCase = true) && trimmed.contains("://")) {
                 trimmed.dropLast(lastSegment.length).trimEnd('/')
@@ -513,7 +559,8 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         private const val RETRY_NOW = -1L
 
         private const val BACKOFF_BASE_MS = 500L
-        private const val BACKOFF_CAP_MS = 8_000L
+        private const val BACKOFF_CAP_MS = 60_000L
+        private const val MAX_CALL_WAIT_MS = 8_000L
 
         private val USER_AGENT = "ReChord/v${com.music.bitchord.BuildConfig.VERSION_NAME}"
 

@@ -85,6 +85,8 @@ data class AutoMixVisualState(
     val artworkProgress: Float = 0f,
     /** System.nanoTime() when [audioSeconds] was sampled; 0 when unknown. */
     val sampledAtNanos: Long = 0L,
+    /** Optional short label for the active mix style (e.g. "Smooth", "Rise", "Beatmatch"). */
+    val styleLabel: String = "",
 ) {
     val mixActive: Boolean get() = phase == AutoMixVisualPhase.MIXING
 

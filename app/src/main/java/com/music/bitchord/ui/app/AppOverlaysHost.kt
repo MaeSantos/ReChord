@@ -85,6 +85,7 @@ import com.music.bitchord.ui.components.AudioPipelineDialog
 import com.music.bitchord.ui.components.ChoiceAlert
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.DacVolumeHud
+import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.FieldConfig
 import com.music.bitchord.ui.components.FixedVolumeAlert
 import com.music.bitchord.ui.components.InfoAlert
@@ -141,6 +142,7 @@ internal fun AppReplayOverlays(
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
+                DacVolumeKeys()
                 ReplayShareSheet(
                     summary = summary,
                     holder = account?.name.orEmpty(),

@@ -3,6 +3,7 @@ package com.music.bitchord.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import com.music.bitchord.R
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.LocalMediaRepository
@@ -337,6 +338,25 @@ internal class LocalLibraryViewModelDelegate(
     fun retitleDetail(browseId: String, title: String) {
         if (title.isBlank()) return
         detailStack.value = detailStack.value.map { if (it.browseId == browseId) it.copy(title = title) else it }
+    }
+
+    fun toggleFavoriteArtist(browseId: String) {
+        if (!LocalGroups.isArtist(browseId)) return
+        val page = detailStack.value.lastOrNull { it.browseId == browseId }
+        val fallbackTitle = browseId.removePrefix(LocalGroups.PREFIX)
+            .split(':', limit = 3)
+            .getOrNull(2)
+            ?.trim()
+            .orEmpty()
+        val title = page?.title?.takeIf(String::isNotBlank) ?: fallbackTitle
+        if (title.isBlank()) return
+        AppSettings.toggleFavoriteLocalArtist(
+            FavoriteLocalArtist(
+                browseId = browseId,
+                title = title,
+                thumbnailUrl = page?.thumbnailUrl,
+            ),
+        )
     }
 
     fun refreshLocalLibrary() {

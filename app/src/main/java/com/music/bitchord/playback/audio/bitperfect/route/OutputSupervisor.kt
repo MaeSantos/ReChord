@@ -16,6 +16,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     private var plan: RoutePlan? = null
     private var current: RouteCandidate? = null
     private var routeLosses = 0
+    private var disconnectLosses = 0
 
     /** Direct USB candidates given their one more try in this stream. */
     private val retried = HashSet<RouteCandidate>()
@@ -38,6 +39,7 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         retried.clear()
         retrying = false
         routeLosses = 0
+        disconnectLosses = 0
         plan = null
         current = null
         note = null
@@ -47,10 +49,12 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     /**
      * Direct USB that failed while playing gets one fresh claim before the
      * ladder moves on: a DAC that missed one format change usually takes the
-     * next. A rate the DAC turned down is never tried again.
+     * next. A rate the DAC turned down or a lost route is never retried here.
      */
     private fun takeRetry(candidate: RouteCandidate, kind: FailureKind) =
-        candidate.driver == BitPerfectDriver.USB_DIRECT && kind != FailureKind.FORMAT_REJECTED &&
+        candidate.driver == BitPerfectDriver.USB_DIRECT &&
+            kind != FailureKind.FORMAT_REJECTED &&
+            kind != FailureKind.ROUTE_CHANGED &&
             retried.add(candidate)
 
     /** A Direct USB candidate failing again after its retry is held back as a stall, not a passing fault. */
@@ -111,9 +115,36 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
                                     retrying = true
                                 }
                                 error
+                            } else if (candidate.driver == BitPerfectDriver.USB_DIRECT &&
+                                error.awaitsHandback &&
+                                (error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
+                                    error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE) &&
+                                retried.add(candidate)
+                            ) {
+                                // A transient USB setup/control transfer or clock readback failure on
+                                // open gets one fresh reclaim after a brief settle before condemning Direct USB.
+                                retrying = true
+                                BitPerfectTransportException(
+                                    error.message.orEmpty(),
+                                    error,
+                                    error.kind,
+                                    awaitsHandback = true,
+                                    retrySame = true,
+                                )
                             } else {
                                 retrying = false
-                                val kind = recorded(candidate, error.kind)
+                                // Keep repeated open-time transient USB failures (TRANSFER, CLOCK_UNVERIFIED,
+                                // CANNOT_OPEN) transient so the next track tries Direct USB again instead of
+                                // escalating to a 5-minute stall ban.
+                                val kind = if (candidate.driver == BitPerfectDriver.USB_DIRECT &&
+                                    (error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
+                                        error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE ||
+                                        error.message == UsbdacDirectTransport.CANNOT_OPEN_MESSAGE)
+                                ) {
+                                    error.kind
+                                } else {
+                                    recorded(candidate, error.kind)
+                                }
                                 failed += candidate
                                 memory.record(candidate, kind)
                                 passedOver += skipOf(candidate, RouteMemory.reasonFor(kind))
@@ -144,16 +175,37 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     /**
      * Condemns the open candidate, or with [mayRetry] lets Direct USB try once
      * more first ([retrying]). True when the plan still holds another to try.
+     *
+     * On a physical disconnect ([disconnected]), forgive at most one reconnect
+     * while [mayRetry] is true (DAC still attached and had played audio); when
+     * [mayRetry] is false, stop immediately without probing stale pre-unplug
+     * candidates so playback pauses cleanly.
      */
     @Synchronized
-    fun recordFailure(kind: FailureKind, mayRetry: Boolean = false): Boolean {
+    fun recordFailure(
+        kind: FailureKind,
+        mayRetry: Boolean = false,
+        disconnected: Boolean = false,
+    ): Boolean {
         val candidate = current ?: return false
         current = null
-        if (kind == FailureKind.ROUTE_CHANGED && routeLosses < MAX_ROUTE_LOSSES) {
-            // The output went away (a DAC re-enumerating); it did not misbehave, so
-            // it is neither condemned for this stream nor blocked for 30 seconds.
-            routeLosses++
-            return true
+        if (kind == FailureKind.ROUTE_CHANGED) {
+            if (disconnected) {
+                if (mayRetry && disconnectLosses < MAX_DISCONNECT_ROUTE_LOSSES) {
+                    disconnectLosses++
+                    return true
+                }
+                failed += candidate
+                memory.record(candidate, kind)
+                note = note ?: skipOf(candidate, RouteMemory.reasonFor(kind))
+                return false
+            }
+            if (routeLosses < MAX_ROUTE_LOSSES) {
+                // The output went away (a DAC re-enumerating); it did not misbehave, so
+                // it is neither condemned for this stream nor blocked for 30 seconds.
+                routeLosses++
+                return true
+            }
         }
         if (mayRetry && takeRetry(candidate, kind)) {
             retrying = true
@@ -169,6 +221,8 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
     private companion object {
         /** Route losses forgiven per stream; a route that keeps vanishing is a fault. */
         const val MAX_ROUTE_LOSSES = 2
+        /** Physical disconnect losses forgiven per stream while the DAC is still attached. */
+        const val MAX_DISCONNECT_ROUTE_LOSSES = 1
     }
 
     private fun hasRemaining(plan: RoutePlan) =

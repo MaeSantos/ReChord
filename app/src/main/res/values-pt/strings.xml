@@ -840,6 +840,27 @@
     <string name="automix_mode_performance">Desempenho</string>
 
     <string name="automix_mode_performance_subtitle">4 threads · análise mais rápida · maior uso de bateria e calor</string>
+    <string name="automix_style">Estilo de transição</string>
+    <string name="automix_style_subtitle">Escolha como o Automix mistura uma música na próxima</string>
+    <string name="automix_style_footer">Fade usa menos CPU e é recomendado para aparelhos mais simples.</string>
+    <string name="automix_style_auto">Automático</string>
+    <string name="automix_style_auto_subtitle">Adapta cada transição usando tempo, batidas e tom musical</string>
+    <string name="automix_style_smooth">Suave</string>
+    <string name="automix_style_smooth_subtitle">Mistura mais longa e suave com troca delicada de graves</string>
+    <string name="automix_style_rise">Rise</string>
+    <string name="automix_style_rise_subtitle">Varredura de filtro crescente para a próxima música</string>
+    <string name="automix_style_club_blend">Club Blend</string>
+    <string name="automix_style_club_blend_subtitle">Mix sincronizado na batida com troca firme de graves</string>
+    <string name="automix_style_fade">Fade (Baixa CPU)</string>
+    <string name="automix_style_fade_subtitle">Crossfade limpo sem esticar o tempo</string>
+    <string name="automix_loudness_match">Nivelamento de volume</string>
+    <string name="automix_loudness_match_subtitle">Atenua suavemente faixas mais altas durante a transição</string>
+    <string name="automix_harmonic_aware">Mixagem harmônica</string>
+    <string name="automix_harmonic_aware_subtitle">Ajusta a sobreposição quando os tons conflitam</string>
+    <string name="automix_live_badge">Indicador Mixing ao vivo</string>
+    <string name="automix_live_badge_subtitle">Mostra um selo Mixing no player durante a transição</string>
+    <string name="automix_smart_queue_order">Ordenação inteligente da fila</string>
+    <string name="automix_smart_queue_order_subtitle">Ordena próximas faixas (não álbuns) por BPM e tom</string>
 
 
     <string name="automix_performance">Desempenho do Automix</string>
@@ -2052,15 +2073,15 @@
     <string name="usb_strict_clock_verification">Verificação estrita de clock USB</string>
     <string name="usb_strict_clock_verification_subtitle">Somente Direct USB. Exige retorno de clock por hardware do DAC. Mantenha desativado para maior compatibilidade. Salvo para este DAC.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
-    <string name="bit_perfect_block_dolby_atmos">Direct USB pausado · Dolby Atmos ativado</string>
+    <string name="bit_perfect_block_dolby_atmos">Bit-Perfect pausado · Dolby Atmos ativado</string>
     <string name="bit_perfect_block_permission_needed">Direct USB aguardando · Toque para permitir USB</string>
     <string name="bit_perfect_block_volume_approval">Direct USB aguardando · Aprovar volume fixo</string>
     <string name="bit_perfect_block_usb_host_unavailable">Direct USB indisponível · USB Host não exposto</string>
     <string name="bit_perfect_block_car_projection">Bit-Perfect pausado · Android Auto ativo</string>
-    <string name="bit_perfect_block_non_usb_output">Direct USB aguardando · Outra saída ativa</string>
+    <string name="bit_perfect_block_non_usb_output">Bit-Perfect aguardando · Outra saída ativa</string>
     <string name="bit_perfect_block_multichannel">Bit-Perfect pausado · Faixa surround (&gt;2 ch)</string>
-    <string name="bit_perfect_block_unsupported_format">Direct USB aguardando · Formato não aceito pelo DAC</string>
-    <string name="bit_perfect_block_temporary_hold">Direct USB pausado · Recuperando após erro de saída</string>
+    <string name="bit_perfect_block_unsupported_format">Bit-Perfect aguardando · Formato não aceito pelo DAC</string>
+    <string name="bit_perfect_block_temporary_hold">Bit-Perfect pausado · Recuperando após erro de saída</string>
     <string name="bit_perfect_block_wired_standard">Hi-Res com fio desativado · AudioTrack selecionado</string>
     <string name="bit_perfect_block_native_unavailable">Direct USB indisponível · Biblioteca do driver ausente</string>
     <string name="turn_off_dolby_atmos">Desativar Dolby Atmos</string>
@@ -2085,7 +2106,7 @@
     <string name="usb_group_driver_precision">Driver e precisão</string>
     <string name="audio_output_builtin_dac">DAC integrado</string>
     <string name="bit_perfect_action_match_dac_rate">Ajustar taxa ao DAC</string>
-    <string name="bit_perfect_action_retry_direct_usb">Tentar Direct USB novamente</string>
+    <string name="bit_perfect_action_retry_direct_usb">Tentar Bit-Perfect novamente</string>
     <string name="bit_perfect_action_try_dop">Testar DoP neste DAC</string>
     <string name="bit_perfect_action_try_dop_subtitle">Mudar este DAC para DSD sobre PCM (confirme o volume antes)</string>
     <string name="usb_dop_confirm_title">Testar DoP neste DAC?</string>
@@ -2133,4 +2154,21 @@
     <string name="qobuz_webview_unavailable">O Android WebView não está disponível neste dispositivo. Feche esta tela e entre com um token de autenticação.</string>
     <string name="native_aspect_cover_art">Proporção original da capa</string>
     <string name="native_aspect_cover_art_subtitle">Ajusta capas não quadradas ao formato original em vez de cortá-las em quadrado</string>
+    <string name="automix_preview_matched">Igualado</string>
+    <string name="automix_preview_live_sample">Beatmatching · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">Oculto durante o mix</string>
+    <string name="automix_preview_blend">Mistura</string>
+    <string name="automix_preview_cut">Corte</string>
+    <string name="automix_preview_fade">Suave</string>
+    <string name="automix_preview_snap">Direto</string>
+    <string name="automix_preview_curve_scurve">Curva S</string>
+    <string name="automix_preview_curve_filter">Filtro</string>
+    <string name="automix_preview_curve_bass_swap">Troca de graves</string>
+    <string name="automix_preview_curve_low_cpu">Baixa CPU</string>
+    <string name="automix_preview_perf_efficient">1T · Só batida</string>
+    <string name="automix_preview_perf_balanced">Batida + Voz</string>
+    <string name="automix_preview_perf_performance">Completo · Prioridade</string>
+    <string name="stop_after_this_track">Parar após esta faixa</string>
+    <string name="cancel_stop_after_track">Cancelar parada após a faixa</string>
+    <string name="after_selected_track">Após %1$s</string>
 </resources>

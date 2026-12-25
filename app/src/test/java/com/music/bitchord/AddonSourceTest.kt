@@ -261,7 +261,7 @@ class AddonSourceTest {
     }
 
     @Test
-    fun `an addon without metadata support receives q on both passes`() = runBlocking {
+    fun `an addon without searchMetadata flag still receives title and artist hints`() = runBlocking {
         route("/manifest.json", manifest())
         route("/search", json("""{"tracks":[]}"""))
         val target = TrackMatcher.Target("Beyoncé + You (Live 2003)", "AC/DC")
@@ -269,17 +269,22 @@ class AddonSourceTest {
         for (query in SourceResolver.matchQueries(target)) {
             addon.searchForMatch(query, 15, request = StreamRequest.Lossless)
         }
+        // Free-text searches send only q and never collide with metadata-hinted searches.
+        addon.search("beyoncé you live 2003", 15)
 
         val requests = synchronized(seen) {
             seen.mapNotNull { it.requestUrl }.filter { it.encodedPath == "/search" }
         }
-        assertEquals(2, requests.size)
+        assertEquals(3, requests.size)
         assertEquals(TrackMatcher.queries(target).first(), requests[0].queryParameter("q"))
+        assertEquals(target.title, requests[0].queryParameter("title"))
+        assertEquals(target.artist, requests[0].queryParameter("artist"))
         assertEquals("beyoncé you live 2003", requests[1].queryParameter("q"))
-        for (request in requests) {
-            assertNull(request.queryParameter("title"))
-            assertNull(request.queryParameter("artist"))
-        }
+        assertEquals(target.title, requests[1].queryParameter("title"))
+        assertNull(requests[1].queryParameter("artist"))
+        assertEquals("beyoncé you live 2003", requests[2].queryParameter("q"))
+        assertNull(requests[2].queryParameter("title"))
+        assertNull(requests[2].queryParameter("artist"))
     }
 
     @Test
@@ -1411,6 +1416,107 @@ class AddonSourceTest {
     /** The URL of the first request the server saw for [path]. */
     private fun requestFor(path: String) = synchronized(seen) {
         seen.first { it.requestUrl?.encodedPath == path }.requestUrl!!
+    }
+
+    @Test
+    fun `429 Retry-After over 8s fails fast and suppresses requests until cooldown expires`() = runBlocking {
+        var clock = 1_700_000_000_000L
+        val searchHits = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/manifest.json") return manifest()
+                if (path == "/search") {
+                    return if (searchHits.incrementAndGet() == 1) {
+                        MockResponse().setResponseCode(429).setHeader("Retry-After", "30")
+                    } else {
+                        json("""{"tracks":[{"id":"t1","title":"Song","artist":"Artist"}]}""")
+                    }
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val client = AddonClient(server.url("/").toString().trimEnd('/'), now = { clock }, monotonicNowMs = { clock })
+        assertTrue(client.manifest().isSuccess)
+
+        val first = client.search("song", AddonClient.TIER_LOSSLESS)
+        assertTrue(first.exceptionOrNull() is AddonUnavailable)
+        assertEquals(1, searchHits.get())
+
+        // Still inside the 30s quiet window: fails fast with zero network traffic.
+        clock += 10_000L
+        val duringCooldown = client.search("other", AddonClient.TIER_LOSSLESS)
+        assertTrue(duringCooldown.exceptionOrNull() is AddonUnavailable)
+        assertEquals(1, searchHits.get())
+
+        // Past the 30s quiet window: resumes normally.
+        clock += 20_001L
+        val recovered = client.search("other", AddonClient.TIER_LOSSLESS)
+        assertEquals(1, recovered.getOrNull()?.size)
+        assertEquals(2, searchHits.get())
+    }
+
+    @Test
+    fun `429 HTTP-date Retry-After enforces server quiet window`() = runBlocking {
+        var clock = 1_700_000_000_000L
+        val targetHeader = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+            .format(java.time.Instant.ofEpochMilli(clock + 20_000L).atZone(java.time.ZoneOffset.UTC))
+        val searchHits = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/manifest.json") return manifest()
+                if (path == "/search") {
+                    return if (searchHits.incrementAndGet() == 1) {
+                        MockResponse().setResponseCode(429).setHeader("Retry-After", targetHeader)
+                    } else {
+                        json("""{"tracks":[{"id":"t1","title":"Song","artist":"Artist"}]}""")
+                    }
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val client = AddonClient(server.url("/").toString().trimEnd('/'), now = { clock }, monotonicNowMs = { clock })
+        assertTrue(client.manifest().isSuccess)
+
+        assertTrue(client.search("song", AddonClient.TIER_LOSSLESS).exceptionOrNull() is AddonUnavailable)
+        assertEquals(1, searchHits.get())
+
+        clock += 5_000L
+        assertTrue(client.search("next", AddonClient.TIER_LOSSLESS).exceptionOrNull() is AddonUnavailable)
+        assertEquals(1, searchHits.get())
+
+        clock += 15_001L
+        assertEquals(1, client.search("next", AddonClient.TIER_LOSSLESS).getOrNull()?.size)
+        assertEquals(2, searchHits.get())
+    }
+
+    @Test
+    fun `429 exhausting retries still records final Retry-After cooldown`() = runBlocking {
+        var clock = 1_700_000_000_000L
+        val searchHits = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/manifest.json") return manifest()
+                if (path == "/search") {
+                    return when (searchHits.incrementAndGet()) {
+                        1, 2 -> MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                        else -> MockResponse().setResponseCode(429).setHeader("Retry-After", "25")
+                    }
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val client = AddonClient(server.url("/").toString().trimEnd('/'), now = { clock }, monotonicNowMs = { clock })
+        assertTrue(client.manifest().isSuccess)
+
+        assertTrue(client.search("song", AddonClient.TIER_LOSSLESS).exceptionOrNull() is AddonUnavailable)
+        assertEquals(3, searchHits.get())
+
+        // The 3rd response's Retry-After: 25 must hold back follow-up calls immediately.
+        assertTrue(client.search("another", AddonClient.TIER_LOSSLESS).exceptionOrNull() is AddonUnavailable)
+        assertEquals(3, searchHits.get())
     }
 
     @Test

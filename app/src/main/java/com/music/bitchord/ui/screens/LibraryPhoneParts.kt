@@ -18,7 +18,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
+import com.music.bitchord.data.FavoriteLocalArtist
+import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
@@ -118,6 +121,36 @@ fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfIte
             videoId = null,
             browseId = Downloads.pageIdFor(release.id),
         )
+    }
+}
+
+/**
+ * Maps favorited Local Music artists to [ShelfItem] cards for the Library tab,
+ * enriching them with live cover art and track counts when [localSongs] is indexed.
+ */
+@Composable
+fun libraryFavoriteLocalArtistItems(
+    favorites: List<FavoriteLocalArtist>,
+    localSongs: List<Song>,
+): List<ShelfItem> {
+    if (favorites.isEmpty()) return emptyList()
+    val fallbackSubtitle = stringResource(R.string.artist).replaceFirstChar { it.uppercase() }
+    val externalLabel = stringResource(R.string.local_storage_external)
+    return androidx.compose.runtime.remember(favorites, localSongs, fallbackSubtitle, externalLabel) {
+        favorites.map { artist ->
+            val group = if (localSongs.isNotEmpty() && LocalGroups.folderOf(artist.browseId) == "local:all") {
+                LocalGroups.groupOf(artist.browseId, localSongs, emptyMap(), externalLabel)
+            } else {
+                null
+            }
+            ShelfItem(
+                title = group?.title?.takeIf(String::isNotBlank) ?: artist.title,
+                subtitle = group?.subtitle?.takeIf(String::isNotBlank) ?: fallbackSubtitle,
+                thumbnailUrl = group?.thumbnailUrl ?: artist.thumbnailUrl,
+                videoId = null,
+                browseId = artist.browseId,
+            )
+        }
     }
 }
 

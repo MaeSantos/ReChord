@@ -116,7 +116,7 @@ class AudioFidelityTest {
         assertPositiveCompact(dop)
     }
 
-    @Test fun usbVolumeFidelityFollowsTheAppliedGain() {
+    @Test fun volumeBelowFullDoesNotDeductFidelityScore() {
         val exact = input(verified = true, bypass = true, verification = TransportVerification(VerificationTier.VERIFIED))
         for (mode in UsbVolumeMode.entries) {
             val assessment = AudioFidelity.assess(exact.copy(selectedVolumeMode = mode))
@@ -130,19 +130,50 @@ class AudioFidelityTest {
                 verification = TransportVerification(
                     tier = VerificationTier.DIRECT_UNVERIFIED,
                     blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = "Explicit (locked)",
                 ),
             ),
         )
-        assertEquals(96, attenuated.score)
-        assertEquals("Reference", attenuated.grade)
+        assertEquals(100, attenuated.score)
+        assertEquals("Bit-Perfect", attenuated.grade)
         assertEquals("Direct USB", attenuated.outputLabel)
-        assertEquals("USB software volume", attenuated.deductions.single().label)
-        assertFalse(attenuated.bitPerfectVerified)
+        assertEquals("Exact audio sent to DAC", attenuated.verificationDetail)
+        assertTrue(attenuated.deductions.isEmpty())
+        assertTrue(attenuated.bitPerfectVerified)
         assertPositiveCompact(attenuated)
 
-        val muted = AudioFidelity.assess(software.copy(appliedGain = 0f))
-        assertEquals("USB software volume muted", muted.deductions.single().label)
-        assertEquals(0, muted.score)
+        val muted = AudioFidelity.assess(
+            software.copy(
+                appliedGain = 0f,
+                verification = TransportVerification(
+                    tier = VerificationTier.DIRECT_UNVERIFIED,
+                    blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = "Explicit (locked)",
+                ),
+            ),
+        )
+        assertEquals(100, muted.score)
+        assertEquals("Bit-Perfect", muted.grade)
+        assertTrue(muted.deductions.isEmpty())
+        assertTrue(muted.bitPerfectVerified)
+        assertPositiveCompact(muted)
+
+        val hostPacedSoftware = AudioFidelity.assess(
+            software.copy(
+                appliedGain = 0.5f,
+                verification = TransportVerification(
+                    tier = VerificationTier.DIRECT_UNVERIFIED,
+                    blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                    pacingMode = UsbdacTelemetry.PACING_HOST_PACED,
+                ),
+            ),
+        )
+        assertEquals(100, hostPacedSoftware.score)
+        assertEquals("Direct Output", hostPacedSoftware.grade)
+        assertEquals("Direct USB · Host-paced", hostPacedSoftware.verificationDetail)
+        assertTrue(hostPacedSoftware.deductions.isEmpty())
+        assertFalse(hostPacedSoftware.bitPerfectVerified)
+        assertPositiveCompact(hostPacedSoftware)
 
         val androidMixerAttenuated = AudioFidelity.assess(
             input(
@@ -155,11 +186,11 @@ class AudioFidelityTest {
                 appliedGain = 0.6f,
             ),
         )
-        assertEquals(96, androidMixerAttenuated.score)
-        assertEquals("Reference", androidMixerAttenuated.grade)
+        assertEquals(100, androidMixerAttenuated.score)
+        assertEquals("Bit-Perfect", androidMixerAttenuated.grade)
         assertEquals("Android 14+ USB", androidMixerAttenuated.outputLabel)
-        assertEquals("USB software volume", androidMixerAttenuated.deductions.single().label)
-        assertFalse(androidMixerAttenuated.bitPerfectVerified)
+        assertTrue(androidMixerAttenuated.deductions.isEmpty())
+        assertTrue(androidMixerAttenuated.bitPerfectVerified)
         assertPositiveCompact(androidMixerAttenuated)
     }
 
@@ -336,8 +367,7 @@ class AudioFidelityTest {
         assertFalse(narrowed.bitPerfectVerified)
         assertEquals(AudioFidelity.Verification.MODIFIED, narrowed.verification)
 
-        // mediaGuard software attenuation on Direct PCM (selectedVolumeMode = null, appliedGain < 1)
-        // must never report Bit-Perfect.
+        // Volume scaling (including mediaGuard or 0% mute) on Direct PCM does not penalize fidelity.
         val mediaGuarded = AudioFidelity.assess(
             input(
                 route = AudioRouting.Kind.USB,
@@ -350,9 +380,26 @@ class AudioFidelityTest {
                 appliedGain = 0.5f,
             ),
         )
-        assertFalse(mediaGuarded.bitPerfectVerified)
-        assertEquals(AudioFidelity.Verification.MODIFIED, mediaGuarded.verification)
-        assertEquals(96, mediaGuarded.score)
+        assertTrue(mediaGuarded.bitPerfectVerified)
+        assertEquals(AudioFidelity.Verification.VERIFIED, mediaGuarded.verification)
+        assertEquals(100, mediaGuarded.score)
+        assertTrue(mediaGuarded.deductions.isEmpty())
+
+        val mediaGuardMuted = AudioFidelity.assess(
+            input(
+                route = AudioRouting.Kind.USB,
+                verified = true,
+                bypass = true,
+                verification = TransportVerification(VerificationTier.DIRECT_REQUESTED),
+            ).copy(
+                transportDescription = "Direct PCM",
+                selectedVolumeMode = null,
+                appliedGain = 0f,
+            ),
+        )
+        assertTrue(mediaGuardMuted.bitPerfectVerified)
+        assertEquals(100, mediaGuardMuted.score)
+        assertTrue(mediaGuardMuted.deductions.isEmpty())
     }
 
     @Test fun openingUsbDoesNotUseStaleNormalOutputFormat() {

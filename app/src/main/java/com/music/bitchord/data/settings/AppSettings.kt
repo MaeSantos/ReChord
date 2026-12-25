@@ -12,8 +12,12 @@ import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.FavoriteLocalArtist
 import com.music.bitchord.data.SecureDns
 import com.music.bitchord.data.SecureDnsMode
+import com.music.bitchord.data.parseFavoriteLocalArtists
+import com.music.bitchord.data.serializeFavoriteLocalArtists
+import com.music.bitchord.data.toggleFavoriteLocalArtistList
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -532,6 +536,16 @@ object AppSettings {
 
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    /** User-selected AutoMix transition style preset. */
+    val automixStylePreset = MutableStateFlow(AutomixStylePreset.AUTO)
+    /** Attenuation-only RMS loudness matching during AutoMix transitions. */
+    val automixLoudnessMatch = MutableStateFlow(true)
+    /** Whether AutoMix respects musical key compatibility during transitions. */
+    val automixHarmonicAware = MutableStateFlow(true)
+    /** Show the live "Mixing" badge in the player while an AutoMix blend is active. */
+    val automixLiveBadge = MutableStateFlow(true)
+    /** Opt-in BPM & musical key ordering for non-album queues. */
+    val automixSmartQueueOrder = MutableStateFlow(false)
     val skipSilence = MutableStateFlow(false)
 
     /** Requested PCM representation at the Android AudioTrack boundary. */
@@ -1148,6 +1162,9 @@ object AppSettings {
     /** How many playlists [pinnedPlaylists] can hold at once. */
     const val MAX_PINNED_PLAYLISTS = 5
 
+    /** Local Music artists & album artists favorited by the user, newest first. */
+    val favoriteLocalArtists = MutableStateFlow<List<FavoriteLocalArtist>>(emptyList())
+
     // ── Scrobbling ──────────────────────────────────────────────────────
 
     /** One release gate shared by the settings UI and the playback service. */
@@ -1265,6 +1282,9 @@ object AppSettings {
 
     /** How far through [smartMixView]'s blend playback is, 0..1. Read it in draw. */
     val smartMixProgress = MutableStateFlow(0f)
+
+    /** Live step-by-step AutoMix action status, updated only on phase changes (3–4 times per mix). */
+    val smartMixStatus = MutableStateFlow<AutomixLiveStatus?>(null)
 
     /**
      * The *next* Automix transition laid out for the mix popup, as the plan
@@ -1478,6 +1498,15 @@ object AppSettings {
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
             )
         }.getOrDefault(AutomixPerformanceMode.BALANCED)
+        automixStylePreset.value = runCatching {
+            AutomixStylePreset.valueOf(
+                prefs.getString(KEY_AUTOMIX_STYLE_PRESET, null) ?: AutomixStylePreset.AUTO.name,
+            )
+        }.getOrDefault(AutomixStylePreset.AUTO)
+        automixLoudnessMatch.value = prefs.getBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, true)
+        automixHarmonicAware.value = prefs.getBoolean(KEY_AUTOMIX_HARMONIC_AWARE, true)
+        automixLiveBadge.value = prefs.getBoolean(KEY_AUTOMIX_LIVE_BADGE, true)
+        automixSmartQueueOrder.value = prefs.getBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, false)
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         outputPcmMode.value = runCatching {
             OutputPcmMode.valueOf(
@@ -1819,6 +1848,7 @@ object AppSettings {
             jellyfinUserId.value,
         )
         pinnedPlaylists.value = readPinnedPlaylists()
+        favoriteLocalArtists.value = readFavoriteLocalArtists()
         val initialOAuthAccess = authStore.discordOAuthAccessToken.orEmpty()
         val initialOAuthRefresh = authStore.discordOAuthRefreshToken.orEmpty()
         val initialOAuthExpires = authStore.discordOAuthExpiresAtMs
@@ -2088,6 +2118,31 @@ object AppSettings {
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
         automixPerformanceMode.value = value
         prefs.edit().putString(KEY_AUTOMIX_PERFORMANCE_MODE, value.name).apply()
+    }
+
+    fun setAutomixStylePreset(value: AutomixStylePreset) {
+        automixStylePreset.value = value
+        prefs.edit().putString(KEY_AUTOMIX_STYLE_PRESET, value.name).apply()
+    }
+
+    fun setAutomixLoudnessMatch(value: Boolean) {
+        automixLoudnessMatch.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LOUDNESS_MATCH, value).apply()
+    }
+
+    fun setAutomixHarmonicAware(value: Boolean) {
+        automixHarmonicAware.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_HARMONIC_AWARE, value).apply()
+    }
+
+    fun setAutomixLiveBadge(value: Boolean) {
+        automixLiveBadge.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_LIVE_BADGE, value).apply()
+    }
+
+    fun setAutomixSmartQueueOrder(value: Boolean) {
+        automixSmartQueueOrder.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_SMART_QUEUE_ORDER, value).apply()
     }
 
     fun setSkipSilence(value: Boolean) {
@@ -3820,6 +3875,27 @@ object AppSettings {
         return stored.split(",").filter { it.isNotBlank() }
     }
 
+    /**
+     * Toggles [artist] in [favoriteLocalArtists], returning whether it is favorited afterwards.
+     * Persisted in [AppSettings] so favorites work offline and are included in backups.
+     */
+    fun toggleFavoriteLocalArtist(artist: FavoriteLocalArtist): Boolean {
+        val current = favoriteLocalArtists.value
+        val updated = toggleFavoriteLocalArtistList(current, artist)
+        if (updated === current) return current.any { it.browseId == artist.browseId.trim() }
+        favoriteLocalArtists.value = updated
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_FAVORITE_LOCAL_ARTISTS, serializeFavoriteLocalArtists(updated)).apply()
+        }
+        return updated.any { it.browseId == artist.browseId.trim() }
+    }
+
+    fun isFavoriteLocalArtist(browseId: String): Boolean =
+        favoriteLocalArtists.value.any { it.browseId == browseId }
+
+    private fun readFavoriteLocalArtists(): List<FavoriteLocalArtist> =
+        parseFavoriteLocalArtists(prefs.getString(KEY_FAVORITE_LOCAL_ARTISTS, null))
+
     /** Forgets the account: token and cached profile. */
     fun clearDiscordAccount() {
         setDiscordToken("")
@@ -4011,6 +4087,11 @@ object AppSettings {
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
+    private const val KEY_AUTOMIX_STYLE_PRESET = "automix_style_preset"
+    private const val KEY_AUTOMIX_LOUDNESS_MATCH = "automix_loudness_match"
+    private const val KEY_AUTOMIX_HARMONIC_AWARE = "automix_harmonic_aware"
+    private const val KEY_AUTOMIX_LIVE_BADGE = "automix_live_badge"
+    private const val KEY_AUTOMIX_SMART_QUEUE_ORDER = "automix_smart_queue_order"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
     private const val KEY_BIT_PERFECT_MODE = "bit_perfect_mode"
@@ -4156,6 +4237,7 @@ object AppSettings {
     private const val KEY_JELLYFIN_USER_ID = "jellyfin_user_id"
     private const val KEY_JELLYFIN_DEVICE_ID = "jellyfin_device_id"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
+    private const val KEY_FAVORITE_LOCAL_ARTISTS = "favorite_local_artists_json"
 
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"

@@ -92,6 +92,7 @@ internal class BitPerfectAudioSink(
     private var started = false
     private var pausedAtMs: Long? = null
     private var starvedSinceMs: Long? = null
+    private var pausedForStarvation = false
     /** Set while the DAC is released to another app: the listener's action count at that moment. */
     private var yieldedAt: Int? = null
     /** The earliest the DAC may be claimed again once the audio is back. */
@@ -215,7 +216,7 @@ internal class BitPerfectAudioSink(
             if (!previous.continues(input) || endOfStream) {
                 playToEndOfStream()
                 if (!isEnded()) return false
-                flush()
+                flushForFormatChange()
             } else {
                 continueStream(input)
             }
@@ -374,6 +375,7 @@ internal class BitPerfectAudioSink(
                     if (clock() - since >= USB_STARVATION_PAUSE_MS) {
                         starvedSinceMs = null
                         started = false
+                        pausedForStarvation = true
                         active.pause()
                     }
                 } else {
@@ -397,7 +399,10 @@ internal class BitPerfectAudioSink(
         val active = transport ?: return
         if (handingOff || failureIsFinal) return
         val since = failingSinceMs ?: clock().also { failingSinceMs = it }
-        if (!outputs.recover(active, reason, this)) return
+        if (!outputs.recover(active, reason, this)) {
+            failureIsFinal = true
+            return
+        }
         if (playing && clock() - since >= FAILOVER_LIMIT_MS) {
             // Bit-perfect has been trying long enough: normal output plays the rest.
             Log.w(TAG, "${active.driver.label} failed; no time left for another output")
@@ -484,6 +489,7 @@ internal class BitPerfectAudioSink(
                 fillWire(active, pcm)
                 if (!wire.hasRemaining()) {
                     if (endOfStream && converterDrained) {
+                        startIfReady()
                         active.requestDrain(acceptedWireFrames)
                         drainRequested = true
                     }
@@ -492,6 +498,9 @@ internal class BitPerfectAudioSink(
             }
             when (val result = active.write(wire.asReadOnlyBuffer(), active.generation, acceptedWireFrames)) {
                 WriteResult.Backpressure -> {
+                    if (pausedForStarvation && acceptedWireFrames > confirmedWireFrames) {
+                        startIfReady(forceResume = true)
+                    }
                     if (playing && acceptedWireFrames == 0L) {
                         val blockedAt = firstWriteBlockedAtMs ?: clock().also { firstWriteBlockedAtMs = it }
                         if (clock() - blockedAt >= STARTUP_WRITE_TIMEOUT_MS) {
@@ -523,14 +532,18 @@ internal class BitPerfectAudioSink(
         val input = requireNotNull(current)
         wire.clear()
         if (leadWritten < leadFrames) {
-            // Silence only, so it never shares a write with the music.
-            // Raw DSD idle is 0x69 (balanced 50% duty cycle); 0x00 would be DC rail.
-            val frames = minOf((wire.remaining() / wireFrameBytes).toLong(), leadFrames - leadWritten).toInt()
-            val silenceByte: Byte = if (active.isRawDsd) 0x69 else 0
-            repeat(frames * wireFrameBytes) { wire.put(silenceByte) }
-            leadWritten += frames
-            wire.flip()
-            return
+            if (endOfStream && acceptedWireFrames == 0L && pcm.playableEnd == 0L) {
+                leadWritten = leadFrames
+            } else {
+                // Silence only, so it never shares a write with the music.
+                // Raw DSD idle is 0x69 (balanced 50% duty cycle); 0x00 would be DC rail.
+                val frames = minOf((wire.remaining() / wireFrameBytes).toLong(), leadFrames - leadWritten).toInt()
+                val silenceByte: Byte = if (active.isRawDsd) 0x69 else 0
+                repeat(frames * wireFrameBytes) { wire.put(silenceByte) }
+                leadWritten += frames
+                wire.flip()
+                return
+            }
         }
         val convert = converter
         while (wire.remaining() >= wireFrameBytes) {
@@ -693,6 +706,7 @@ internal class BitPerfectAudioSink(
         started = false
         pausedAtMs = clock()
         starvedSinceMs = null
+        pausedForStarvation = false
         firstWriteBlockedAtMs = null
         try {
             transport?.pause()
@@ -719,7 +733,8 @@ internal class BitPerfectAudioSink(
     override fun isEnded(): Boolean {
         if (failure != null || (recovering != null && current != null)) return false
         if (transport == null) return !suspended || (endOfStream && staging?.hasPlayableFrames != true)
-        return endOfStream && drainRequested && transportState == TransportState.DRAINED &&
+        return endOfStream && drainRequested &&
+            (transportState == TransportState.DRAINED || acceptedWireFrames == 0L) &&
             staging?.hasPlayableFrames != true
     }
 
@@ -764,10 +779,84 @@ internal class BitPerfectAudioSink(
         return staging.also { staging = null }
     }
 
-    /** A seek, skip or format change: the DAC may stay claimed for the next open. */
-    override fun flush() = flushStream(keepClaim = failure == null && !handingOff)
+    /** A same-format seek may flush an open Direct USB stream in-place; other paths park or fence. */
+    override fun flush() = flushStream(keepClaim = failure == null && !handingOff, allowInPlace = true)
 
-    private fun flushStream(keepClaim: Boolean) {
+    /** A format change always parks or fences the outgoing transport so the next configuration opens cleanly. */
+    fun flushForFormatChange() = flushStream(keepClaim = failure == null && !handingOff, allowInPlace = false)
+
+    private fun flushStream(keepClaim: Boolean, allowInPlace: Boolean = false) {
+        val active = transport
+        val input = current
+        val existingStaging = staging
+        if (allowInPlace &&
+            keepClaim &&
+            active != null &&
+            active.driver == BitPerfectDriver.USB_DIRECT &&
+            input != null &&
+            input === configured &&
+            existingStaging != null &&
+            failure == null &&
+            !suspended &&
+            !handingOff &&
+            !endOfStream &&
+            !drainRequested &&
+            outputs.policyChange(active) == null
+        ) {
+            val flushed = try {
+                active.flush()
+                true
+            } catch (_: BitPerfectTransportException) {
+                false
+            }
+            if (flushed) {
+                val leadCompleted = confirmedWireFrames > leadFrames
+                staging = existingStaging.fresh()
+                converter = if (converter != null) {
+                    DacFormatConverter(
+                        encoding = input.encoding,
+                        channels = input.channelCount,
+                        inputRate = input.sampleRate,
+                        outputRate = active.sampleRate,
+                        validBits = active.validBits,
+                        containerBits = active.outputBits,
+                        outputChannels = active.channelCount,
+                        wireIsFloat = active.wireIsFloat,
+                    )
+                } else {
+                    null
+                }
+                wire.clear().limit(0)
+                sessionBaseFrame = 0L
+                convertedSourceFrame = 0L
+                acceptedWireFrames = 0L
+                confirmedWireFrames = 0L
+                if (leadCompleted) leadFrames = 0L
+                leadWritten = 0L
+                transportState = TransportState.READY
+                drainRequested = false
+                converterDrained = false
+                endOfStream = false
+                started = false
+                pausedForStarvation = false
+                starvedSinceMs = null
+                firstWriteBlockedAtMs = null
+                idleResumeRetried = false
+                resumeRetryAtMs = 0L
+                handingOff = false
+                failure = null
+                failureIsFinal = false
+                policyReopens = 0
+                failingSinceMs = null
+                pausedAtMs = null
+                focusPollScheduled = false
+                focusPollEpoch++
+                exact = true
+                joinedExact = null
+                joinedFrame = 0L
+                return
+            }
+        }
         val preserveIdleRelease = suspended && (!playing || yielding())
         if (current === configured) {
             remainingPrimingAfterSeek = staging?.remainingPriming ?: remainingPrimingAfterSeek
@@ -786,6 +875,7 @@ internal class BitPerfectAudioSink(
         endOfStream = false
         pausedAtMs = null
         starvedSinceMs = null
+        pausedForStarvation = false
         focusPollScheduled = false
         focusPollEpoch++
     }
@@ -916,6 +1006,7 @@ internal class BitPerfectAudioSink(
         lastPublishedElapsedMs = 0L
         pausedAtMs = null
         starvedSinceMs = null
+        pausedForStarvation = false
         firstWriteBlockedAtMs = null
         Log.i(
             TAG,
@@ -959,15 +1050,24 @@ internal class BitPerfectAudioSink(
             converter = null
             started = false
             starvedSinceMs = null
+            pausedForStarvation = false
             wire.clear().limit(0)
             if (!parked) outputs.release(this)
         }
     }
 
     /** Starts the device once it is both wanted and has unplayed frames queued. */
-    private fun startIfReady() {
+    private fun startIfReady(forceResume: Boolean = false) {
         val active = transport ?: return
         if (!playing || started || acceptedWireFrames <= confirmedWireFrames) return
+        if (pausedForStarvation && !forceResume && !endOfStream && !drainRequested) {
+            val targetFrames = minOf(
+                active.bufferSizeFrames,
+                maxOf(1L, active.sampleRate.toLong() * STARVATION_RESUME_MS / 1_000L),
+            )
+            if (acceptedWireFrames - confirmedWireFrames < targetFrames) return
+        }
+        pausedForStarvation = false
         starvedSinceMs = null
         playedAtMs = clock()
         active.play()
@@ -1065,9 +1165,10 @@ internal class BitPerfectAudioSink(
          * normal output plays instead. Counted while playing, from the first
          * fault until audio is confirmed again.
          */
-        internal const val FAILOVER_LIMIT_MS = 2_500L
+        internal const val FAILOVER_LIMIT_MS = 4_000L
         private const val SLOW_START_MS = 1_500L
         internal const val USB_STARVATION_PAUSE_MS = 1_500L
+        internal const val STARVATION_RESUME_MS = 80L
         private const val MAX_STAGING_SECONDS = 2
         private const val CONVERSION_LOOKAHEAD_FRAMES = 4096L
         internal const val CHUNK_FRAMES = 4096

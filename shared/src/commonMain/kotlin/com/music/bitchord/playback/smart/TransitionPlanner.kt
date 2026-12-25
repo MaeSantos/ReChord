@@ -22,9 +22,11 @@
 
 package com.music.bitchord.playback.smart
 
+import com.music.bitchord.data.settings.AutomixStylePreset
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
@@ -49,6 +51,18 @@ import kotlin.math.roundToLong
 
 /** Which crossfade behaviour the listener asked for. */
 enum class CrossfadeMode { STANDARD, SMART }
+
+/**
+ * User-configurable AutoMix options passed from Settings into [planTransition].
+ *
+ * Defaults preserve existing AutoMix behavior so callers that omit this parameter
+ * get identical plans.
+ */
+data class AutomixOptions(
+    val preset: AutomixStylePreset = AutomixStylePreset.AUTO,
+    val loudnessMatchEnabled: Boolean = true,
+    val harmonicAwareEnabled: Boolean = true,
+)
 
 /**
  * The minimal facts about a queue item the planner needs, independent of
@@ -247,6 +261,14 @@ data class TransitionPlan(
     val echoSeconds: Double = 0.0,
     /** Why the policy landed where it did, when it declined to be more ambitious. */
     val policyReasons: List<String> = emptyList(),
+    /**
+     * Attenuation-only loudness leveling (in dB, `[-6.0, 0.0]`) applied to the louder side
+     * during the transition window when track normalization is inactive. Zero means untouched.
+     */
+    val outgoingGainDb: Double = 0.0,
+    val incomingGainDb: Double = 0.0,
+    /** The user-selected style preset used to shape this plan. */
+    val stylePreset: AutomixStylePreset = AutomixStylePreset.AUTO,
 ) {
     /** Convenience for the engine, which schedules in milliseconds. */
     val fadeMs: Long get() = (fadeSeconds * 1000).roundToLong()
@@ -273,14 +295,19 @@ private fun itemText(track: TransitionTrackInfo?): String =
  * overlap of such a pair is two unsynced kicks under two clashing songs, so it
  * gets a plain crossfade at the content end rather than a mix.
  */
-private fun isUnmixablePair(analysis: TrackAnalysis, nextAnalysis: TrackAnalysis): Boolean {
+private fun isUnmixablePair(
+    analysis: TrackAnalysis,
+    nextAnalysis: TrackAnalysis,
+    harmonicAware: Boolean = true,
+): Boolean {
     val currentBpm = analysis.bpm.orZero()
     val nextBpm = nextAnalysis.bpm.orZero()
     if (currentBpm <= 0 || nextBpm <= 0) return false
     if (stretchReachable(currentBpm, nextBpm)) return false
     val left = trustedKey(analysis)
     val right = trustedKey(nextAnalysis)
-    val keyClash = left.isNotEmpty() && right.isNotEmpty() && !harmonicallyCompatible(left, right)
+    val keyClash = harmonicAware &&
+        left.isNotEmpty() && right.isNotEmpty() && !harmonicallyCompatible(left, right)
     val vocalConflict = analysis.vocalProbability >= VOCAL_CONFLICT_PROBABILITY &&
         nextAnalysis.vocalProbability >= VOCAL_CONFLICT_PROBABILITY
     return keyClash || vocalConflict
@@ -358,6 +385,82 @@ private fun harmonicallyCompatible(left: String, right: String): Boolean {
     if (leftMode != null && rightMode != null && leftMode != rightMode) return distance <= 1
     // A fifth is as close as a second here: it is the move every DJ makes.
     return distance <= 2 || distance == 5
+}
+
+/**
+ * Continuous harmonic compatibility score in `0.0..1.0` shared with [SmartQueueOrderer].
+ *
+ * Returns `1.0` for identical keys, `0.85` for fifth/relative moves, `0.65` for nearby
+ * compatible keys, `0.5` when either key is missing/unparseable (neutral), and `0.1` for clashes.
+ */
+fun harmonicCompatibilityScore(left: String, right: String): Double {
+    val (leftIndex, leftMode) = splitKey(left)
+    val (rightIndex, rightMode) = splitKey(right)
+    if (leftIndex == null || rightIndex == null) return 0.5
+    val distance = min((leftIndex - rightIndex + 12) % 12, (rightIndex - leftIndex + 12) % 12)
+    val sameMode = leftMode == null || rightMode == null || leftMode == rightMode
+    return when {
+        sameMode && distance == 0 -> 1.0
+        sameMode && distance == 5 -> 0.85
+        !sameMode && distance <= 1 -> 0.8
+        sameMode && distance <= 2 -> 0.65
+        else -> 0.1
+    }
+}
+
+private const val MAX_LOUDNESS_ATTENUATION_DB = 6.0
+
+/**
+ * Computes attenuation-only loudness leveling (`outgoingGainDb`, `incomingGainDb`) in
+ * `[-6.0, 0.0]` dB for a planned transition window. Only the louder track is attenuated so
+ * Android's `ExoPlayer.volume` (clamped at `1.0f`) never clips or silently drops positive gain.
+ */
+fun computeTransitionLoudnessMatchDb(
+    outgoing: TrackAnalysis,
+    incoming: TrackAnalysis,
+    transitionStart: Double,
+    transitionEnd: Double,
+    incomingCueTime: Double,
+): Pair<Double, Double> {
+    val window = (transitionEnd - transitionStart).coerceIn(2.0, 12.0)
+    val outRms = windowRms(outgoing, transitionStart, transitionStart + window) ?: return 0.0 to 0.0
+    val inRms = windowRms(incoming, incomingCueTime, incomingCueTime + window) ?: return 0.0 to 0.0
+    if (outRms <= 1e-3 || inRms <= 1e-3) return 0.0 to 0.0
+    val diffDb = 20.0 * log10(outRms / inRms)
+    if (!diffDb.isFinite() || abs(diffDb) < 0.5) return 0.0 to 0.0
+    return if (diffDb > 0.0) {
+        // Outgoing is louder: attenuate outgoing gently.
+        -min(diffDb, MAX_LOUDNESS_ATTENUATION_DB) to 0.0
+    } else {
+        // Incoming is louder: attenuate incoming gently.
+        0.0 to -min(-diffDb, MAX_LOUDNESS_ATTENUATION_DB)
+    }
+}
+
+private fun windowRms(analysis: TrackAnalysis, start: Double, end: Double): Double? {
+    if (end <= start) return null
+    if (analysis.levelWindows.isNotEmpty()) {
+        var sum = 0.0
+        var count = 0
+        for (w in analysis.levelWindows) {
+            if (w.frameRate <= 0 || w.values.isEmpty()) continue
+            val lo = max(0, floor((start - w.startTime) * w.frameRate).toInt())
+            val hi = min(w.values.size - 1, ceil((end - w.startTime) * w.frameRate).toInt())
+            for (i in lo..hi) {
+                val rms = rmsFromLevel(w.values[i].toDouble())
+                if (rms > 1e-3) {
+                    sum += rms
+                    count++
+                }
+            }
+        }
+        if (count > 0) return sum / count
+    }
+    if (analysis.energyCurve.isNotEmpty()) {
+        val avg = averageEnergy(analysis.energyCurve, start, end)
+        if (avg != null && avg.isFinite() && avg > 1e-3) return avg
+    }
+    return null
 }
 
 /** A key the analyzer was not confident about is no key at all. */
@@ -1419,8 +1522,9 @@ fun planTransition(
     advanced: Boolean = false,
     phraseBars: Int = 0,
     mixWindow: Boolean = false,
+    options: AutomixOptions = AutomixOptions(),
 ): TransitionPlan {
-    val plan = planTransitionInner(
+    val rawPlan = planTransitionInner(
         analysis = analysis,
         nextAnalysis = nextAnalysis,
         currentTrack = currentTrack,
@@ -1433,13 +1537,74 @@ fun planTransition(
         albumSequential = albumSequential,
         advanced = advanced,
         phraseBars = phraseBars,
+        options = options,
     )
-    if (!mixWindow) return plan
+    val styledPlan = if (mode == CrossfadeMode.SMART) {
+        applyAutomixOptions(rawPlan, analysis, nextAnalysis, options)
+    } else {
+        rawPlan
+    }
+    if (!mixWindow) return styledPlan
     return clampToMixWindow(
-        plan,
+        styledPlan,
         length = max(duration.orZero(), trackDurationSeconds(currentTrack)),
         playbackTime = max(0.0, currentTime.orZero()),
     )
+}
+
+private fun applyAutomixOptions(
+    plan: TransitionPlan,
+    analysis: TrackAnalysis,
+    nextAnalysis: TrackAnalysis,
+    options: AutomixOptions,
+): TransitionPlan {
+    if (plan.blocked || plan.transitionStyle == TransitionStyle.GAPLESS) {
+        return plan.copy(stylePreset = options.preset)
+    }
+    var adjusted = when (options.preset) {
+        AutomixStylePreset.AUTO -> plan
+        AutomixStylePreset.FADE -> plan.copy(
+            transitionStyle = TransitionStyle.EQUAL_POWER,
+            incomingPlaybackRate = 1.0,
+            outgoingPlaybackRate = 1.0,
+            bassSwap = false,
+            filterSweep = 0.0,
+            phaseLock = false,
+            echoSeconds = 0.0,
+        )
+        AutomixStylePreset.RISE -> plan.copy(
+            transitionStyle = TransitionStyle.DJ_FILTER,
+            filterSweep = FILTER_SWEEP,
+            filterVariant = FilterTransitionVariant.SWEEP,
+            bassSwap = false,
+        )
+        AutomixStylePreset.SMOOTH -> plan.copy(
+            filterSweep = if (plan.transitionStyle == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.65 else 0.0,
+            bassSwapFraction = plan.bassSwapFraction.coerceIn(0.45, 0.65),
+        )
+        AutomixStylePreset.CLUB_BLEND -> if (plan.transitionStyle == TransitionStyle.DJ_BLEND) {
+            plan.copy(bassSwap = true)
+        } else {
+            plan
+        }
+    }
+    val (outDb, inDb) = if (options.loudnessMatchEnabled) {
+        computeTransitionLoudnessMatchDb(
+            outgoing = analysis,
+            incoming = nextAnalysis,
+            transitionStart = adjusted.transitionStart,
+            transitionEnd = adjusted.transitionEnd,
+            incomingCueTime = adjusted.incomingCueTime,
+        )
+    } else {
+        0.0 to 0.0
+    }
+    adjusted = adjusted.copy(
+        outgoingGainDb = outDb,
+        incomingGainDb = inDb,
+        stylePreset = options.preset,
+    )
+    return adjusted
 }
 
 /**
@@ -1481,6 +1646,7 @@ private fun planTransitionInner(
     albumSequential: Boolean = false,
     advanced: Boolean = false,
     phraseBars: Int = 0,
+    options: AutomixOptions = AutomixOptions(),
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -1571,7 +1737,7 @@ private fun planTransitionInner(
     // unsynced songs on top of each other mid-arrangement. The listener's own
     // crossfade at the real end of the song, into the incoming intro, is what
     // sounds right for these.
-    if (isUnmixablePair(analysis, nextAnalysis)) {
+    if (isUnmixablePair(analysis, nextAnalysis, harmonicAware = options.harmonicAwareEnabled)) {
         val transitionStart = max(0.0, finalMixAnchor - standardFade)
         val incomingCueTime = incomingStartPoint(nextAnalysis)
         val started = playbackTime >= transitionStart

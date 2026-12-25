@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">Googleアカウントにログインすると、高評価した曲、プレイリスト、YouTube Musicの履歴が表示されます。</string>
     <string name="new_playlist">新しいプレイリスト</string>
     <string name="on_device">デバイス内</string>
+    <string name="local_artists">ローカルアーティスト</string>
     <string name="personalized_recommendations">あなたに合わせたおすすめを受け取る</string>
     <string name="pinned">ピン留め済み</string>
     <string name="play_next">次に再生</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">曲ごとの調整を保持したまま、すべての曲に適用されます</string>
     <string name="lyrics_offset_global_combined">すべての曲 %1$s · 合計 %2$s</string>
     <string name="lyrics_offset_song_combined">この曲 %1$s · 合計 %2$s</string>
+    <string name="automix_phase_looping_beat">ビートループ中</string>
+    <string name="automix_phase_ramping_tempo">テンポ調整中</string>
+    <string name="automix_phase_ramping_tempo_bpm">テンポ %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">ビート同期中</string>
+    <string name="automix_phase_filter_sweep">フィルタースイープ</string>
+    <string name="automix_phase_swapping_bass">ベース切り替え中</string>
+    <string name="automix_phase_clearing_vocals">ボーカル整理中</string>
+    <string name="automix_phase_leveling_volume">音量バランス中</string>
+    <string name="automix_phase_blending">スムーズにブレンド中</string>
+    <string name="automix_phase_handing_over">次の曲へ引き継ぎ</string>
+    <string name="automix_status_analyzing">楽曲を解析中…</string>
+    <string name="automix_status_next">次のミックス</string>
+    <string name="automix_status_next_bpm">次のミックス · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">ビート同期</string>
+    <string name="automix_chip_bass_swap">ベース切替</string>
+    <string name="automix_chip_filter">フィルター</string>
+    <string name="automix_chip_loudness">音量補正</string>
+    <string name="automix_chip_key_match">キー一致</string>
+    <string name="stop_after_badge">この後停止</string>
+    <string name="stopping_after_this_song">この曲の後に停止します</string>
+    <string name="stopping_after_track">%1$s の後に停止します</string>
+    <string name="cancel_stop_after">曲後の停止をキャンセル</string>
 </resources>

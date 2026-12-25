@@ -247,9 +247,7 @@ internal class ExclusiveTransport private constructor(
                 AudioRouting.isBuiltInDapCandidate(device.type)
 
         fun wiredHiResDevice(manager: AudioManager): AudioDeviceInfo? {
-            val outputs = runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-                .getOrNull()
-                ?: return null
+            val outputs = AudioRouting.outputDevices(manager)
             outputs.firstOrNull { AudioRouting.isExplicitWiredType(it.type) }?.let { return it }
             val allTypes = outputs.map { it.type }
             return outputs.firstOrNull { AudioRouting.isBuiltInDapSink(it.type, allTypes) }

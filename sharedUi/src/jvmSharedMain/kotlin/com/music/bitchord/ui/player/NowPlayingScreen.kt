@@ -543,6 +543,52 @@ private fun LegacyMeshBackdrop(
     )
 }
 
+/**
+ * Landscape player backdrop honoring [PlayerTheme] (`DEFAULT` artwork mesh,
+ * `LEGACY` mesh gradient, or `SIMPLE` blurred full cover) in a dedicated scope
+ * so [NowPlayingScreenBody] stays within its DEX register budget.
+ */
+@Composable
+private fun LandscapeThemedBackdrop(
+    playerTheme: PlayerTheme,
+    artPx: Int,
+    ambient: AutoMixAmbient,
+    entry: QueueEntryIdentity?,
+    trackKey: String,
+    imageUrl: String?,
+    canvasFrame: () -> ImageBitmap?,
+    canvasKey: Any?,
+    fullArtworkBlurContent: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        when (playerTheme) {
+            PlayerTheme.LEGACY -> LegacyMeshBackdrop(
+                ambient = ambient,
+                entry = entry,
+                imageUrl = imageUrl,
+                canvasFrame = canvasFrame,
+                canvasKey = canvasKey,
+                trackKey = trackKey,
+                modifier = Modifier.fillMaxSize(),
+            )
+            PlayerTheme.DEFAULT -> PlayerMeshBackdrop(
+                artPx = artPx,
+                ambient = ambient,
+                entry = entry,
+                trackKey = trackKey,
+                imageUrl = imageUrl,
+                canvasFrame = canvasFrame,
+                canvasKey = canvasKey,
+                seamTarget = { 0.dp },
+                alpha = { 1f },
+                modifier = Modifier.fillMaxSize(),
+            )
+            PlayerTheme.SIMPLE -> fullArtworkBlurContent(Modifier.fillMaxSize())
+        }
+    }
+}
+
 /** How long a full-screen Spotify Canvas holds still after the player has opened. */
 private const val SPOTIFY_CANVAS_RESUME_DELAY_MS = 1_000L
 
@@ -1541,14 +1587,27 @@ private fun rememberNowPlayingMediaState(
         val videoAspectState = PlayerPlatform.host.musicVideoAspect.collectAsStateWithLifecycle()
         var fullscreenRequested by remember(song.swipeIdentity) { mutableStateOf(false) }
         val baseArtworkGate = autoMixArtworkGate()
-        val artworkGate = if (!alternateLayout && !videoPresentation && !layoutPreview) {
+        val autoMixSkinSupported = !alternateLayout || layout == NowPlayingLayout.POSTER
+        val artworkGate = if (autoMixSkinSupported && !videoPresentation && !layoutPreview) {
             baseArtworkGate
         } else {
             AutoMixArtworkGate(enabled = false)
         }
-        val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
-        val pair = canvasPair.visual?.takeIf { artworkGate.allows(it.generation) && it.contains(coverEntry) }
-        val promotedCanvas = canvasPair.promoted?.takeIf { it.incoming == coverEntry && !videoPresentation && !alternateLayout }
+        val canvasArtworkGate = if (!alternateLayout || posterCanvasAllowed) {
+            artworkGate
+        } else {
+            AutoMixArtworkGate(enabled = false)
+        }
+        val canvasPair = rememberAutoMixCanvasPair(
+            coverEntry, queue, isPlaying, sideways,
+            fullWindow = fullCanvasWindow && !alternateLayout,
+            fullBleed = fullBleedArt,
+            artworkGate = canvasArtworkGate,
+        )
+        val pair = canvasPair.visual?.takeIf { canvasArtworkGate.allows(it.generation) && it.contains(coverEntry) }
+        val promotedCanvas = canvasPair.promoted?.takeIf {
+            it.incoming == coverEntry && !videoPresentation && (!alternateLayout || posterCanvasAllowed)
+        }
         val retiringCanvas = pair?.retiringClip?.takeIf { pair.started }
         val canvasRetire = remember { Animatable(0f) }
         LaunchedEffect(retiringCanvas?.url) {
@@ -2718,9 +2777,6 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     // queue in turn, and in landscape none of them has anything to do — the
     // sleeve never has to get out of anything's way.
     val landscape = sideways
-    // Tablet-sized players use the full-cover blur in all three states, and so
-    // does the phone under the simple theme — see the backdrop.
-    val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2734,7 +2790,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         artPx = artPx,
         seed = blurSeed,
         currentSelectionOnly = ambient.direct != null,
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
+        prepare = playerTheme == PlayerTheme.SIMPLE ||
             lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     val blurMix = ambient.mixFor(blurSeed != null)
@@ -3143,7 +3199,20 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
             }
         } else if (alternateLayout) {
             Box(Modifier.fillMaxSize().then(dockHost)) {
-                AlternateNowPlaying(
+                AlternateAutoMixHost(
+                    enabled = layout == NowPlayingLayout.POSTER,
+                    coverEntry = coverEntry,
+                    art = art,
+                    artworkGate = artworkGate,
+                    ambient = ambient,
+                    canvasPair = pair,
+                    staticCanvasMix = staticCanvasMix,
+                    freezeOutgoingCanvas = freezeOutgoingCanvas,
+                    retiringCanvasUrl = retiringCanvas?.url,
+                    retiringCanvasAlpha = retiringCanvasAlpha,
+                    canvasRenderedState = canvasRenderedState,
+                ) {
+                    AlternateNowPlaying(
                     layout = layout,
                     song = song,
                     previousSong = queue.getOrNull(queueIndex - 1).takeIf { queueIndex > 0 && hasPrevious },
@@ -3264,6 +3333,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                         }
                     } else null,
                 )
+                }
             }
         } else if (landscape) {
             val landscapeFullBleed = fullBleedArt && !videoPresentation
@@ -3343,8 +3413,17 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
                         // no full-bleed banner here to be it instead.
-                        fullArtworkBlurContent(
-                            backgroundModifier
+                        LandscapeThemedBackdrop(
+                            playerTheme = playerTheme,
+                            artPx = artPx,
+                            ambient = ambient,
+                            entry = coverEntry,
+                            trackKey = song.videoId,
+                            imageUrl = remoteArt,
+                            canvasFrame = { canvasFrame.takeIf { canvasOwnsAmbient } },
+                            canvasKey = ambientCanvasKey,
+                            fullArtworkBlurContent = fullArtworkBlurContent,
+                            modifier = backgroundModifier
                                 .recordBackdrop(backdropLayer)
                                 .then(
                                     if (frostOff) Modifier else Modifier
@@ -3615,13 +3694,13 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                 // Default: the artwork's own mesh under the main player, with the
                 // blurred cover fading in over it for the lyrics and queue, which
                 // have no sleeve for a mesh to carry on from.
-                val legacyMeshBackdrop = !tabletArtworkBackdrop && !spotifyCanvasPresentation &&
+                val legacyMeshBackdrop = !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = !tabletArtworkBackdrop && playerTheme == PlayerTheme.DEFAULT
+                val artworkMeshBackdrop = playerTheme == PlayerTheme.DEFAULT
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
-                        (tabletArtworkBackdrop || blurAvailable) &&
+                        blurAvailable &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
                         (!artworkMeshBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
@@ -3814,13 +3893,13 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 )
                             } else null,
                             // Frames only for a mesh that will use them.
-                            frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip && !fullscreen && !tabletArtworkBackdrop) {
+                            frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip && !fullscreen) {
                                 CANVAS_FRAME_CAPTURE_PX
                             } else {
                                 0
                             },
                             onFrameCaptured = {
-                                if (!standby && canvasOwnsAmbient && !fullscreen && !tabletArtworkBackdrop &&
+                                if (!standby && canvasOwnsAmbient && !fullscreen &&
                                     !lyricsOpen && !queueOpen && !queueDragging
                                 ) canvasFrame = it
                             },
@@ -3828,7 +3907,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             // Keeping this null also removes the old three-second GPU
                             // readback cadence from this provider alone.
                             refreshFrameEveryMs = if (
-                                standby || !canvasOwnsAmbient || fullscreen || tabletArtworkBackdrop || lyricsOpen || queueOpen ||
+                                standby || !canvasOwnsAmbient || fullscreen || lyricsOpen || queueOpen ||
                                 queueDragging || dockMoving
                             ) {
                                 null
@@ -4795,16 +4874,16 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                             },
                                             nowPlaying = true,
                                             organicReveal = if (standby) pair?.standbyReveal(!stillMoving) else null,
-                                            frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip && !tabletArtworkBackdrop) {
+                                            frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip) {
                                                 CANVAS_FRAME_CAPTURE_PX
                                             } else 0,
                                             onFrameCaptured = {
-                                                if (!standby && canvasOwnsAmbient && !tabletArtworkBackdrop && !lyricsOpen && !queueOpen) {
+                                                if (!standby && canvasOwnsAmbient && !lyricsOpen && !queueOpen) {
                                                     canvasFrame = it
                                                 }
                                             },
                                             refreshFrameEveryMs = if (
-                                                standby || !canvasOwnsAmbient || tabletArtworkBackdrop || lyricsOpen || queueOpen || dockMoving
+                                                standby || !canvasOwnsAmbient || lyricsOpen || queueOpen || dockMoving
                                             ) null else meshRefreshMs,
                                             modifier = Modifier.fillMaxSize(),
                                         )

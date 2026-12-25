@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">登入 Google 賬號即可檢視你喜歡的歌曲、播放列表和 YouTube Music 歷史記錄。</string>
     <string name="new_playlist">新建播放列表</string>
     <string name="on_device">裝置內</string>
+    <string name="local_artists">本地藝人</string>
     <string name="personalized_recommendations">獲取個性化推薦</string>
     <string name="pinned">已固定</string>
     <string name="play_next">下一首播放</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">套用到所有歌曲，不會覆蓋單曲個別的偏移設定</string>
     <string name="lyrics_offset_global_combined">所有歌曲 %1$s · 總計 %2$s</string>
     <string name="lyrics_offset_song_combined">目前歌曲 %1$s · 總計 %2$s</string>
+    <string name="automix_phase_looping_beat">節拍循環中</string>
+    <string name="automix_phase_ramping_tempo">平滑變速中</string>
+    <string name="automix_phase_ramping_tempo_bpm">變速 %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">精準對拍中</string>
+    <string name="automix_phase_filter_sweep">濾波掃頻</string>
+    <string name="automix_phase_swapping_bass">低音切換中</string>
+    <string name="automix_phase_clearing_vocals">避讓人聲中</string>
+    <string name="automix_phase_leveling_volume">響度平衡中</string>
+    <string name="automix_phase_blending">順滑融合中</string>
+    <string name="automix_phase_handing_over">切入下一首</string>
+    <string name="automix_status_analyzing">正在分析曲目…</string>
+    <string name="automix_status_next">即將混音</string>
+    <string name="automix_status_next_bpm">即將混音 · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">對拍</string>
+    <string name="automix_chip_bass_swap">低音切換</string>
+    <string name="automix_chip_filter">濾波</string>
+    <string name="automix_chip_loudness">響度</string>
+    <string name="automix_chip_key_match">調性相容</string>
+    <string name="stop_after_badge">之後停止</string>
+    <string name="stopping_after_this_song">會喺呢首歌後停止</string>
+    <string name="stopping_after_track">會喺 %1$s 之後停止</string>
+    <string name="cancel_stop_after">取消歌曲後停止</string>
 </resources>

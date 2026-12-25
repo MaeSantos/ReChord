@@ -840,6 +840,27 @@
     <string name="automix_mode_performance">ביצועים</string>
 
     <string name="automix_mode_performance_subtitle">4 תהליכונים · ניתוח מהיר ביותר · שימוש מוגבר בסוללה</string>
+    <string name="automix_style">סגנון מעבר</string>
+    <string name="automix_style_subtitle">בחר כיצד Automix משלב בין שירים</string>
+    <string name="automix_style_footer">עמעום צורך הכי פחות מעבד ומומלץ למכשירים חלשים יותר.</string>
+    <string name="automix_style_auto">אוטומטי</string>
+    <string name="automix_style_auto_subtitle">מתאים כל מעבר לפי קצב, פעימות וסולם מוזיקלי</string>
+    <string name="automix_style_smooth">חלק</string>
+    <string name="automix_style_smooth_subtitle">מעבר ארוך ועדין עם החלפת בס רכה</string>
+    <string name="automix_style_rise">עלייה</string>
+    <string name="automix_style_rise_subtitle">סריקת פילטר עולה אל תוך השיר הבא</string>
+    <string name="automix_style_club_blend">מיקס מועדון</string>
+    <string name="automix_style_club_blend_subtitle">מיקס מסונכרן לקצב עם החלפת בס חדה</string>
+    <string name="automix_style_fade">עמעום (מעבד נמוך)</string>
+    <string name="automix_style_fade_subtitle">עמעום נקי ללא מתיחת זמן</string>
+    <string name="automix_loudness_match">התאמת עוצמה</string>
+    <string name="automix_loudness_match_subtitle">מנמיך בעדינות שירים חזקים יותר במהלך המעבר</string>
+    <string name="automix_harmonic_aware">מיקס הרמוני</string>
+    <string name="automix_harmonic_aware_subtitle">מתאים חפיפות כאשר סולמות מתנגשים</string>
+    <string name="automix_live_badge">חיווי מיקס חי</string>
+    <string name="automix_live_badge_subtitle">הצג תגית Mixing בנגן בזמן מעבר פעיל</string>
+    <string name="automix_smart_queue_order">סידור תור חכם</string>
+    <string name="automix_smart_queue_order_subtitle">מסדר שירים קרובים (שאינם אלבום) לפי קצב וסולם</string>
 
 
     <string name="automix_performance">ביצועי Automix</string>
@@ -2052,15 +2073,15 @@
     <string name="usb_strict_clock_verification">בדיקת שעון USB מחמירה</string>
     <string name="usb_strict_clock_verification_subtitle">USB ישיר בלבד. דורש משוב שעון חומרה מה-DAC. השאר כבוי לתאימות רחבה. נשמר עבור DAC זה.</string>
     <string name="wired_hires_direct_pcm">Direct PCM</string>
-    <string name="bit_perfect_block_dolby_atmos">USB ישיר מושהה · Dolby Atmos פועל</string>
+    <string name="bit_perfect_block_dolby_atmos">Bit-Perfect מושהה · Dolby Atmos פועל</string>
     <string name="bit_perfect_block_permission_needed">USB ישיר ממתין · הקש לאישור גישת USB</string>
     <string name="bit_perfect_block_volume_approval">USB ישיר ממתין · אשר עוצמה קבועה</string>
     <string name="bit_perfect_block_usb_host_unavailable">USB ישיר לא זמין · מארח USB אינו חשוף</string>
     <string name="bit_perfect_block_car_projection">Bit-Perfect מושהה · Android Auto פעיל</string>
-    <string name="bit_perfect_block_non_usb_output">USB ישיר ממתין · פלט שאינו USB פעיל</string>
+    <string name="bit_perfect_block_non_usb_output">Bit-Perfect ממתין · פלט שאינו USB פעיל</string>
     <string name="bit_perfect_block_multichannel">Bit-Perfect מושהה · רצועת סראונד (&gt;2 ערוצים)</string>
-    <string name="bit_perfect_block_unsupported_format">USB ישיר ממתין · הפורמט אינו מוצע ב-DAC</string>
-    <string name="bit_perfect_block_temporary_hold">USB ישיר מושהה · מתאושש משגיאת פלט</string>
+    <string name="bit_perfect_block_unsupported_format">Bit-Perfect ממתין · הפורמט אינו מוצע ב-DAC</string>
+    <string name="bit_perfect_block_temporary_hold">Bit-Perfect מושהה · מתאושש משגיאת פלט</string>
     <string name="bit_perfect_block_wired_standard">Hi-Res חוטי כבוי · נבחר AudioTrack רגיל</string>
     <string name="bit_perfect_block_native_unavailable">USB ישיר לא זמין · ספריית הדרייבר חסרה</string>
     <string name="turn_off_dolby_atmos">כבה Dolby Atmos</string>
@@ -2085,7 +2106,7 @@
     <string name="usb_group_driver_precision">דרייבר ודיוק</string>
     <string name="audio_output_builtin_dac">DAC מובנה</string>
     <string name="bit_perfect_action_match_dac_rate">התאם קצב דגימה ל-DAC</string>
-    <string name="bit_perfect_action_retry_direct_usb">נסה שוב USB ישיר</string>
+    <string name="bit_perfect_action_retry_direct_usb">נסה שוב Bit-Perfect</string>
     <string name="bit_perfect_action_try_dop">נסה DoP ב-DAC זה</string>
     <string name="bit_perfect_action_try_dop_subtitle">העבר DAC זה ל-DSD over PCM (אשר עוצמה קודם)</string>
     <string name="usb_dop_confirm_title">לנסות DoP ב-DAC זה?</string>
@@ -2133,4 +2154,21 @@
     <string name="qobuz_webview_unavailable">Android WebView אינו זמין במכשיר זה. סגור מסך זה והתחבר באמצעות אסימון אימות במקום זאת.</string>
     <string name="native_aspect_cover_art">יחס גובה-רוחב מקורי של העטיפה</string>
     <string name="native_aspect_cover_art_subtitle">מתאים עטיפות לא מרובעות לצורתן המקורית במקום לחתוך לריבוע</string>
+    <string name="automix_preview_matched">מותאם</string>
+    <string name="automix_preview_live_sample">התאמת קצב · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">מוסתר בזמן המיקס</string>
+    <string name="automix_preview_blend">מיזוג</string>
+    <string name="automix_preview_cut">חיתוך</string>
+    <string name="automix_preview_fade">דעיכה</string>
+    <string name="automix_preview_snap">מיידי</string>
+    <string name="automix_preview_curve_scurve">עקומת S</string>
+    <string name="automix_preview_curve_filter">פילטר</string>
+    <string name="automix_preview_curve_bass_swap">החלפת בס</string>
+    <string name="automix_preview_curve_low_cpu">CPU נמוך</string>
+    <string name="automix_preview_perf_efficient">1T · קצב בלבד</string>
+    <string name="automix_preview_perf_balanced">קצב + שירה</string>
+    <string name="automix_preview_perf_performance">מלא · עדיפות</string>
+    <string name="stop_after_this_track">עצור אחרי הרצועה הזו</string>
+    <string name="cancel_stop_after_track">בטל עצירה אחרי הרצועה</string>
+    <string name="after_selected_track">אחרי %1$s</string>
 </resources>

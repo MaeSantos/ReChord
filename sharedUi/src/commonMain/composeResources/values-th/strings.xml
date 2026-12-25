@@ -121,6 +121,7 @@
     <string name="library_sign_in_description">ลงชื่อเข้าใช้บัญชี Google เพื่อดูเพลงที่ถูกใจ เพลย์ลิสต์ และประวัติ YouTube Music ของคุณ</string>
     <string name="new_playlist">เพลย์ลิสต์ใหม่</string>
     <string name="on_device">ในอุปกรณ์</string>
+    <string name="local_artists">ศิลปินในเครื่อง</string>
     <string name="personalized_recommendations">รับคำแนะนำที่ปรับให้เหมาะกับคุณ</string>
     <string name="pinned">ปักหมุดแล้ว</string>
     <string name="play_next">เล่นต่อไป</string>
@@ -279,4 +280,26 @@
     <string name="lyrics_offset_global_description">ใช้กับทุกเพลงโดยไม่แทนที่การปรับเฉพาะเพลง</string>
     <string name="lyrics_offset_global_combined">ทุกเพลง %1$s · รวม %2$s</string>
     <string name="lyrics_offset_song_combined">เพลงนี้ %1$s · รวม %2$s</string>
+    <string name="automix_phase_looping_beat">วนลูปจังหวะ</string>
+    <string name="automix_phase_ramping_tempo">ไล่ระดับความเร็ว</string>
+    <string name="automix_phase_ramping_tempo_bpm">จังหวะ %1$d → %2$d BPM</string>
+    <string name="automix_phase_beatmatching">จับจังหวะ</string>
+    <string name="automix_phase_filter_sweep">กวาดฟิลเตอร์</string>
+    <string name="automix_phase_swapping_bass">สลับเบส</string>
+    <string name="automix_phase_clearing_vocals">เคลียร์เสียงร้อง</string>
+    <string name="automix_phase_leveling_volume">ปรับความดัง</string>
+    <string name="automix_phase_blending">ผสานอย่างนุ่มนวล</string>
+    <string name="automix_phase_handing_over">ส่งต่อเพลงถัดไป</string>
+    <string name="automix_status_analyzing">กำลังวิเคราะห์เพลง…</string>
+    <string name="automix_status_next">มิกซ์ถัดไป</string>
+    <string name="automix_status_next_bpm">มิกซ์ถัดไป · %1$d → %2$d BPM</string>
+    <string name="automix_chip_beatmatch">จับจังหวะ</string>
+    <string name="automix_chip_bass_swap">สลับเบส</string>
+    <string name="automix_chip_filter">ฟิลเตอร์</string>
+    <string name="automix_chip_loudness">ความดัง</string>
+    <string name="automix_chip_key_match">คีย์เข้ากัน</string>
+    <string name="stop_after_badge">หยุดหลังเพลงนี้</string>
+    <string name="stopping_after_this_song">จะหยุดหลังเพลงนี้</string>
+    <string name="stopping_after_track">จะหยุดหลัง %1$s</string>
+    <string name="cancel_stop_after">ยกเลิกการหยุดหลังเพลง</string>
 </resources>

@@ -368,6 +368,11 @@ fun DetailScreen(
     val isLocalHub = isLocalDeviceRoot && localMusicLayout == com.music.bitchord.data.settings.LocalMusicLayout.HUB
     val isLocalCategory = LocalFolderTab.fromCategoryBrowseId(page.browseId) != null
     val localArtistPage = localRoot != null && LocalGroups.isArtist(page.browseId)
+    val localArtistFavorited = if (localArtistPage) {
+        AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle().value.any { it.browseId == page.browseId }
+    } else {
+        false
+    }
     val localDirectoryPath = remember(page.browseId) { LocalGroups.directoryPathOf(page.browseId) }
     val localPage = isLocalDeviceRoot || isLocalCategory || localRoot == "local:all" ||
         page.browseId.startsWith(OfflinePlaylists.PREFIX)
@@ -1322,13 +1327,20 @@ fun DetailScreen(
 
             val description = page.description
 
+            val effectiveSubscription = when {
+                isArtist -> page.subscription?.takeIf { onToggleSubscription != null }
+                localArtistPage && onToggleSubscription != null ->
+                    com.music.bitchord.data.model.SubscriptionState(page.browseId, localArtistFavorited)
+                else -> null
+            }
+
             if (songs.isNotEmpty() && isArtistLayout && !(localPage && searching)) {
                 item(key = "actions") {
                     ActionRow(
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
-                        subscription = if (isArtist) page.subscription?.takeIf { onToggleSubscription != null } else null,
-                        onToggleSubscription = if (isArtist) onToggleSubscription else null,
+                        subscription = effectiveSubscription,
+                        onToggleSubscription = if (isArtist || localArtistPage) onToggleSubscription else null,
                         bottomSpace = 22.dp,
                         playColor = if (isArtist) appleArt?.keyColor?.let { Color(it) } else null,
                     )

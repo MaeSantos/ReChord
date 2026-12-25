@@ -98,7 +98,7 @@ object LosslessOutput {
     }
 
     private fun recompute() {
-        val outputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        val outputs = audioManager?.let(AudioRouting::outputDevices).orEmpty()
             .filter { it.isSink }
             .map { it.type }
             .toSet()
@@ -134,7 +134,6 @@ object LosslessOutput {
             outputTypes.any { it in WIRED } -> Kind.WIRED
             outputTypes.any { it in USB } -> Kind.USB
             outputTypes.any { it in HDMI } -> Kind.HDMI
-            outputTypes.any { it in DOCK } -> Kind.DOCK
             outputTypes.any { AudioRouting.isBuiltInDapSink(it, outputTypes, speakerlessDap) } -> Kind.WIRED
             else -> null
         }
@@ -203,10 +202,6 @@ object LosslessOutput {
         AudioDeviceInfo.TYPE_HDMI,
         AudioDeviceInfo.TYPE_HDMI_ARC,
         29, // TYPE_HDMI_EARC, API 31
-    )
-    private val DOCK = setOf(
-        AudioDeviceInfo.TYPE_DOCK,
-        31, // TYPE_DOCK_ANALOG, API 34
     )
 
     private const val TAG = "BitChord"
