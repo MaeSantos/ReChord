@@ -131,6 +131,9 @@ class VocalTracker(
                     if (!file.isFile || file.length() == 0L) return@runCatching
                     OrtSession.SessionOptions().use { options ->
                         options.setIntraOpNumThreads(threads)
+                        if (threads <= 1) {
+                            options.addConfigEntry("session.intra_op.allow_spinning", "0")
+                        }
                         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                         // Same reasoning as BeatTracker: the arena retains every block it allocates for
                         // the life of the session, which a backgrounded music player cannot justify.

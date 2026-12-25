@@ -810,6 +810,27 @@
     <string name="automix_mode_performance">高效能</string>
 
     <string name="automix_mode_performance_subtitle">4 個執行緒 · 分析最快 · 發熱和耗電較高</string>
+    <string name="automix_style">過渡風格</string>
+    <string name="automix_style_subtitle">選擇 Automix 銜接下一首歌曲的方式</string>
+    <string name="automix_style_footer">淡入淡出耗用 CPU 最少，建議於較舊或低階裝置使用。</string>
+    <string name="automix_style_auto">自動</string>
+    <string name="automix_style_auto_subtitle">依速度、節拍與調性自動調整每次過渡</string>
+    <string name="automix_style_smooth">順滑</string>
+    <string name="automix_style_smooth_subtitle">更長、更柔和的過渡與平滑低音銜接</string>
+    <string name="automix_style_rise">漸強</string>
+    <string name="automix_style_rise_subtitle">透過上揚濾波掃頻引入下一首歌</string>
+    <string name="automix_style_club_blend">派對混音</string>
+    <string name="automix_style_club_blend_subtitle">精準對拍混音與俐落的低音切換</string>
+    <string name="automix_style_fade">淡入淡出（低 CPU）</string>
+    <string name="automix_style_fade_subtitle">不進行變速拉伸的純淨等功率淡入淡出</string>
+    <string name="automix_loudness_match">響度匹配</string>
+    <string name="automix_loudness_match_subtitle">過渡期間柔和壓低較響曲目以維持音量平穩</string>
+    <string name="automix_harmonic_aware">和聲調性感知</string>
+    <string name="automix_harmonic_aware_subtitle">調性衝突時自動調整重疊以減少不和諧感</string>
+    <string name="automix_live_badge">即時混音指示器</string>
+    <string name="automix_live_badge_subtitle">過渡進行時在播放器中顯示混音徽章</string>
+    <string name="automix_smart_queue_order">智慧佇列排序</string>
+    <string name="automix_smart_queue_order_subtitle">利用已快取分析依速度與調性排列非專輯後續曲目</string>
 
 
     <string name="automix_performance">Automix 效能</string>
@@ -2095,6 +2116,20 @@
     <string name="qobuz_webview_unavailable">此裝置無法使用 Android WebView。請關閉此畫面並改用驗證權杖登入。</string>
     <string name="native_aspect_cover_art">原始封面比例</string>
     <string name="native_aspect_cover_art_subtitle">依非方形封面的原始比例顯示，而非裁切為正方形</string>
+    <string name="automix_preview_matched">已匹配</string>
+    <string name="automix_preview_live_sample">節拍同步 · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">混音時隱藏</string>
+    <string name="automix_preview_blend">融合</string>
+    <string name="automix_preview_cut">直切</string>
+    <string name="automix_preview_fade">淡入淡出</string>
+    <string name="automix_preview_snap">瞬切</string>
+    <string name="automix_preview_curve_scurve">S 曲線</string>
+    <string name="automix_preview_curve_filter">濾波</string>
+    <string name="automix_preview_curve_bass_swap">低音切換</string>
+    <string name="automix_preview_curve_low_cpu">低 CPU</string>
+    <string name="automix_preview_perf_efficient">1執行緒 · 僅節拍</string>
+    <string name="automix_preview_perf_balanced">節拍 + 人聲</string>
+    <string name="automix_preview_perf_performance">完整 · 高優先</string>
     <string name="stop_after_this_track">在此曲目後停止</string>
     <string name="cancel_stop_after_track">取消曲目後停止</string>
     <string name="after_selected_track">在 %1$s 之後</string>

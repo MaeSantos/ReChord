@@ -958,6 +958,27 @@
     <string name="automix_mode_performance">高パフォーマンス</string>
 
     <string name="automix_mode_performance_subtitle">4 スレッド · 最速分析 · 発熱とバッテリー消費が高くなります</string>
+    <string name="automix_style">トランジションスタイル</string>
+    <string name="automix_style_subtitle">Automixの曲のつなぎ方を選択</string>
+    <string name="automix_style_footer">フェードはCPU負荷が最も低く、性能控えめな端末におすすめです。</string>
+    <string name="automix_style_auto">自動</string>
+    <string name="automix_style_auto_subtitle">テンポ・ビート・キーに合わせて自動で最適化</string>
+    <string name="automix_style_smooth">スムーズ</string>
+    <string name="automix_style_smooth_subtitle">穏やかなベース切り替えによる長めのブレンド</string>
+    <string name="automix_style_rise">ライズ</string>
+    <string name="automix_style_rise_subtitle">次の曲へ盛り上げるフィルタースイープ</string>
+    <string name="automix_style_club_blend">クラブブレンド</string>
+    <string name="automix_style_club_blend_subtitle">ビート同期とキレのあるベース切り替え</string>
+    <string name="automix_style_fade">フェード（省CPU）</string>
+    <string name="automix_style_fade_subtitle">タイムストレッチなしのシンプルなクロスフェード</string>
+    <string name="automix_loudness_match">ラウドネス補正</string>
+    <string name="automix_loudness_match_subtitle">切り替え時に大きい曲の音量を穏やかに揃える</string>
+    <string name="automix_harmonic_aware">ハーモニックキー配慮</string>
+    <string name="automix_harmonic_aware_subtitle">キーがぶつかる曲同士の重なりを調整</string>
+    <string name="automix_live_badge">ミキシング中バッジ</string>
+    <string name="automix_live_badge_subtitle">トランジション中に再生画面へバッジを表示</string>
+    <string name="automix_smart_queue_order">スマートキュー並べ替え</string>
+    <string name="automix_smart_queue_order_subtitle">解析済みのテンポとキーで次の曲（アルバム以外）を並べ替え</string>
 
 
     <string name="automix_performance">Automix パフォーマンス</string>
@@ -2096,6 +2117,20 @@
     <string name="qobuz_webview_unavailable">この端末では Android WebView を利用できません。この画面を閉じて認証トークンでサインインしてください。</string>
     <string name="native_aspect_cover_art">カバーの元の比率を維持</string>
     <string name="native_aspect_cover_art_subtitle">正方形以外のジャケットを正方形に切り抜かず、元の比率で収めます</string>
+    <string name="automix_preview_matched">一致</string>
+    <string name="automix_preview_live_sample">ビートマッチ · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">ミックス中は非表示</string>
+    <string name="automix_preview_blend">ブレンド</string>
+    <string name="automix_preview_cut">カット</string>
+    <string name="automix_preview_fade">フェード</string>
+    <string name="automix_preview_snap">切替</string>
+    <string name="automix_preview_curve_scurve">Sカーブ</string>
+    <string name="automix_preview_curve_filter">フィルター</string>
+    <string name="automix_preview_curve_bass_swap">ベース切替</string>
+    <string name="automix_preview_curve_low_cpu">低CPU</string>
+    <string name="automix_preview_perf_efficient">1T · ビートのみ</string>
+    <string name="automix_preview_perf_balanced">ビート + ボーカル</string>
+    <string name="automix_preview_perf_performance">フル · 優先</string>
     <string name="stop_after_this_track">この曲の後に停止</string>
     <string name="cancel_stop_after_track">曲後の停止をキャンセル</string>
     <string name="after_selected_track">%1$s の後</string>

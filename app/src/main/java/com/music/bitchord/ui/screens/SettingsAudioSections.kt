@@ -623,9 +623,19 @@ internal fun SettingsPlaybackSection(
             val automixTitle = stringResource(R.string.automix)
             val artTransitionTitle = stringResource(R.string.automix_art_transition)
             val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
+            val loudnessMatchTitle = stringResource(R.string.automix_loudness_match)
+            val harmonicAwareTitle = stringResource(R.string.automix_harmonic_aware)
+            val liveBadgeTitle = stringResource(R.string.automix_live_badge)
+            val smartQueueOrderTitle = stringResource(R.string.automix_smart_queue_order)
+            val automixStyleTitle = stringResource(R.string.automix_style)
+            val automixPerformanceTitle = stringResource(R.string.automix_performance)
             row(
                 automixTitle, "crossfade", "smart fade", "mix",
-                artTransitionTitle.takeIf { smartFade }, miniArtTransitionTitle.takeIf { smartFade },
+                artTransitionTitle, miniArtTransitionTitle,
+                loudnessMatchTitle, harmonicAwareTitle,
+                liveBadgeTitle, smartQueueOrderTitle,
+                automixStyleTitle, automixPerformanceTitle,
+                "style", "preset", "smooth", "rise", "fade", "club", "cpu", "battery",
                 key = "automix",
             ) {
                 BypassedByBitPerfect(bitPerfectReady) {
@@ -635,50 +645,9 @@ internal fun SettingsPlaybackSection(
                         subtitle = stringResource(
                             if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
                         ),
-                        trailing = {
-                            IosSwitch(
-                                checked = smartFade,
-                                onCheckedChange = AppSettings::setSmartFadeEnabled,
-                            )
-                        },
-                        onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
+                        value = if (smartFade) automixStyle.localizedLabel() else stringResource(R.string.off),
+                        onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX) },
                     )
-                    if (smartFade) {
-                        val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
-                        SettingsSubRow(
-                            icon = SfIcons.Animation,
-                            title = artTransitionTitle,
-                            subtitle = stringResource(R.string.automix_art_transition_subtitle),
-                            checked = artwork.artTransition,
-                            onCheckedChange = AppSettings::setAutoMixArtTransition,
-                            enabled = !bitPerfectReady,
-                            subtitleEndPadding = 12.dp,
-                        )
-                        SettingsSubRow(
-                            icon = SfIcons.Animation,
-                            title = miniArtTransitionTitle,
-                            subtitle = stringResource(R.string.automix_mini_art_transition_subtitle),
-                            checked = artwork.miniPlayerTransition,
-                            onCheckedChange = AppSettings::setAutoMixMiniPlayerTransition,
-                            enabled = !bitPerfectReady,
-                            titleMaxLines = 2,
-                            subtitleEndPadding = 12.dp,
-                        )
-                    }
-                }
-            }
-            if (smartFade || searching) {
-                val automixPerformanceTitle = stringResource(R.string.automix_performance)
-                row(automixPerformanceTitle, "automix", "cpu", "battery", divided = !smartFade) {
-                    BypassedByBitPerfect(bitPerfectReady) {
-                        SettingsRow(
-                            icon = SfIcons.Tune,
-                            title = automixPerformanceTitle,
-                            subtitle = stringResource(R.string.automix_performance_subtitle),
-                            value = automixPerformance.localizedLabel(),
-                            onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
-                        )
-                    }
                 }
             }
             if (!smartFade) {
@@ -1850,4 +1819,129 @@ internal fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.S
         else -> stringResource(R.string.bit_perfect_status_waiting)
     }
 }
+
+@Composable
+internal fun AutomixSettingsPage(
+    onOpenChoice: (SettingsChoiceKind) -> Unit,
+) {
+    val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+    val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val automixStyle by AppSettings.automixStylePreset.collectAsStateWithLifecycle()
+    val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
+    val automixPreviewPhase = rememberAutomixPreviewPhase(
+        active = smartFade && !bitPerfectReady && !reduceAnimation,
+    )
+
+    BypassedByBitPerfect(bitPerfectReady) {
+        SettingsGroup(topSpacing = 12.dp) {
+            SettingsRow(
+                icon = SfIcons.AutoAwesome,
+                title = stringResource(R.string.automix),
+                subtitle = stringResource(
+                    if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
+                ),
+                trailing = {
+                    IosSwitch(
+                        checked = smartFade,
+                        onCheckedChange = AppSettings::setSmartFadeEnabled,
+                    )
+                },
+                onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
+            )
+        }
+
+        if (smartFade) {
+            val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
+            val loudnessMatch by AppSettings.automixLoudnessMatch.collectAsStateWithLifecycle()
+            val harmonicAware by AppSettings.automixHarmonicAware.collectAsStateWithLifecycle()
+            val liveBadge by AppSettings.automixLiveBadge.collectAsStateWithLifecycle()
+            val smartQueueOrder by AppSettings.automixSmartQueueOrder.collectAsStateWithLifecycle()
+
+            SettingsGroup(topSpacing = 16.dp) {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = stringResource(R.string.automix_style),
+                    subtitle = stringResource(R.string.automix_style_subtitle),
+                    value = automixStyle.localizedLabel(),
+                    onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_STYLE) },
+                )
+                AutomixStylePreview(preset = automixStyle, phase = automixPreviewPhase)
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = stringResource(R.string.automix_performance),
+                    subtitle = stringResource(R.string.automix_performance_subtitle),
+                    value = automixPerformance.localizedLabel(),
+                    onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
+                )
+                AutomixPerformancePreview(mode = automixPerformance)
+            }
+
+            SettingsGroup(topSpacing = 16.dp) {
+                SettingsSubRow(
+                    icon = SfIcons.GraphicEq,
+                    title = stringResource(R.string.automix_loudness_match),
+                    subtitle = stringResource(R.string.automix_loudness_match_subtitle),
+                    checked = loudnessMatch,
+                    onCheckedChange = AppSettings::setAutomixLoudnessMatch,
+                    enabled = !bitPerfectReady,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixLoudnessMatchPreview(enabled = loudnessMatch)
+                SettingsSubRow(
+                    icon = SfIcons.MusicNote,
+                    title = stringResource(R.string.automix_harmonic_aware),
+                    subtitle = stringResource(R.string.automix_harmonic_aware_subtitle),
+                    checked = harmonicAware,
+                    onCheckedChange = AppSettings::setAutomixHarmonicAware,
+                    enabled = !bitPerfectReady,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixHarmonicKeyPreview(enabled = harmonicAware)
+                SettingsSubRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = stringResource(R.string.automix_live_badge),
+                    subtitle = stringResource(R.string.automix_live_badge_subtitle),
+                    checked = liveBadge,
+                    onCheckedChange = AppSettings::setAutomixLiveBadge,
+                    enabled = !bitPerfectReady,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixLiveBadgePreview(enabled = liveBadge, phase = automixPreviewPhase)
+                SettingsSubRow(
+                    icon = SfIcons.Waves,
+                    title = stringResource(R.string.automix_smart_queue_order),
+                    subtitle = stringResource(R.string.automix_smart_queue_order_subtitle),
+                    checked = smartQueueOrder,
+                    onCheckedChange = AppSettings::setAutomixSmartQueueOrder,
+                    enabled = !bitPerfectReady,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixSmartQueuePreview(enabled = smartQueueOrder)
+                SettingsSubRow(
+                    icon = SfIcons.Animation,
+                    title = stringResource(R.string.automix_art_transition),
+                    subtitle = stringResource(R.string.automix_art_transition_subtitle),
+                    checked = artwork.artTransition,
+                    onCheckedChange = AppSettings::setAutoMixArtTransition,
+                    enabled = !bitPerfectReady,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixArtTransitionPreview(enabled = artwork.artTransition, phase = automixPreviewPhase)
+                SettingsSubRow(
+                    icon = SfIcons.Animation,
+                    title = stringResource(R.string.automix_mini_art_transition),
+                    subtitle = stringResource(R.string.automix_mini_art_transition_subtitle),
+                    checked = artwork.miniPlayerTransition,
+                    onCheckedChange = AppSettings::setAutoMixMiniPlayerTransition,
+                    enabled = !bitPerfectReady,
+                    titleMaxLines = 2,
+                    subtitleEndPadding = 12.dp,
+                )
+                AutomixMiniArtTransitionPreview(enabled = artwork.miniPlayerTransition, phase = automixPreviewPhase)
+            }
+        }
+    }
+}
+
 
