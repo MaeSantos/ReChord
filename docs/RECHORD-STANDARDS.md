@@ -43,7 +43,7 @@ Canonical coding, architecture, UI, playback, and release guide. For upstream sy
 - **Release Notes Standard (`docs/releases/v<version>.md`):** Customer-first plain English (zero class/file names or dev jargon like `OkHttp`/`MediaStore`/`LRU`/`xHCI`/`Ktor`); include `*Where to find it:*` with exact on-screen menu labels for every new feature/toggle; include a `## Community Thanks` section thanking external PR contributors by GitHub handle (e.g., `@username`) whenever community contributions ship in that release; mobile/TV-safe Markdown (`# ReChord vX.Y.Z`, 1–2 sentence intro, `## What's New`, `## Improvements & Fixes`, optional `> **Tip:**`, no raw HTML/wide tables); omit GPL-3.0/credits footer (auto-appended by CI).
 - **Release Social Media Post (Hard — Automatic on Every `main` Merge):** Immediately after merging into `main` for any release, automatically include a ready-to-paste short social-media announcement in chat using this exact structure:
   - Opening line: `ReChord <version> is out!`
-  - Blank line followed by a short, scannable `- ` bullet list of the key user-facing changes in plain English (zero class/file names or dev jargon).
+  - Blank line followed by a short, scannable `- ` bullet list of the key user-facing changes in plain English (zero class/file names or dev jargon), including `Where to find it:` with exact on-screen menu labels on every new feature or toggle bullet.
   - Closing line thanking external community PR contributors by `@handle` whenever community PRs shipped in that release.
 
 > Part of the ReChord docs: see the [Documentation Map](../AGENTS.md#documentation-map).
