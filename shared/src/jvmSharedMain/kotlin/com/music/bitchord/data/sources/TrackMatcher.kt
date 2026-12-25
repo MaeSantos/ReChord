@@ -146,6 +146,91 @@ object TrackMatcher {
         ranked(candidates, target).firstOrNull()
 
     /**
+     * Fallback matcher for YouTube video uploads ([SearchFilter.VIDEOS]) when
+     * YouTube Music's official Songs catalog has no match (for example,
+     * regional, indie, or hip-hop releases uploaded as music videos or lyric
+     * videos).
+     *
+     * Keeps exact title and version-marker parity so covers, remixes, live
+     * recordings, karaoke, and instrumentals are still rejected unless asked
+     * for, while allowing `"Artist - Title"` / `"Title - Artist"` uploads on
+     * record-label or third-party channels when the title itself credits
+     * [target]'s artist.
+     */
+    fun bestVideoFallback(candidates: List<Song>, target: Target): Song? {
+        val wanted = parseTitle(target.title, target.artist)
+        if (wanted.core.isBlank()) return null
+        return candidates
+            .mapNotNull { candidate -> videoFallbackScore(candidate, target, wanted)?.let { candidate to it } }
+            .sortedByDescending { it.second }
+            .firstOrNull()
+            ?.first
+    }
+
+    private fun videoFallbackScore(candidate: Song, target: Target, wanted: TitleParts): Int? {
+        val gotByChannel = parseTitle(candidate.title, candidate.artist)
+        val gotByTarget = parseTitle(candidate.title, target.artist)
+        val got = when {
+            titleCoreMatches(wanted, gotByChannel) -> gotByChannel
+            titleCoreMatches(wanted, gotByTarget) -> gotByTarget
+            else -> return null
+        }
+        val albumMarks = albumVersionMarkers(candidate.albumName)
+        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
+            (albumMarks intersect wanted.versions)
+        if (wanted.versions != effectiveVersions) return null
+
+        val channelArtist = if (hasKnownArtist(target.artist)) {
+            artistScore(target.artist, candidate.artist)
+        } else {
+            null
+        }
+        val titleArtist = channelArtist == null && titleCreditsArtist(candidate.title, target.artist, wanted.core)
+        val hasArtistMatch = channelArtist != null || titleArtist
+        if (!hasArtistMatch) return null
+
+        val duration = durationScore(
+            target.durationSec,
+            secondsOf(candidate.durationText),
+            allowVideoDrift = true,
+        ) ?: return null
+
+        val artistPoints = if (channelArtist != null) {
+            channelArtist + VIDEO_CHANNEL_BONUS
+        } else {
+            VIDEO_TITLE_ARTIST
+        }
+
+        val explicit = explicitScore(target.isExplicit, candidate.isExplicit) ?: return null
+        return BASE + artistPoints + duration + albumScore(target.album, candidate.albumName) +
+            explicit + contextScore(wanted, got)
+    }
+
+    private fun titleCoreMatches(wanted: TitleParts, got: TitleParts): Boolean {
+        if (got.core.isBlank()) return false
+        return wanted.core == got.core ||
+            romajiOf(wanted.core) == romajiOf(got.core) ||
+            isTranslationMatch(wanted, got)
+    }
+
+    /**
+     * Whether a YouTube upload title explicitly credits [targetArtist] in a
+     * dash-separated segment outside the title itself (such as `"Flow G, Hev Abi
+     * - Burgis (Official Music Video)"` uploaded by a label channel).
+     */
+    private fun titleCreditsArtist(rawTitle: String, targetArtist: String, wantedCore: String): Boolean {
+        if (!hasKnownArtist(targetArtist)) return false
+        val normalized = normalize(rawTitle)
+        if (!DASH.containsMatchIn(normalized)) return false
+        return normalized.split(DASH).any { segment ->
+            val cleaned = BRACKETED.replace(segment, " ").trim()
+            cleaned.isNotEmpty() &&
+                parseTitle(cleaned).core != wantedCore &&
+                sharesArtist(targetArtist, cleaned)
+        }
+    }
+
+    /**
      * The catalogue counterpart for an explicit song or music-video lookup.
      *
      * A video and the song it promotes can legitimately differ by well over a
@@ -593,12 +678,13 @@ object TrackMatcher {
     /** Whether [text] is nothing but (part of) [artist] — the "Artist - Title" upload shape. */
     private fun isArtistName(text: String, artist: String): Boolean {
         if (artist.isBlank()) return false
-        val words =
-            text.split(WORD_SPLIT).map { it.replace(NON_ALNUM, "") }.filter { it.isNotEmpty() }
+        val words = text.split(WORD_SPLIT)
+            .map { it.replace(NON_ALNUM, "") }
+            .filter { it.isNotEmpty() && it !in ARTIST_CONNECTORS }
         if (words.isEmpty()) return false
         val credited = normalize(artist).split(WORD_SPLIT)
             .map { it.replace(NON_ALNUM, "") }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && it !in ARTIST_CONNECTORS }
             .toSet()
         return words.all { it in credited }
     }
@@ -878,6 +964,8 @@ object TrackMatcher {
     private const val BASE = 100
     private const val ARTIST_EXACT = 25
     private const val ARTIST_SHARED = 10
+    private const val VIDEO_CHANNEL_BONUS = 20
+    private const val VIDEO_TITLE_ARTIST = 5
 
     /**
      * Carried by a match the runtime vouched for rather than the credit. A
@@ -1082,4 +1170,7 @@ object TrackMatcher {
 
     /** Dropped from the core so that "Jack and Jill" and "Jack & Jill" are one title. */
     private val JOINING_WORDS = setOf("and")
+
+    /** Collaboration glue words ignored when checking whether a dash head is the artist credit. */
+    private val ARTIST_CONNECTORS = setOf("x", "and", "feat", "ft", "featuring", "with", "vs")
 }

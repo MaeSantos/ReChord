@@ -112,4 +112,45 @@ class SpotifySnapshotCacheTest {
         // Matched song falls back to Spotify artwork when YT match has none.
         assertEquals("https://img/sp1.jpg", matched.thumbnailUrl)
     }
+
+    @Test
+    fun storedSongPreservesIsVideoAcrossRoundTrip() {
+        val videoSong = Song(
+            videoId = "ytVid1",
+            title = "Burgis",
+            artist = "Flow G",
+            thumbnailUrl = "https://img/yt.jpg",
+            durationText = "3:30",
+            isVideo = true,
+        )
+        val stored = SpotifySnapshotCache.StoredSong.from(videoSong)
+        assertTrue(stored.isVideo)
+        val restored = stored.toSong(stableKey = "sp:0:id1", fallbackThumb = null)
+        assertTrue(restored.isVideo)
+    }
+
+    @Test
+    fun needsMissingRetryFlagsOutdatedSnapshotsWithMissingTracksOnly() {
+        val missingEntry = SpotifySnapshotCache.CachedTrackEntry(
+            spotifyId = "sp2",
+            title = "Burgis",
+            artist = "Flow G",
+            missing = true,
+        )
+        val outdatedWithMissing = SpotifySnapshotCache.PlaylistSnapshot(
+            playlistId = "pl1",
+            title = "OPM",
+            subtitle = null,
+            coverUrl = null,
+            checkedAt = 1000L,
+            entries = listOf(matchedEntry("sp1", "yt1"), missingEntry),
+            matchVersion = 1,
+        )
+        val outdatedAllMatched = outdatedWithMissing.copy(entries = listOf(matchedEntry("sp1", "yt1")))
+        val currentWithMissing = outdatedWithMissing.copy(matchVersion = SpotifySnapshotCache.CURRENT_MATCH_VERSION)
+
+        assertTrue(SpotifySnapshotCache.needsMissingRetry(outdatedWithMissing))
+        assertFalse(SpotifySnapshotCache.needsMissingRetry(outdatedAllMatched))
+        assertFalse(SpotifySnapshotCache.needsMissingRetry(currentWithMissing))
+    }
 }

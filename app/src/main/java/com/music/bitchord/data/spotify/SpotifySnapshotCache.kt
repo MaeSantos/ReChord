@@ -62,6 +62,8 @@ object SpotifySnapshotCache {
     private const val UI_FLUSH_BATCH_SIZE = 12
     private const val DISK_CHECKPOINT_BATCH = 50
     private const val SCHEMA = 1
+    /** Bumped when matching improves so cached playlists retry only previously missing tracks once. */
+    internal const val CURRENT_MATCH_VERSION = 2
 
     data class MenuUiState(
         val accountKey: String = "",
@@ -78,6 +80,7 @@ object SpotifySnapshotCache {
         val coverUrl: String?,
         val checkedAt: Long,
         val entries: List<CachedTrackEntry>,
+        val matchVersion: Int = 1,
     ) {
         fun toSongs(): List<Song> {
             val isLiked = playlistId == SpotifyLibrary.LIKED_ID
@@ -140,6 +143,7 @@ object SpotifySnapshotCache {
         val artistId: String? = null,
         val artists: List<StoredArtist> = emptyList(),
         val isExplicit: Boolean? = null,
+        val isVideo: Boolean = false,
     ) {
         fun toSong(stableKey: String, fallbackThumb: String?, addedOrdinal: Long? = null): Song = Song(
             videoId = videoId,
@@ -154,6 +158,7 @@ object SpotifySnapshotCache {
             setVideoId = stableKey,
             playlistAddedOrdinal = addedOrdinal,
             isExplicit = isExplicit,
+            isVideo = isVideo,
         )
 
         companion object {
@@ -168,6 +173,7 @@ object SpotifySnapshotCache {
                 artistId = song.artistId,
                 artists = song.artists.map { StoredArtist(it.name, it.browseId) },
                 isExplicit = song.isExplicit,
+                isVideo = song.isVideo,
             )
         }
     }
@@ -200,6 +206,7 @@ object SpotifySnapshotCache {
     @Serializable
     private data class StoredPlaylistSnapshot(
         val schema: Int = SCHEMA,
+        val matchVersion: Int = 1,
         val accountKey: String,
         val playlistId: String,
         val title: String? = null,
@@ -481,9 +488,10 @@ object SpotifySnapshotCache {
             cached.entries.none { it.matched != null } &&
             cached.entries.all { it.missing } &&
             now - lastCheck >= 60_000L
+        val outdatedMissing = needsMissingRetry(cached)
         val staleAfterReturn = lastCheck < foregroundReturnAtMs
         if (!force && !staleAfterReturn && cached != null && !hasPending && !allMissingHeal &&
-            now - lastCheck in 0L until REVALIDATE_AFTER_MS
+            !outdatedMissing && now - lastCheck in 0L until REVALIDATE_AFTER_MS
         ) {
             return
         }
@@ -556,7 +564,11 @@ object SpotifySnapshotCache {
                 return
             }
 
-            val merged = mergeEntries(cached?.entries.orEmpty(), tracks, retryMissing = force || allMissingHeal)
+            val merged = mergeEntries(
+                cached?.entries.orEmpty(),
+                tracks,
+                retryMissing = force || allMissingHeal || outdatedMissing,
+            )
             val checkedAt = System.currentTimeMillis()
             lastProbe[key] = checkedAt
 
@@ -565,7 +577,7 @@ object SpotifySnapshotCache {
                 resolvedTitle == cached.title &&
                 resolvedSubtitle == cached.subtitle
             if (merged.unchanged && metadataUnchanged) {
-                val refreshed = cached!!.copy(checkedAt = checkedAt)
+                val refreshed = cached!!.copy(checkedAt = checkedAt, matchVersion = CURRENT_MATCH_VERSION)
                 if (activeAccountKey == key.accountKey) {
                     synchronized(lock(key)) { writePlaylistLocked(dir, key, refreshed) }
                 }
@@ -581,6 +593,7 @@ object SpotifySnapshotCache {
                 coverUrl = latestCover,
                 checkedAt = checkedAt,
                 entries = working.toList(),
+                matchVersion = CURRENT_MATCH_VERSION,
             )
             if (activeAccountKey != key.accountKey) return
             synchronized(lock(key)) { writePlaylistLocked(dir, key, initialSnapshot) }
@@ -673,6 +686,7 @@ object SpotifySnapshotCache {
                                         coverUrl = latestCover,
                                         checkedAt = System.currentTimeMillis(),
                                         entries = checkpoint,
+                                        matchVersion = CURRENT_MATCH_VERSION,
                                     ),
                                 )
                             }
@@ -705,6 +719,7 @@ object SpotifySnapshotCache {
                 coverUrl = latestCover,
                 checkedAt = System.currentTimeMillis(),
                 entries = finalEntries,
+                matchVersion = CURRENT_MATCH_VERSION,
             )
             synchronized(lock(key)) { writePlaylistLocked(dir, key, finalSnapshot) }
             updatesFlow.emit(
@@ -722,6 +737,11 @@ object SpotifySnapshotCache {
             endSyncing(browseId)
         }
     }
+
+    internal fun needsMissingRetry(snapshot: PlaylistSnapshot?): Boolean =
+        snapshot != null &&
+            snapshot.matchVersion < CURRENT_MATCH_VERSION &&
+            snapshot.entries.any { it.missing }
 
     internal data class MergeResult(
         val entries: List<CachedTrackEntry>,
@@ -851,6 +871,7 @@ object SpotifySnapshotCache {
                 coverUrl = stored.coverUrl,
                 checkedAt = stored.checkedAt,
                 entries = stored.entries,
+                matchVersion = stored.matchVersion,
             )
             synchronized(memoryLock) { memory[key] = snapshot }
             file.setLastModified(System.currentTimeMillis())
@@ -861,6 +882,7 @@ object SpotifySnapshotCache {
     private fun writePlaylistLocked(dir: File, key: PlaylistKey, snapshot: PlaylistSnapshot) {
         val raw = json.encodeToString(
             StoredPlaylistSnapshot(
+                matchVersion = snapshot.matchVersion,
                 accountKey = key.accountKey,
                 playlistId = key.playlistId,
                 title = snapshot.title,

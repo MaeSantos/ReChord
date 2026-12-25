@@ -157,30 +157,44 @@ object SpotifyImporter {
         }
 
     /**
-     * The YouTube Music song that is [track], or null if no candidate passes
-     * strict matching by title, artist, length, and album.
+     * The YouTube Music song (or YouTube video fallback when no official song
+     * exists) that is [track], or null if no candidate passes strict matching
+     * by title, artist, length, and album.
      */
     suspend fun matchTrack(track: SpotifyTrack): Song? =
-        matchTrackWith(track) { query -> YtMusicRepository.search(query, SearchFilter.SONGS) }
+        matchTrackWith(track) { query, filter -> YtMusicRepository.search(query, filter) }
 
     internal suspend fun matchTrackWith(
         track: SpotifyTrack,
-        search: suspend (String) -> Result<List<SearchResult>>,
+        search: suspend (String, SearchFilter) -> Result<List<SearchResult>>,
     ): Song? {
-        val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
-        val candidates = search(query)
+        val target = TrackMatcher.Target(
+            title = track.title,
+            artist = track.artist,
+            durationSec = track.durationMs.takeIf { it > 0 }?.div(1000),
+            album = track.album,
+        )
+        val query = searchQueryFor(target, track.title, track.artist)
+        val songCandidates = search(query, SearchFilter.SONGS)
             .getOrThrow()
             .filterIsInstance<SearchResult.Track>()
             .map { it.song }
-        return TrackMatcher.best(
-            candidates,
-            TrackMatcher.Target(
-                title = track.title,
-                artist = track.artist,
-                durationSec = track.durationMs.takeIf { it > 0 }?.div(1000),
-                album = track.album,
-            ),
-        )
+        TrackMatcher.best(songCandidates, target)?.let { return it }
+
+        val videoCandidates = search(query, SearchFilter.VIDEOS)
+            .getOrThrow()
+            .filterIsInstance<SearchResult.Track>()
+            .map { it.song }
+        return TrackMatcher.bestVideoFallback(videoCandidates, target)
+    }
+
+    private fun searchQueryFor(target: TrackMatcher.Target, rawTitle: String, rawArtist: String): String {
+        val cleanTitle = TrackMatcher.titleQuery(target)
+        val primaryArtist = TrackMatcher.primaryArtist(rawArtist)
+        return listOf(cleanTitle, primaryArtist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { listOf(rawTitle, rawArtist).filter { it.isNotBlank() }.joinToString(" ") }
     }
 
     /** Tracks the embed page lists before it cuts off. */
@@ -266,25 +280,25 @@ object SpotifyImporter {
         val deferredResults = tracks.map { track ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val query = if (cleanLang != null) {
-                        "${track.title} ${track.artist} $cleanLang".trim()
-                    } else {
-                        "${track.title} ${track.artist}".trim()
-                    }
-
-                    val searchResult = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
-                    val candidates = searchResult?.filterIsInstance<SearchResult.Track>()?.map { it.song }.orEmpty()
-
                     val target = TrackMatcher.Target(
                         title = track.title,
                         artist = track.artist,
                         durationSec = track.durationMs?.div(1000)?.toInt(),
                     )
-                    val bestMatch = TrackMatcher.best(candidates, target) ?: candidates.firstOrNull().takeIf { allowLooseMatches }
+                    val baseQuery = searchQueryFor(target, track.title, track.artist)
+                    val query = if (cleanLang != null) "$baseQuery $cleanLang".trim() else baseQuery
 
-                    val matchedSong = if (cleanLang != null && candidates.isNotEmpty()) {
-                        val conflictingLangs = knownLanguages.filter { !it.equals(cleanLang, ignoreCase = true) }
-                        val nonConflictingCandidates = candidates.filter { candidate ->
+                    val songResult = YtMusicRepository.search(query, SearchFilter.SONGS)
+                    val candidates = songResult.getOrNull()?.filterIsInstance<SearchResult.Track>()?.map { it.song }.orEmpty()
+
+                    val conflictingLangs = if (cleanLang != null) {
+                        knownLanguages.filter { !it.equals(cleanLang, ignoreCase = true) }
+                    } else {
+                        emptyList()
+                    }
+                    fun filterLanguage(list: List<Song>): List<Song> {
+                        if (conflictingLangs.isEmpty()) return list
+                        return list.filter { candidate ->
                             val meta = "${candidate.title} ${candidate.artist} ${candidate.albumName.orEmpty()}".lowercase()
                             !conflictingLangs.any {
                                 meta.contains("(${it.lowercase()})") ||
@@ -292,12 +306,33 @@ object SpotifyImporter {
                                 meta.contains("${it.lowercase()} song")
                             }
                         }
-                        TrackMatcher.best(nonConflictingCandidates, target)
-                            ?: nonConflictingCandidates.firstOrNull().takeIf { allowLooseMatches }
-                            ?: bestMatch
-                    } else {
-                        bestMatch
                     }
+
+                    val nonConflictingCandidates = filterLanguage(candidates)
+                    val strictSongMatch = TrackMatcher.best(nonConflictingCandidates, target)
+
+                    // Only fall back to YouTube Videos when the official Songs search succeeded
+                    // cleanly (never swap in a video because of a transient Songs timeout).
+                    val strictVideoMatch = if (strictSongMatch == null && songResult.isSuccess) {
+                        val videoResult = YtMusicRepository.search(query, SearchFilter.VIDEOS)
+                        val videoCandidates = videoResult.getOrNull()
+                            ?.filterIsInstance<SearchResult.Track>()
+                            ?.map { it.song }
+                            .orEmpty()
+                        if (videoResult.isSuccess && videoCandidates.isNotEmpty()) {
+                            TrackMatcher.bestVideoFallback(filterLanguage(videoCandidates), target)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+
+                    val matchedSong = strictSongMatch
+                        ?: strictVideoMatch
+                        ?: nonConflictingCandidates.firstOrNull().takeIf { allowLooseMatches }
+                        ?: TrackMatcher.best(candidates, target).takeIf { cleanLang != null }
+                        ?: candidates.firstOrNull().takeIf { allowLooseMatches }
 
                     val done = completedCount.incrementAndGet()
                     onProgress(done, total)
