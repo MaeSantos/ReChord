@@ -219,6 +219,8 @@ internal fun AppSongMenuBody(
             (shell.menuQueueIndex == player.queueIndex && stopAfterCurrent)
         )
 
+    val equalizerStatus = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null
+    val speedPitchStatus = if (fromPlayer && !fromQueue) rememberSpeedPitchMenuStatus() else null
     SongActionsMenu(
         song = song,
         fromQueue = fromQueue,
@@ -367,14 +369,15 @@ internal fun AppSongMenuBody(
                 onOpenEqualizer()
             }
         } else null,
-        equalizerValue = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null,
+        equalizerValue = equalizerStatus?.first,
+        equalizerDescription = equalizerStatus?.second,
         onSpeedPitch = if (fromPlayer && !fromQueue) {
             {
                 modals.songActions = null
                 modals.showSpeedPitch = true
             }
         } else null,
-        speedPitchValue = if (fromPlayer && !fromQueue) rememberSpeedPitchMenuStatus() else null,
+        speedPitchValue = speedPitchStatus,
         onOpenSettings = if (fromPlayer && !fromQueue) {
             {
                 modals.songActions = null
@@ -419,16 +422,16 @@ internal fun AppSongMenuBody(
 }
 
 @Composable
-private fun rememberEqualizerMenuStatus(): String {
+private fun rememberEqualizerMenuStatus(): Pair<String, String?> {
     val enabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
-    if (!enabled) return stringResource(R.string.off)
+    if (!enabled) return stringResource(R.string.off) to null
     val mode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
-    if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel()
+    if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel() to null
     if (mode == EqualizerMode.PARAMETRIC) {
         val profiles by AppSettings.equalizerPeqProfiles.collectAsStateWithLifecycle()
         val activeId by AppSettings.equalizerActivePeqId.collectAsStateWithLifecycle()
         val active = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
-        return active?.name ?: mode.localizedLabel()
+        return mode.localizedLabel() to active?.name
     }
     val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
     val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
@@ -437,7 +440,11 @@ private fun rememberEqualizerMenuStatus(): String {
     val matchingCustomPreset = remember(customPresets, bands, preampDb) {
         customPresets.firstOrNull { it.matches(bands, preampDb) }
     }
-    return matchingCustomPreset?.name ?: preset.localizedLabel()
+    return if (matchingCustomPreset != null) {
+        mode.localizedLabel() to matchingCustomPreset.name
+    } else {
+        preset.localizedLabel() to null
+    }
 }
 
 @Composable

@@ -208,6 +208,7 @@ fun SongActionsMenu(
     onVideoMode: (() -> Unit)? = null,
     onEqualizer: (() -> Unit)? = null,
     equalizerValue: String? = null,
+    equalizerDescription: String? = null,
     onSpeedPitch: (() -> Unit)? = null,
     speedPitchValue: String? = null,
     onOpenSettings: (() -> Unit)? = null,
@@ -290,6 +291,7 @@ fun SongActionsMenu(
                     SfIcons.Tune,
                     stringResource(R.string.equalizer),
                     value = equalizerValue,
+                    description = equalizerDescription,
                     accent = palette.accent,
                     onClick = it,
                 )
