@@ -79,4 +79,28 @@ class QualityUpgradeScopeTest {
         assertTrue(QualityUpgrade.hasAnsweredFor("other"))
     }
 
+    @Test
+    fun `video uploads stay excluded automatically but open for manual upgrade`() {
+        val videoId = "lf6vg4jMvhY"
+        QualityUpgrade.forget(videoId)
+
+        assertTrue(QualityUpgrade.allowsVideoUpgrade(videoId, isVideo = false))
+        assertFalse(
+            "automatic upgrades must keep skipping video uploads",
+            QualityUpgrade.allowsVideoUpgrade(videoId, isVideo = true),
+        )
+
+        QualityUpgrade.askByHand(videoId)
+        assertTrue(
+            "manual Upgrade quality must allow searching add-ons for a video upload",
+            QualityUpgrade.allowsVideoUpgrade(videoId, isVideo = true),
+        )
+
+        QualityUpgrade.forget(videoId)
+        assertFalse(
+            "manual video exemption must clear once playback moves off the track",
+            QualityUpgrade.allowsVideoUpgrade(videoId, isVideo = true),
+        )
+    }
+
 }

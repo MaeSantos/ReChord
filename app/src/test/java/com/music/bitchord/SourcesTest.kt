@@ -2257,4 +2257,20 @@ class SourcesTest {
         val kept = SourceRegistry.sourcesForInit(enabledJio, forceJioSaavnOff = false)
         assertTrue(kept.first { it.kind == SourceKind.JIOSAAVN }.enabled)
     }
+
+    @Test
+    fun `upgradeFor target guard blocks video uploads automatically but allows manual override`() {
+        val videoTarget = TrackMatcher.Target(
+            title = "Someone is Always Moving On the Surface",
+            artist = "GhostSevenFour",
+            durationSec = 141,
+            isVideo = true,
+        )
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget))
+        assertTrue(SourceResolver.canUpgradeTarget(videoTarget, allowVideo = true))
+        // Manual override still requires title, duration, and a known artist.
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(title = ""), allowVideo = true))
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(durationSec = null), allowVideo = true))
+        assertFalse(SourceResolver.canUpgradeTarget(videoTarget.copy(artist = ""), allowVideo = true))
+    }
 }
