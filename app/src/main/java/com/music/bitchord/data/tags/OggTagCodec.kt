@@ -43,15 +43,28 @@ internal object OggTagCodec : AudioTagCodec {
         val payload: ByteArray,
     )
 
-    override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean {
+    override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean =
+        rewriteWithExtras(inputFile, outputFile, tags, ExtraTagPayload())
+
+    override fun rewriteWithExtras(
+        inputFile: File,
+        outputFile: File,
+        tags: EditableTags?,
+        extras: ExtraTagPayload,
+    ): Boolean {
         return BufferedInputStream(FileInputStream(inputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { input ->
             BufferedOutputStream(FileOutputStream(outputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { output ->
-                rewriteStream(input, output, tags)
+                rewriteStream(input, output, tags, extras)
             }
         }
     }
 
-    fun rewriteStream(input: InputStream, output: OutputStream, tags: EditableTags): Boolean {
+    fun rewriteStream(
+        input: InputStream,
+        output: OutputStream,
+        tags: EditableTags?,
+        extras: ExtraTagPayload = ExtraTagPayload(),
+    ): Boolean {
         val page0 = readPage(input) ?: return false
         if ((page0.headerType and 0x02) == 0) return false
         val isOpus = startsWith(page0.payload, OPUS_HEAD)
@@ -101,7 +114,7 @@ internal object OggTagCodec : AudioTagCodec {
                 commentPacket.copyOfRange(OPUS_TAGS.size, commentPacket.size),
                 existing,
             ) ?: "ReChord"
-            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags))
+            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags, extras))
             OPUS_TAGS + encoded
         } else {
             if (!startsWith(commentPacket, VORBIS_COMMENT)) return false
@@ -110,7 +123,7 @@ internal object OggTagCodec : AudioTagCodec {
                 commentPacket.copyOfRange(VORBIS_COMMENT.size, commentPacket.size),
                 existing,
             ) ?: "ReChord"
-            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags))
+            val encoded = FlacTagCodec.encodeVorbisComments(vendor, FlacTagCodec.mergeVorbisComments(existing, tags, extras))
             // Vorbis comment packet requires a trailing framing byte (0x01).
             VORBIS_COMMENT + encoded + byteArrayOf(0x01)
         }

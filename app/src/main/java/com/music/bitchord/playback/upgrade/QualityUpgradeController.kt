@@ -530,7 +530,10 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             standby.skipSilenceEnabled = active.skipSilenceEnabled
             standby.repeatMode = active.repeatMode
             standby.shuffleModeEnabled = active.shuffleModeEnabled
-            standby.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            standby.playbackParameters = androidx.media3.common.PlaybackParameters(
+                AppSettings.playbackSpeed.value,
+                AppSettings.effectivePlaybackPitch(),
+            )
             standby.setMediaItems(items, index, originalPosition)
             dsp.armSpare(mediaId, standby)
             standby.prepare()

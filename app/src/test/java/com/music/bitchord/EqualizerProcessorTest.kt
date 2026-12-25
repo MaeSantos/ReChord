@@ -369,6 +369,37 @@ class EqualizerProcessorTest {
         }
     }
 
+    @Test
+    fun `parametric curve applies arbitrary frequency bell and shelf filters cleanly`() {
+        val profile = com.music.bitchord.playback.PeqProfile(
+            id = "test_peq",
+            name = "Test PEQ",
+            preampDb = -2f,
+            bands = listOf(
+                com.music.bitchord.playback.ParametricBand(
+                    kind = com.music.bitchord.playback.FilterKind.BELL,
+                    frequencyHz = 750f,
+                    gainDb = 6f,
+                    q = 2.0f,
+                ),
+                com.music.bitchord.playback.ParametricBand(
+                    kind = com.music.bitchord.playback.FilterKind.HIGH_SHELF,
+                    frequencyHz = 8_000f,
+                    gainDb = -4f,
+                    q = 0.71f,
+                ),
+            ),
+        )
+        val curve = com.music.bitchord.playback.parametricCurve(profile, autoPreamp = true)
+        val processor = EqualizerProcessor().apply { limiterEnabled = false }
+        processor.setTuning(enabled = true, curve = curve, balance = 0f)
+
+        // At 750 Hz: +6 dB bell + (-2 dB profile preamp) = +4 dB
+        assertEquals(4.0, measure(processor, 750.0), 0.6)
+        // At 18 kHz (well above 8 kHz high shelf): -4 dB shelf + (-2 dB preamp) = -6 dB
+        assertEquals(-6.0, measure(processor, 18_000.0), 0.8)
+    }
+
     private companion object {
         const val SAMPLE_RATE = 48_000
 

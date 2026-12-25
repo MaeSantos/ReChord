@@ -146,6 +146,14 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val playbackPitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+    val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
+    val speedPitchActive = !com.music.bitchord.playback.PlaybackTuning.isDefault(
+        playbackSpeed,
+        playbackPitchSemitones,
+        concertTuning,
+    )
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val replayGainMode by AppSettings.replayGainMode.collectAsStateWithLifecycle()
     val anyLoudnessEnabled = loudnessNormalization ||
@@ -218,6 +226,7 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
             loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
             equalizerActive = eqEnabled,
             spatialActive = spatialAudio,
+            speedPitchActive = speedPitchActive,
             dsd = dsdRateHz != null,
             usbDsdDopHint = usbDsdDopHint,
             sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
@@ -372,6 +381,7 @@ internal fun bitExactVerdict(
     loudnessActive: Boolean,
     eqActive: Boolean,
     spatialActive: Boolean,
+    speedPitchActive: Boolean = false,
     bluetooth: Boolean = false,
     bluetoothCodec: String? = null,
     sourceBits: Int? = null,
@@ -445,6 +455,7 @@ internal fun bitExactVerdict(
         loudnessActive -> "No — loudness normalization"
         eqActive -> "No — equalizer"
         spatialActive -> "No — spatial audio"
+        speedPitchActive -> "No — speed & pitch"
         // aptX Lossless is the one bit-exact A2DP codec; calling it a lossy
         // re-encode here would be wrong. LDAC/LHDC pass the addon gate but are lossy.
         bluetooth && bluetoothCodec?.let(LosslessOutput::isBitExactBluetoothCodec) != true ->
@@ -778,10 +789,41 @@ fun AudioPipelineDialog(
             val pcmFormat = outputStatus.dspFormat
             val dspRate = comparableAudioTrackRate ?: pcmRateHz
             val dspRateText = dspRate?.let(::rateText) ?: "—"
-            val eqPresetText = if (eqEnabled) {
-                eqPreset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val eqMode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
+            val eqPeqProfiles by AppSettings.equalizerPeqProfiles.collectAsStateWithLifecycle()
+            val eqActivePeqId by AppSettings.equalizerActivePeqId.collectAsStateWithLifecycle()
+            val eqBands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
+            val eqPreampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
+            val eqCustomPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
+            val dspSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+            val dspPitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+            val dspConcertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
+            val speedPitchActive = !com.music.bitchord.playback.PlaybackTuning.isDefault(
+                dspSpeed,
+                dspPitch,
+                dspConcertTuning,
+            )
+            val speedPitchText = com.music.bitchord.playback.PlaybackTuning.formatSummary(
+                dspSpeed,
+                dspPitch,
+                dspConcertTuning,
+            )
+            val eqPresetText = if (!eqEnabled) {
+                stringResource(R.string.off)
             } else {
-                "Flat"
+                when (eqMode) {
+                    com.music.bitchord.data.settings.EqualizerMode.DYNAMIC ->
+                        stringResource(R.string.equalizer_dynamic)
+                    com.music.bitchord.data.settings.EqualizerMode.PARAMETRIC -> {
+                        val active = eqPeqProfiles.firstOrNull { it.id == eqActivePeqId }
+                            ?: eqPeqProfiles.firstOrNull()
+                        if (active != null) "PEQ · ${active.name}" else "PEQ"
+                    }
+                    com.music.bitchord.data.settings.EqualizerMode.MANUAL -> {
+                        val custom = eqCustomPresets.firstOrNull { it.matches(eqBands, eqPreampDb) }
+                        custom?.name ?: eqPreset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+                    }
+                }
             }
             val stereoExpandText = if (spatialAudio) "250%" else "100%"
             val buffersText = outputStatus.bufferSize?.let { size ->
@@ -837,6 +879,7 @@ fun AudioPipelineDialog(
                     PipelineRow(stringResource(R.string.pipeline_loudness_gain), loudnessGainText)
                     PipelineRow(stringResource(R.string.pipeline_loudness_measured), loudnessMeasuredText)
                     PipelineRow(stringResource(R.string.pipeline_eq_preset), eqPresetText)
+                    PipelineRow(stringResource(R.string.speed_pitch_title), speedPitchText)
                     PipelineRow(stringResource(R.string.pipeline_stereo_expand), stereoExpandText)
                     PipelineRow(stringResource(R.string.pipeline_buffers), buffersText)
                 }
@@ -873,6 +916,7 @@ fun AudioPipelineDialog(
                             loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
                             eqActive = eqEnabled,
                             spatialActive = spatialAudio,
+                            speedPitchActive = speedPitchActive,
                             bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
                             bluetoothCodec = outputStatus.bluetoothTelemetry?.takeIf { it.hasNamedCodec }?.codecName,
                             sourceBits = if (bitPerfect.active) null else live.normalSourceBits,
@@ -1437,16 +1481,18 @@ private fun FidelitySummary(
             }
         }
 
-        if (assessment.activeEffects.isNotEmpty()) {
+        val shown = assessment.deductions.sortedByDescending { it.points }.take(3)
+        val unshownEffects = assessment.activeEffects.filter { effect ->
+            shown.none { it.label == effect }
+        }
+        if (unshownEffects.isNotEmpty()) {
             Text(
-                text = assessment.activeEffects.joinToString(" · "),
+                text = unshownEffects.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                 color = Color.White.copy(alpha = 0.58f),
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
-
-        val shown = assessment.deductions.sortedByDescending { it.points }.take(3)
         if (shown.isEmpty()) {
             Text(
                 text = assessment.verificationDetail,

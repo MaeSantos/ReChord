@@ -30,7 +30,7 @@ internal object FlacTagCodec : AudioTagCodec {
     override fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean =
         rewriteWithExtras(inputFile, outputFile, tags, ExtraTagPayload())
 
-    fun rewriteWithExtras(
+    override fun rewriteWithExtras(
         inputFile: File,
         outputFile: File,
         tags: EditableTags?,

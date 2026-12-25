@@ -18,6 +18,7 @@ import dev.usbdac.ClockReadbackPolicy
 import dev.usbdac.DacCapabilities
 import dev.usbdac.DacErrorCode
 import dev.usbdac.DacException
+import dev.usbdac.DacQuirk
 import dev.usbdac.HandBack
 import dev.usbdac.LinkSpeed
 import dev.usbdac.Pacing
@@ -875,5 +876,69 @@ class UsbdacSessionHostTest {
         assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
         assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
         assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
+    }
+
+    @Test
+    fun quirkOverridesAndFlushCancelAreBrandAgnosticInExtendedMode() {
+        val anyExtended = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x35d8,
+            productId = 0x011d,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertEquals(1, anyExtended.size)
+        assertEquals(0x35d8, anyExtended.single().vendorId)
+        assertEquals(0x011d, anyExtended.single().productId)
+        assertEquals(
+            listOf(
+                DacQuirk.InterfaceDelayMs(50L),
+                DacQuirk.ControlMessageDelayUs(5_000L),
+            ),
+            anyExtended.single().quirks,
+        )
+
+        val anyStandard = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x05ac,
+            productId = 0x110b,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+        )
+        assertTrue(anyStandard.isEmpty())
+
+        val invalidIds = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0,
+            productId = 0x110b,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertTrue(invalidIds.isEmpty())
+
+        val standardCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.STANDARD),
+        )
+        assertTrue(standardCfg.cancelInFlightOnFlush)
+
+        val extendedCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.EXTENDED),
+        )
+        assertFalse(extendedCfg.cancelInFlightOnFlush)
+    }
+
+    @Test
+    fun buildConfigKeepsStartupVolumeOnlyForKnownFixedVolumeDacs() {
+        val defaultConfig = UsbdacSessionHost.buildConfig(UsbdacSessionOptions())
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), defaultConfig.startupVolume)
+
+        val unknownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = false),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), unknownFixedAllowed.startupVolume)
+
+        val knownFixedStillRequired = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = true, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), knownFixedStillRequired.startupVolume)
+
+        val knownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Keep, knownFixedAllowed.startupVolume)
     }
 }

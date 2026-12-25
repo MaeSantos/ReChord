@@ -66,6 +66,9 @@ object EqLayout {
 
     const val SLOTS = 15
 
+    /** Total fixed filter slots allocated by [EqualizerProcessor] (covers both 15 fixed + up to 20 PEQ). */
+    const val MAX_SLOTS = MAX_PARAMETRIC_BANDS
+
     val slots: List<FilterSlot> = buildList {
         MANUAL_BANDS_HZ.forEachIndexed { index, hz ->
             val kind = when (index) {
@@ -116,6 +119,10 @@ class EqCurve(
      * them instead.
      */
     val preampDb: Float,
+    /** Optional per-slot filter kinds for parametric EQ; null uses [EqLayout.slots]. */
+    val kinds: Array<FilterKind>? = null,
+    /** Optional per-slot center/corner frequencies for parametric EQ; null uses [EqLayout.slots]. */
+    val frequenciesHz: FloatArray? = null,
 ) {
     companion object {
         val FLAT = of(FloatArray(EqLayout.SLOTS), FloatArray(EqLayout.SLOTS) { 0.707f })
@@ -187,6 +194,63 @@ fun manualCurve(
         userPreamp
     }
     return EqCurve(gains, qs, effectivePreamp)
+}
+
+/**
+ * Renders an imported [PeqProfile] into an [EqCurve] backed by [EqLayout.MAX_SLOTS] slots.
+ * When [autoPreamp] is true and the profile's own preamp is 0 dB, applies automatic peak headroom
+ * compensation; when the profile already specifies a negative preamp (standard AutoEQ / squig.link),
+ * honors the profile preamp without double-attenuating.
+ */
+fun parametricCurve(
+    profile: PeqProfile?,
+    autoPreamp: Boolean = true,
+): EqCurve {
+    if (profile == null) return EqCurve.FLAT
+    val count = profile.bands.size.coerceAtMost(EqLayout.MAX_SLOTS)
+    val gains = FloatArray(EqLayout.MAX_SLOTS)
+    val qs = FloatArray(EqLayout.MAX_SLOTS) { 0.707f }
+    val kinds = Array(EqLayout.MAX_SLOTS) { FilterKind.BELL }
+    val freqs = FloatArray(EqLayout.MAX_SLOTS) { 1_000f }
+    for (i in 0 until count) {
+        val band = profile.bands[i]
+        gains[i] = sanitizeDb(band.gainDb, 24f)
+        qs[i] = if (band.q.isFinite()) band.q.coerceIn(0.1f, 20f) else 0.707f
+        kinds[i] = band.kind
+        freqs[i] = if (band.frequencyHz.isFinite()) band.frequencyHz.coerceIn(20f, 20_000f) else 1_000f
+    }
+    val profilePreamp = sanitizeDb(profile.preampDb, 24f)
+    val effectivePreamp = if (autoPreamp && abs(profilePreamp) < 0.01f) {
+        preampForParametric(gains, qs, kinds, freqs, count)
+    } else {
+        profilePreamp
+    }
+    return EqCurve(
+        gainsDb = gains,
+        qs = qs,
+        preampDb = effectivePreamp,
+        kinds = kinds,
+        frequenciesHz = freqs,
+    )
+}
+
+private fun preampForParametric(
+    gainsDb: FloatArray,
+    qs: FloatArray,
+    kinds: Array<FilterKind>,
+    frequenciesHz: FloatArray,
+    count: Int,
+): Float {
+    var peak = 0f
+    for (point in 0 until RESPONSE_POINTS) {
+        val hz = responseFrequency(point)
+        var sum = 0f
+        for (slot in 0 until count) {
+            sum += sectionGainDb(FilterSlot(kinds[slot], frequenciesHz[slot]), gainsDb[slot], qs[slot], hz)
+        }
+        if (sum > peak) peak = sum
+    }
+    return -peak * MAKEUP_FRACTION
 }
 
 /**

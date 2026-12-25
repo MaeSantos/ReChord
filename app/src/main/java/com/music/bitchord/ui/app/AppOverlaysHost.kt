@@ -1007,6 +1007,13 @@ private fun AppSourceAndSystemDialogs(
         )
     }
 
+    if (modals.showSpeedPitch) {
+        BackHandler { modals.showSpeedPitch = false }
+        com.music.bitchord.ui.components.SpeedPitchDialog(
+            onDismiss = { modals.showSpeedPitch = false },
+        )
+    }
+
     if (pendingFixedVolumeApproval != null) {
         BackHandler { BitPerfectOutput.dismissFixedVolumeApproval() }
         FixedVolumeAlert(

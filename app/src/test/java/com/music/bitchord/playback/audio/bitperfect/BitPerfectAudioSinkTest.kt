@@ -60,8 +60,18 @@ class BitPerfectAudioSinkTest {
             return WriteResult.Accepted(frames)
         }
 
+        var pauseCalls = 0
+        var starvationPauseCalls = 0
+
         override fun play() { playing = true }
-        override fun pause() { playing = false }
+        override fun pause() {
+            pauseCalls++
+            playing = false
+        }
+        override fun pauseForStarvation() {
+            starvationPauseCalls++
+            playing = false
+        }
         override fun flush() { written = 0; played = 0; bytes.reset() }
         override fun requestDrain(finalFrame: Long) {
             assertEquals(written, finalFrame)
@@ -1962,11 +1972,13 @@ class BitPerfectAudioSinkTest {
         sink.tick()
         assertTrue(transport.playing)
 
-        // Prolonged starvation (>= 1500 ms) auto-pauses the USB stream without closing it.
+        // Prolonged starvation (>= 1500 ms) auto-pauses via pauseForStarvation() without releasing wake/keep-alive guards.
         now += 1L
         sink.tick()
         assertFalse(transport.playing)
         assertFalse(transport.released)
+        assertEquals(1, transport.starvationPauseCalls)
+        assertEquals(0, transport.pauseCalls)
 
         // Small refill (10 ms < 80 ms resume threshold) stays paused while priming the ring.
         assertTrue(sink.handleBuffer(pcm16(441), 10_000, 1))
@@ -1977,6 +1989,36 @@ class BitPerfectAudioSinkTest {
         assertTrue(transport.playing)
         assertEquals(1, outputs.opened.size)
         assertFalse(transport.released)
+
+        // Explicit user/focus pause still invokes full pause().
+        sink.pause()
+        assertFalse(transport.playing)
+        assertEquals(1, transport.pauseCalls)
+    }
+
+    @Test
+    fun userPauseWhileStarvedInvokesFullPauseToReleaseBackgroundGuards() {
+        var now = 0L
+        val outputs = FakeOutputs().apply {
+            driver = BitPerfectDriver.USB_DIRECT
+            dacBits = 16
+        }
+        val sink = BitPerfectAudioSink(outputs) { now }
+        sink.configure(config(format(rate = 44100)))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val transport = outputs.opened.single()
+
+        transport.advance(441L)
+        sink.tick()
+        now += BitPerfectAudioSink.USB_STARVATION_PAUSE_MS
+        sink.tick()
+        assertEquals(1, transport.starvationPauseCalls)
+        assertEquals(0, transport.pauseCalls)
+
+        // User pauses while starved: must still call full transport.pause() to release wake lock / keep-alive.
+        sink.pause()
+        assertEquals(1, transport.pauseCalls)
     }
 
     @Test

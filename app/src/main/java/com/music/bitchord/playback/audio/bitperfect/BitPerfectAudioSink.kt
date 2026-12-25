@@ -376,7 +376,7 @@ internal class BitPerfectAudioSink(
                         starvedSinceMs = null
                         started = false
                         pausedForStarvation = true
-                        active.pause()
+                        active.pauseForStarvation()
                     }
                 } else {
                     starvedSinceMs = null

@@ -169,6 +169,7 @@ internal class UsbdacDirectTransport private constructor(
     private val streamClosed = AtomicBoolean(false)
 
     private var playing = false
+    private var backgroundGuardsWanted = false
     private var acceptedFrames = 0L
     private var finalFrame: Long? = null
     private var pendingNativeDrain = false
@@ -343,6 +344,7 @@ internal class UsbdacDirectTransport private constructor(
         playing = true
         runCatching { output.play() }
             .onSuccess {
+                backgroundGuardsWanted = true
                 UsbdacWakeLock.acquire(generation)
                 UsbdacSilentKeepAlive.start(generation, keepAliveSpeaker)
                 UsbdacHintSession.start(generation, Process.myTid(), workerTids)
@@ -356,8 +358,20 @@ internal class UsbdacDirectTransport private constructor(
     override fun pause() {
         if (closed || parked) return
         playing = false
+        backgroundGuardsWanted = false
         UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.pause(generation)
+        UsbdacHintSession.stop(generation)
+        runCatching { output.pause() }.onFailure { error ->
+            latchStreamThrowable(error)
+        }
+    }
+
+    override fun pauseForStarvation() {
+        if (closed || parked) return
+        playing = false
+        // Keep UsbdacWakeLock and UsbdacSilentKeepAlive active (backgroundGuardsWanted stays true)
+        // while waiting for the next track or network buffer so Android 15+ App Freezer does not stall.
         UsbdacHintSession.stop(generation)
         runCatching { output.pause() }.onFailure { error ->
             latchStreamThrowable(error)
@@ -367,8 +381,10 @@ internal class UsbdacDirectTransport private constructor(
     override fun flush() {
         if (closed || parked) return
         playing = false
-        UsbdacWakeLock.release(generation)
-        UsbdacSilentKeepAlive.pause(generation)
+        if (!backgroundGuardsWanted) {
+            UsbdacWakeLock.release(generation)
+            UsbdacSilentKeepAlive.pause(generation)
+        }
         UsbdacHintSession.stop(generation)
         acceptedFrames = 0L
         finalFrame = null
@@ -573,6 +589,7 @@ internal class UsbdacDirectTransport private constructor(
         closed = true
         parked = false
         playing = false
+        backgroundGuardsWanted = false
         UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.release(generation)
         UsbdacHintSession.stop(generation)

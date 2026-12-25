@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -381,17 +382,34 @@ fun IosMenuRow(
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = label,
-                color = foreground.copy(alpha = foreground.alpha * alpha),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    lineHeight = 21.sp,
-                    letterSpacing = (-0.3).sp,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    color = foreground.copy(alpha = foreground.alpha * alpha),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 17.sp,
+                        lineHeight = 21.sp,
+                        letterSpacing = (-0.3).sp,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (value != null) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = value,
+                        color = (valueColor ?: colors.secondaryLabel).let { it.copy(alpha = it.alpha * alpha) },
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 128.dp),
+                    )
+                }
+            }
             if (description != null) {
                 Text(
                     text = description,
@@ -402,15 +420,6 @@ fun IosMenuRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        if (value != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = value,
-                color = (valueColor ?: colors.secondaryLabel).let { it.copy(alpha = it.alpha * alpha) },
-                fontSize = 15.sp,
-                maxLines = 1,
-            )
         }
         trailing?.invoke()
     }

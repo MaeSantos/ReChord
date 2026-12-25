@@ -67,6 +67,12 @@ sealed class TagSaveResult {
 internal interface AudioTagCodec {
     val name: String
     fun rewrite(inputFile: File, outputFile: File, tags: EditableTags): Boolean
+    fun rewriteWithExtras(
+        inputFile: File,
+        outputFile: File,
+        tags: EditableTags?,
+        extras: ExtraTagPayload,
+    ): Boolean = false
 }
 
 internal object TagCodecLimits {

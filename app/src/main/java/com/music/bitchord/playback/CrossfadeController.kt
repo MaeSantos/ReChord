@@ -682,6 +682,18 @@ class CrossfadeController(
      */
     fun isTransitioning(): Boolean = phase != Phase.IDLE
 
+    /** Applies the listener's speed & pitch immediately while cancelling any stale ease job. */
+    fun applyPlaybackParameters(params: androidx.media3.common.PlaybackParameters) {
+        if (isTransitioning()) return
+        val hadActiveRamp = softSpeedJob?.isActive == true
+        softSpeedJob?.cancel()
+        softSpeedJob = null
+        if (hadActiveRamp) active().volume = 1f
+        for (player in listOf(active(), standby()).distinct()) {
+            player.playbackParameters = params
+        }
+    }
+
     /** Applies the listener's speed without exposing AudioTrack's parameter-change click. */
     fun applyPlaybackSpeed(speed: Float) {
         if (isTransitioning()) return
@@ -3499,7 +3511,10 @@ class CrossfadeController(
         // the session: a hold left on it would pause every track at its end.
         player.pauseAtEndOfMediaItems = false
         player.volume = 1f
-        player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(
+            AppSettings.playbackSpeed.value,
+            AppSettings.effectivePlaybackPitch(),
+        )
     }
 
     // ---- Numbers ------------------------------------------------------------
@@ -4221,7 +4236,10 @@ class CrossfadeController(
             softSpeedJob?.cancel()
             softSpeedJob = null
             player.volume = 1f
-            player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            player.playbackParameters = androidx.media3.common.PlaybackParameters(
+                AppSettings.playbackSpeed.value,
+                AppSettings.effectivePlaybackPitch(),
+            )
         }
     }
 
@@ -4233,9 +4251,14 @@ class CrossfadeController(
      * competes with it. The incoming deck is configured while silent instead.
      */
     private fun setPlaybackSpeedClickless(player: ExoPlayer, target: Float) {
-        if (abs(player.playbackParameters.speed - target) < SPEED_CHANGE_EPSILON) return
+        val targetPitch = AppSettings.effectivePlaybackPitch()
+        val currentParams = player.playbackParameters
+        if (abs(currentParams.speed - target) < SPEED_CHANGE_EPSILON &&
+            abs(currentParams.pitch - targetPitch) < SPEED_CHANGE_EPSILON
+        ) return
+        val targetParams = androidx.media3.common.PlaybackParameters(target, targetPitch)
         if (!player.isPlaying || player !== active() || player.volume <= 0f) {
-            player.setPlaybackSpeed(target)
+            player.playbackParameters = targetParams
             return
         }
         softSpeedJob?.cancel()
@@ -4246,7 +4269,7 @@ class CrossfadeController(
                     player.volume = level * (1f - step.toFloat() / SPEED_NOTCH_STEPS)
                     delay(SPEED_NOTCH_STEP_MS)
                 }
-                player.setPlaybackSpeed(target)
+                player.playbackParameters = targetParams
                 delay(SPEED_NOTCH_HOLD_MS)
                 for (step in 1..SPEED_NOTCH_STEPS) {
                     player.volume = level * step.toFloat() / SPEED_NOTCH_STEPS
