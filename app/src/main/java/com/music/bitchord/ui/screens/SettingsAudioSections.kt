@@ -477,11 +477,18 @@ internal fun SettingsPlaybackSection(
 ) {
     val context = LocalContext.current
     val rawBlockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
+    val currentNerdStats by NerdStats.current.collectAsStateWithLifecycle()
     with(prefs) {
         LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, builtInDacMode, softwareVolumeEnabled) {
             BitPerfectOutput.refreshDacAttached(context)
         }
-        val blockReason = rawBlockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF }
+        val hasActiveTrack = currentNerdStats != null || bitPerfectStatus.active ||
+            outputStatus.actualSampleRateHz != null
+        val blockReason = BitPerfectOutput.visibleBlockReason(
+            reason = rawBlockReason,
+            bitPerfectMode = bitPerfectMode,
+            hasActiveTrack = hasActiveTrack,
+        )
         val firstHeaderTop = if (pinFidelityHeader) 12.dp else 16.dp
         val playbackAlias = stringResource(R.string.playback)
 
@@ -800,11 +807,18 @@ internal fun SettingsUsbDacAudioSection(
 ) {
     val context = LocalContext.current
     val rawBlockReason by BitPerfectOutput.directUsbBlockReason.collectAsStateWithLifecycle()
+    val currentNerdStats by NerdStats.current.collectAsStateWithLifecycle()
     with(prefs) {
         LaunchedEffect(bitPerfectMode, dolbyAtmos, wiredHiResDriver, builtInDacMode, softwareVolumeEnabled) {
             BitPerfectOutput.refreshDacAttached(context)
         }
-        val blockReason = rawBlockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF }
+        val hasActiveTrack = currentNerdStats != null || bitPerfectStatus.active ||
+            outputStatus.actualSampleRateHz != null
+        val blockReason = BitPerfectOutput.visibleBlockReason(
+            reason = rawBlockReason,
+            bitPerfectMode = bitPerfectMode,
+            hasActiveTrack = hasActiveTrack,
+        )
         val bitPerfectEnabled = bitPerfectMode != BitPerfectMode.OFF
         val hasVerifiedUsbHardwareVolume = dacVolume != null || usbHasHardwareVolume
         val firstHeaderTop = if (pinFidelityHeader) 12.dp else 16.dp
@@ -1534,12 +1548,24 @@ internal fun LiveAudioFidelitySettingsCard(
         DirectUsbBlockReason.DOLBY_ATMOS -> stringResource(R.string.turn_off_dolby_atmos)
         DirectUsbBlockReason.PERMISSION_NEEDED -> stringResource(R.string.grant_usb_access)
         DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> stringResource(R.string.usb_allow_fixed_volume_action)
+        DirectUsbBlockReason.UNSUPPORTED_FORMAT ->
+            if (!live.convertForLimitedDac) stringResource(R.string.bit_perfect_action_match_dac_rate) else null
+        DirectUsbBlockReason.TEMPORARY_HOLD ->
+            if (live.bitPerfectMode == BitPerfectMode.USB_DIRECT) {
+                stringResource(R.string.bit_perfect_action_retry_direct_usb)
+            } else {
+                null
+            }
         else -> null
     }
     val onFix: (() -> Unit)? = when (blockReason) {
         DirectUsbBlockReason.DOLBY_ATMOS -> ({ AppSettings.setDolbyAtmos(false) })
         DirectUsbBlockReason.PERMISSION_NEEDED -> ({ UsbDirectDevices.requestPermission(context, force = true) })
         DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED -> ({ BitPerfectOutput.requestCurrentFixedVolumeApproval(context) })
+        DirectUsbBlockReason.UNSUPPORTED_FORMAT ->
+            if (!live.convertForLimitedDac) ({ BitPerfectOutput.enableFormatMatching(context) }) else null
+        DirectUsbBlockReason.TEMPORARY_HOLD ->
+            if (live.bitPerfectMode == BitPerfectMode.USB_DIRECT) ({ BitPerfectOutput.retryDirectUsb(context) }) else null
         else -> null
     }
 

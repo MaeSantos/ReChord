@@ -263,7 +263,11 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
         assessment = assessment,
         formatLine = formatLine,
         bitPerfectMode = bitPerfectMode,
-        blockReason = blockReason.takeIf { bitPerfectMode != BitPerfectMode.OFF },
+        blockReason = BitPerfectOutput.visibleBlockReason(
+            reason = blockReason,
+            bitPerfectMode = bitPerfectMode,
+            hasActiveTrack = hasActiveTrack,
+        ),
         nerdStats = nerdStats,
         outputStatus = outputStatus,
         bitPerfect = bitPerfect,

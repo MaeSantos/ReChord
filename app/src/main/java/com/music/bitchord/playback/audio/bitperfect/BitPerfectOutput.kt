@@ -580,6 +580,9 @@ internal object BitPerfectOutput {
             lastOutputMode = mode
             lastAndroidUsbId = androidUsb?.id
         }
+        if (shouldClearPlannedSkips(lastPlannedMode, lastPlannedAndroidUsbId, mode, androidUsb?.id)) {
+            clearPlannedSkipsLocked()
+        }
         val attached = when (mode) {
             BitPerfectMode.OFF -> false
             BitPerfectMode.USB_ANDROID -> Build.VERSION.SDK_INT >= 34 && audio != null && androidUsb != null && (
@@ -653,6 +656,52 @@ internal object BitPerfectOutput {
 
     private var lastPlannedChannels: Int? = null
     private var lastDirectPlanSkips: List<SkipReason> = emptyList()
+    private var lastPlannedMode: BitPerfectMode? = null
+    private var lastPlannedAndroidUsbId: Int? = null
+
+    private fun clearPlannedSkipsLocked() {
+        lastPlannedChannels = null
+        lastDirectPlanSkips = emptyList()
+        lastPlannedMode = null
+        lastPlannedAndroidUsbId = null
+    }
+
+    internal fun shouldClearPlannedSkips(
+        plannedMode: BitPerfectMode?,
+        plannedAndroidUsbId: Int?,
+        currentMode: BitPerfectMode,
+        currentAndroidUsbId: Int?,
+    ): Boolean = plannedMode != null &&
+        (plannedMode != currentMode || plannedAndroidUsbId != currentAndroidUsbId)
+
+    /**
+     * Single source of truth for displaying [DirectUsbBlockReason] across Audio Pipeline,
+     * Settings fidelity cards, and Bit-Perfect rows: hides all reasons when Bit-Perfect is OFF
+     * and hides per-track reasons (`UNSUPPORTED_FORMAT`, `MULTICHANNEL`) when no track is active.
+     */
+    internal fun visibleBlockReason(
+        reason: DirectUsbBlockReason?,
+        bitPerfectMode: BitPerfectMode,
+        hasActiveTrack: Boolean,
+    ): DirectUsbBlockReason? = reason.takeIf {
+        bitPerfectMode != BitPerfectMode.OFF &&
+            (hasActiveTrack || (it != DirectUsbBlockReason.UNSUPPORTED_FORMAT && it != DirectUsbBlockReason.MULTICHANNEL))
+    }
+
+    internal fun filterPlanSkipsForBlockReason(
+        mode: BitPerfectMode,
+        plan: RoutePlan,
+        androidMixerConverted: Boolean,
+    ): List<SkipReason> = when {
+        mode == BitPerfectMode.USB_DIRECT ->
+            plan.skipped.filter { it.driver == BitPerfectDriver.USB_DIRECT }.map { it.reason }
+        mode == BitPerfectMode.USB_ANDROID && plan.candidates.isEmpty() ->
+            plan.skipped.mapNotNull { skip ->
+                if (skip.reason == SkipReason.UNSUPPORTED && !androidMixerConverted) null
+                else skip.reason
+            }
+        else -> emptyList()
+    }
 
     /** Pure JVM-testable resolver for all 11 Bit-Perfect / Direct USB gates. */
     internal fun resolveBlockReason(
@@ -687,6 +736,11 @@ internal object BitPerfectOutput {
             ) {
                 return null
             }
+            return when {
+                hasUsbDirectDevice && !directPermitted -> DirectUsbBlockReason.PERMISSION_NEEDED
+                hasUsbDirectDevice && volumeApprovalNeeded -> DirectUsbBlockReason.VOLUME_APPROVAL_NEEDED
+                else -> null
+            }
         }
         if (isCarProjection) return DirectUsbBlockReason.CAR_PROJECTION
         if (configuredMode == BitPerfectMode.USB_DIRECT) {
@@ -709,7 +763,8 @@ internal object BitPerfectOutput {
             return DirectUsbBlockReason.WIRED_STANDARD_SELECTED
         }
         val routeKind = selectedOutputKind ?: newestOutputKind
-        if (effectiveMode == BitPerfectMode.OFF && routeKind != null &&
+        if ((hasUsbDirectDevice || hasAndroidUsbDevice) &&
+            effectiveMode == BitPerfectMode.OFF && routeKind != null &&
             routeKind != AudioRouting.Kind.USB &&
             !(routeKind == AudioRouting.Kind.WIRED && hasWiredHiResDevice)
         ) {
@@ -1139,8 +1194,7 @@ internal object BitPerfectOutput {
                 usbArrival.onDetached(deviceId)
                 detachGeneration++
                 leadHeard = null
-                lastPlannedChannels = null
-                lastDirectPlanSkips = emptyList()
+                clearPlannedSkipsLocked()
                 if (autoReclaimedHoldDeviceId == deviceId) autoReclaimedHoldDeviceId = null
                 parkedDirect?.let {
                     it.markDetached()
@@ -1225,6 +1279,7 @@ internal object BitPerfectOutput {
             if (routedSettings != null) routeMemory.clear()
             routedSettings = settings
             routeExhausted = false
+            clearPlannedSkipsLocked()
         }
         val wiredId = audio?.let(ExclusiveTransport::wiredHiResDevice)?.id
         if (routedWiredId != wiredId) {
@@ -1248,6 +1303,7 @@ internal object BitPerfectOutput {
         lastUsbSettings = usbSettings
         if (routeMemory.updateUsb(usbSettings)) {
             routeExhausted = false
+            clearPlannedSkipsLocked()
             // Clear the repeated-error hold only on an explicit user-level access change,
             // never on a bare deviceId re-enumeration (which preserves the rebuild-loop guard).
             val userAccessChange = previous != null && (
@@ -1561,13 +1617,17 @@ internal object BitPerfectOutput {
         }
         // While the DAC is between drivers, or Android has not offered its outputs yet, absence proves nothing.
         lastPlannedChannels = inputs.format.channels
-        lastDirectPlanSkips = when {
-            plan.mode == BitPerfectMode.USB_DIRECT ->
-                plan.skipped.filter { it.driver == BitPerfectDriver.USB_DIRECT }.map { it.reason }
-            plan.mode == BitPerfectMode.USB_ANDROID && plan.candidates.isEmpty() ->
-                plan.skipped.map { it.reason }
-            else -> emptyList()
+        lastPlannedMode = plan.mode
+        lastPlannedAndroidUsbId = if (plan.mode == BitPerfectMode.USB_ANDROID && Build.VERSION.SDK_INT >= 34) {
+            audio?.let(MixerTransport::usbDevice)?.id
+        } else {
+            null
         }
+        lastDirectPlanSkips = filterPlanSkipsForBlockReason(
+            mode = plan.mode,
+            plan = plan,
+            androidMixerConverted = inputs.device.androidUsb?.mixerConverted == true,
+        )
         val warming = androidWarming(context, plan)
         if (!normalOutputPending(context) && !warming) {
             recordAndroidSupportFact(context, audio, plan)
@@ -3426,8 +3486,7 @@ internal object BitPerfectOutput {
             routeMemory.clear()
             routeExhausted = false
             leadHeard = null
-            lastPlannedChannels = null
-            lastDirectPlanSkips = emptyList()
+            clearPlannedSkipsLocked()
             lastDetachNotifiedDeviceId = null
             autoReclaimedHoldDeviceId = null
             forgetMediaVolume()
