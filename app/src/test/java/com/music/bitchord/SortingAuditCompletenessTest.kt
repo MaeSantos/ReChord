@@ -118,7 +118,7 @@ class SortingAuditCompletenessTest {
     @Test
     fun cacheAndFolderSortOptionsAreProperlyScoped() {
         val cacheSongSorts = cacheFolderSortOptions(LocalFolderTab.SONGS)
-        assertFalse(LocalMusicSort.YEAR_DESC in cacheSongSorts)
+        assertTrue(LocalMusicSort.YEAR_DESC in cacheSongSorts)
         assertFalse(LocalMusicSort.GENRE_ASC in cacheSongSorts)
         assertFalse(LocalMusicSort.FILENAME_ASC in cacheSongSorts)
         assertTrue(LocalMusicSort.SAMPLE_RATE_DESC in cacheSongSorts)
@@ -126,6 +126,7 @@ class SortingAuditCompletenessTest {
 
         assertTrue(LocalMusicSort.DATE_MODIFIED in LocalFolderTab.ALBUMS.sortOptions)
         assertTrue(LocalMusicSort.DATE_MODIFIED in LocalFolderTab.FOLDERS.sortOptions)
+        assertTrue(LocalMusicSort.YEAR_DESC in LocalFolderTab.FOLDERS.sortOptions)
     }
 
     @Test

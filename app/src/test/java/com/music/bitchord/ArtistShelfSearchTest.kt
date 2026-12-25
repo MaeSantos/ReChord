@@ -299,7 +299,7 @@ class ArtistShelfSearchTest {
     fun applicableShelfAndLibrarySortSpecs_useNameForArtistsAndRealMetadataOnly() {
         val onlineAlbums = HomeShelf("Albums", listOf(ShelfItem("Discovery", "Album • 2001", null, null, "MPRE1")))
         assertEquals(
-            listOf(R.string.sort_title, R.string.sort_year),
+            listOf(R.string.sort_title, R.string.sort_release_date),
             applicableArtistShelfSortSpecs(onlineAlbums, isLocalArtist = false).map { it.labelRes },
         )
 
