@@ -1142,7 +1142,12 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     .onGloballyPositioned { creditsTitleCoords = it }
                                                                     .graphicsLayer { alpha = textOpacity() },
                                                             ) {
-                                                                PlayerLayoutCredits(TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck), onOpenAlbum, onOpenArtist)
+                                                                PlayerLayoutCredits(
+    TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck),
+    onOpenAlbum,
+    onOpenArtist,
+    smoothAutoMixTransition = layout == NowPlayingLayout.POSTER && !reduceAnimation,
+)
                                                             }
                                                             if (playbackOrigin != null) {
                                                                 PlaybackOriginCaption(
@@ -1553,7 +1558,12 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             .fillMaxWidth()
                                                             .onGloballyPositioned { creditsTitleCoords = it },
                                                     ) {
-                                                        PlayerLayoutCredits(TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck), onOpenAlbum, onOpenArtist)
+                                                        PlayerLayoutCredits(
+    TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck),
+    onOpenAlbum,
+    onOpenArtist,
+    smoothAutoMixTransition = layout == NowPlayingLayout.POSTER && !reduceAnimation,
+)
                                                     }
                                                     Row(
                                                         Modifier.fillMaxWidth(),
@@ -1602,7 +1612,12 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                     alpha = if (pane == PlayerPane.Main) textOpacity() else 1f
                                                                 },
                                                         ) {
-                                                            PlayerLayoutCredits(TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck), onOpenAlbum, onOpenArtist)
+                                                            PlayerLayoutCredits(
+    TapeDeckReloadBackdrop.captionSong(song, liveTapeDeck),
+    onOpenAlbum,
+    onOpenArtist,
+    smoothAutoMixTransition = layout == NowPlayingLayout.POSTER && !reduceAnimation,
+)
                                                         }
                                                         if (playbackOrigin != null && pane == PlayerPane.Main) {
                                                             PlaybackOriginCaption(
@@ -1834,25 +1849,34 @@ private fun PlayerLayoutCredits(
     song: Song,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String?, String) -> Unit,
+    smoothAutoMixTransition: Boolean = false,
 ) {
-    Column {
-        MarqueeText(
-            text = song.title.orEmpty(),
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = LocalPlayerAccent.current,
-            enabled = true,
-            modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
-        )
-        ArtistCreditsMarquee(
-            text = song.artist,
-            credits = remember(song.artist, song.artists, song.artistId) {
-                artistCredits(song.artist, song.artists, song.artistId)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalPlayerAccent.current.copy(alpha = 0.74f),
-            enabled = true,
-            onOpenArtist = onOpenArtist,
-        )
+    val credits: @Composable (Song) -> Unit = { shownSong ->
+        Column {
+            MarqueeText(
+                text = shownSong.title.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = LocalPlayerAccent.current,
+                enabled = true,
+                modifier = Modifier.opensPage(shownSong.albumId, onOpenAlbum),
+            )
+            ArtistCreditsMarquee(
+                text = shownSong.artist,
+                credits = remember(shownSong.artist, shownSong.artists, shownSong.artistId) {
+                    artistCredits(shownSong.artist, shownSong.artists, shownSong.artistId)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = LocalPlayerAccent.current.copy(alpha = 0.74f),
+                enabled = true,
+                onOpenArtist = onOpenArtist,
+            )
+        }
+    }
+    if (smoothAutoMixTransition) {
+        val autoMixActive = rememberAutoMixTransitionActive()
+        AutoMixMetadataCrossfade(song = song, smooth = autoMixActive, content = credits)
+    } else {
+        credits(song)
     }
 }
 

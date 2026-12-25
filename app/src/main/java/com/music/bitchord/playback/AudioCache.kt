@@ -1792,7 +1792,11 @@ object AudioCache {
         }
     }
 
-    private var directJob: Job? = null
+    @Volatile private var directJob: Job? = null
+    @Volatile private var directMediaId: String? = null
+
+    /** Media id currently being prefetched by [prefetchDirect], or null if idle. Main-thread callers. */
+    fun directPrefetchMediaId(): String? = if (directJob?.isActive == true) directMediaId else null
 
     /**
      * Direct Source Stream's read-ahead: one track, the next, started once the
@@ -1800,9 +1804,10 @@ object AudioCache {
      *
      * Resolves the track the way playback will — the addon first, YouTube when
      * no addon has it — pins the answer in [StreamChoice] so the player's own
-     * open lands on the same stream, and caches the first [PRELOAD_BYTES] of
-     * it. Only the head: the player reads the rest itself a few seconds later,
-     * so fetching more here would only download it twice.
+     * open lands on the same stream, and caches the opening prefix chosen by
+     * [directPreloadBytes] (4 MB on unmetered AutoMix, 1 MB otherwise). Only the
+     * head: the player reads the rest itself a few seconds later, so fetching
+     * more here would only download it twice.
      *
      * The pin is skipped when something is already pinned. The player may
      * have got there first and settled on YouTube after the addon timed out,
@@ -1820,8 +1825,10 @@ object AudioCache {
             id in Downloads.saved.value || OriginalVersion.isPinned(id) ||
             StreamChoice.substitutesRefused(id)) {
             directJob = null
+            directMediaId = null
             return
         }
+        directMediaId = id
         directJob = scope.launch(TrackLog.about(id)) {
             val previous = StreamChoice.of(id)
             if (previous == null || StreamChoice.isYouTube(id)) {
@@ -1852,7 +1859,11 @@ object AudioCache {
                 }
             }
             if (StreamChoice.of(id)?.let { StreamContainer.isManifest(it.url) } == true) return@launch
-            fetch(id, 0, PRELOAD_BYTES)
+            val preloadBytes = directPreloadBytes(
+                automixEnabled = AppSettings.smartFadeEnabled.value,
+                metered = AppSettings.meteredConnection.value,
+            )
+            fetch(id, 0, preloadBytes)
         }
     }
 
@@ -1860,6 +1871,7 @@ object AudioCache {
     fun cancelDirect() {
         directJob?.cancel()
         directJob = null
+        directMediaId = null
     }
 
     /**
@@ -2767,3 +2779,15 @@ internal fun cachedContainerOf(magic: ByteArray): Pair<String, String>? {
         else -> null
     }
 }
+
+internal const val DIRECT_PRELOAD_BASE_BYTES = 1L * 1024 * 1024
+internal const val AUTOMIX_DIRECT_PRELOAD_BYTES = 4L * 1024 * 1024
+
+/**
+ * Direct Source Stream's preload prefix for the next track. When AutoMix is on
+ * and the connection is unmetered, preloads a 4 MB head so Hi-Res FLAC streams
+ * cover their header, seek table, and opening cue window without fetching the
+ * whole file; stays at 1 MB on metered connections or when AutoMix is off.
+ */
+internal fun directPreloadBytes(automixEnabled: Boolean, metered: Boolean?): Long =
+    if (automixEnabled && metered != true) AUTOMIX_DIRECT_PRELOAD_BYTES else DIRECT_PRELOAD_BASE_BYTES

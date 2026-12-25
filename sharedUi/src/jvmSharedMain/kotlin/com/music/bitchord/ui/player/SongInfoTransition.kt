@@ -1,8 +1,17 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -10,15 +19,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val SONG_INFO_SLIDE_MS = 220
@@ -185,6 +198,59 @@ internal class SongInfoTransition(private val scope: CoroutineScope) {
     }
 }
 
+internal fun shouldCrossfadeAutoMixSongInfo(
+    mixing: Boolean,
+    visualActive: Boolean,
+    reduceAnimation: Boolean,
+    dragLayersCount: Int,
+): Boolean = (mixing || visualActive) && !reduceAnimation && dragLayersCount <= 1
+
+@Composable
+internal fun rememberAutoMixTransitionActive(): Boolean {
+    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    val visualFlow = PlayerPlatform.host.autoMixVisualState
+    val visualActiveFlow = remember(visualFlow) {
+        visualFlow?.map { it?.mixActive == true }?.distinctUntilChanged()
+    }
+    val visualActive = visualActiveFlow?.collectAsStateWithLifecycle(
+        initialValue = visualFlow?.value?.mixActive == true,
+    )?.value == true
+    return mixing || visualActive
+}
+
+@Composable
+internal fun AutoMixMetadataCrossfade(
+    song: Song,
+    smooth: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable (Song) -> Unit,
+) {
+    // Only allocate a new AnimatedContent slot when an AutoMix crossfade is active.
+    // Non-AutoMix changes (including manual swipes) keep the same slot so inner
+    // `key(layer.song.infoKey())` preserves marquee state with zero restart or flash.
+    val counter = remember { intArrayOf(0) }
+    val generation = remember(song.infoKey()) { if (smooth) ++counter[0] else counter[0] }
+    AnimatedContent(
+        targetState = generation to song,
+        modifier = modifier,
+        contentKey = { it.first },
+        transitionSpec = {
+            if (smooth) {
+                ((fadeIn(tween(450, delayMillis = 80, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(450, delayMillis = 80, easing = FastOutSlowInEasing)) { it / 5 }) togetherWith
+                    (fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { -it / 6 }))
+                    .using(SizeTransform(clip = false))
+            } else {
+                (fadeIn(snap()) togetherWith fadeOut(snap())).using(null)
+            }
+        },
+        label = "autoMixMetadataCrossfade",
+    ) { (_, shownSong) ->
+        content(shownSong)
+    }
+}
+
 /**
  * Only the info column occupies this viewport. Each block retains its own
  * leading layout: explicit blocks start at their badge, others at their title.
@@ -197,11 +263,28 @@ internal fun SlidingSongInfo(
     modifier: Modifier = Modifier,
     content: @Composable (Song) -> Unit,
 ) {
+    val layers = transition.visibleLayers(song)
+    val autoMixActive = rememberAutoMixTransitionActive()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val smooth = shouldCrossfadeAutoMixSongInfo(
+        mixing = autoMixActive,
+        visualActive = false,
+        reduceAnimation = reduceAnimation,
+        dragLayersCount = layers.size,
+    )
     Box(modifier.onSizeChanged { transition.width = it.width.toFloat() }.clipToBounds()) {
-        for (layer in transition.visibleLayers(song)) {
-            key(layer.song.infoKey()) {
-                Box(Modifier.fillMaxWidth().graphicsLayer { translationX = layer.x * size.width }) {
-                    content(if (layer.song.infoKey() == song.infoKey()) song else layer.song)
+        AutoMixMetadataCrossfade(song = song, smooth = smooth, modifier = Modifier.fillMaxWidth()) { shownSong ->
+            Box(Modifier.fillMaxWidth()) {
+                if (shownSong.infoKey() != song.infoKey()) {
+                    content(shownSong)
+                } else {
+                    for (layer in layers) {
+                        key(layer.song.infoKey()) {
+                            Box(Modifier.fillMaxWidth().graphicsLayer { translationX = layer.x * size.width }) {
+                                content(if (layer.song.infoKey() == song.infoKey()) song else layer.song)
+                            }
+                        }
+                    }
                 }
             }
         }

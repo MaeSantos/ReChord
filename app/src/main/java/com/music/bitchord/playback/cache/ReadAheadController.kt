@@ -396,7 +396,8 @@ internal class ReadAheadController(
         val nextIndex = exoPlayer.nextMediaItemIndex
         val next = nextIndex.takeIf { it != C.INDEX_UNSET }?.let(exoPlayer::getMediaItemAt)
         DirectSourceGate.retain(audible + listOfNotNull(next?.mediaId))
-        if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
+        val keepDirect = AudioCache.directPrefetchMediaId()?.let { it in audible } == true
+        if (DirectSourceGate.onPlaying(audible) && !keepDirect) AudioCache.cancelDirect()
         prepareDirectCurrent(exoPlayer)
         if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying || AudioCache.isOffline() || next == null) return
         if (nerdStats.isDirectFilePlayback(next.mediaId, next)) return

@@ -1781,7 +1781,16 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         } else {
             TapeDeckReloadBackdrop.accent(accentTarget, song.swipeIdentity, layout == NowPlayingLayout.TAPE_DECK)
         },
-        animationSpec = tween(if (layout == NowPlayingLayout.SPEAKER) SpeakerSwap.COLOR_MS else 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            when {
+                layout == NowPlayingLayout.SPEAKER -> SpeakerSwap.COLOR_MS
+                (layout == NowPlayingLayout.DEFAULT || layout == NowPlayingLayout.POSTER) &&
+                    !prefs.reduceAnimation &&
+                    (prefs.mixing || PlayerPlatform.host.autoMixVisualState?.value?.mixActive == true) -> 900
+                else -> 240
+            },
+            easing = FastOutSlowInEasing,
+        ),
         label = "trackArtworkAccent",
     )
     LaunchedEffect(accentTarget, artworkAnalysis.unavailable, resolvedAccent) {
