@@ -589,7 +589,6 @@ internal class UsbdacDirectTransport private constructor(
 
     override fun close() {
         if (closed) return
-        val wasPlaying = playing
         closed = true
         parked = false
         playing = false
@@ -604,8 +603,6 @@ internal class UsbdacDirectTransport private constructor(
         val handBack = resolveCloseHandBack(
             detached = detached,
             lost = session.state.value == DacState.LOST,
-            faulted = failure != null,
-            wasPlaying = wasPlaying,
         )
         runCatching { UsbdacSessionHost.closeSessionTracked(usbDeviceId, session, handBack) }
             .onFailure { Log.w(TAG, "USB session close failed", it) }
@@ -786,23 +783,24 @@ internal class UsbdacDirectTransport private constructor(
             encoding == StreamEncoding.PCM || encoding == StreamEncoding.PCM_FLOAT32
 
         /**
-         * Chooses the hardware volume hand-back policy when closing a Direct USB session.
+         * Chooses the hardware volume hand-back policy when closing a Direct USB session
+         * after [closeStreamOnly] has stopped audio.
          *
          * Never forces `0.0 dB` (100% hardware volume) to the DAC's UAC Feature Unit — on DACs
          * with dedicated hardware volume stages (e.g. FiiO BTR13/BTR15/BTR17, Moondrop Dawn Pro),
          * writing `0.0 dB` slams the physical output stage to maximum.
          *
-         * - Detached, lost, faulted, or actively playing closes return [HandBack.KEEP] so a
-         *   mid-song fault, fallback, or transition can never raise the DAC's hardware volume.
-         * - Clean idle/stopped closes return [HandBack.RESTORE_ORIGINAL] so `usbdac` restores
-         *   the exact hardware volume the DAC had before ReChord claimed it.
+         * - Detached or lost closes return [HandBack.KEEP] because the USB device is gone.
+         * - Every still-attached close (driver switch while playing, idle close, or fault
+         *   fallback) returns [HandBack.RESTORE_ORIGINAL] so `usbdac` restores the DAC's own
+         *   pre-ReChord hardware level (`0.0 dB` on dongles that started at `0.0 dB`, or the
+         *   listener's physical DAC level on BTR/Dawn Pro) instead of leaving hardware volume
+         *   stuck underneath Android 14+ USB.
          */
         internal fun resolveCloseHandBack(
             detached: Boolean,
             lost: Boolean,
-            faulted: Boolean,
-            wasPlaying: Boolean,
-        ): HandBack = if (detached || lost || faulted || wasPlaying) {
+        ): HandBack = if (detached || lost) {
             HandBack.KEEP
         } else {
             HandBack.RESTORE_ORIGINAL

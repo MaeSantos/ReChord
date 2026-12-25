@@ -840,45 +840,23 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun resolveCloseHandBackNeverRaisesDuringPlaybackOrFaultAndRestoresOriginalWhenIdle() {
-        // Clean idle/stopped close restores the DAC's exact pre-ReChord hardware volume
+    fun resolveCloseHandBackRestoresOriginalWhileAttachedAndKeepsOnlyWhenLostOrDetached() {
+        // Still-attached closes (including active-playback driver switches and fault fallbacks,
+        // after closeStreamOnly() stops audio) restore the DAC's own pre-ReChord hardware volume
         // without ever forcing 0.0 dB onto DACs with dedicated hardware volume stages.
         assertEquals(
             HandBack.RESTORE_ORIGINAL,
             UsbdacDirectTransport.resolveCloseHandBack(
                 detached = false,
                 lost = false,
-                faulted = false,
-                wasPlaying = false,
             ),
         )
-        // Mid-song fault, active playback handoff, detach, or lost device must keep the current
-        // hardware volume so fallback can never jump louder.
-        assertEquals(
-            HandBack.KEEP,
-            UsbdacDirectTransport.resolveCloseHandBack(
-                detached = false,
-                lost = false,
-                faulted = true,
-                wasPlaying = false,
-            ),
-        )
-        assertEquals(
-            HandBack.KEEP,
-            UsbdacDirectTransport.resolveCloseHandBack(
-                detached = false,
-                lost = false,
-                faulted = false,
-                wasPlaying = true,
-            ),
-        )
+        // Only detached or lost devices skip hardware restore.
         assertEquals(
             HandBack.KEEP,
             UsbdacDirectTransport.resolveCloseHandBack(
                 detached = true,
                 lost = false,
-                faulted = false,
-                wasPlaying = false,
             ),
         )
         assertEquals(
@@ -886,8 +864,6 @@ class UsbdacSessionHostTest {
             UsbdacDirectTransport.resolveCloseHandBack(
                 detached = false,
                 lost = true,
-                faulted = false,
-                wasPlaying = false,
             ),
         )
     }
