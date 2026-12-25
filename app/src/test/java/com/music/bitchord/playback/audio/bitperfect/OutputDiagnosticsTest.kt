@@ -9,6 +9,8 @@ import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
+import dev.usbdac.DacErrorCode
+import dev.usbdac.DacException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,6 +41,17 @@ class OutputDiagnosticsTest {
         assertTrue(line.contains("USB_DIRECT 96000Hz/24bit convert=no"))
         assertTrue(line.contains("code=unsupported, kind=IO, awaitsHandback=yes"))
         assertTrue(line.contains("attempts=c0:96000/24/alt2=USB clock rate could not be verified@clock-valid;"))
+    }
+
+    @Test
+    fun openFailureLineExtractsSanitizedDacExceptionDetailAcrossCauseChain() {
+        val dacError = DacException(DacErrorCode.TRANSFER, "SET_CUR rate=96000 failed: PIPE <err>")
+        val wrapped = RuntimeException("outer", dacError)
+        val error = BitPerfectTransportException("transfer", wrapped, FailureKind.IO, awaitsHandback = true)
+        val line = OutputDiagnostics.openFailureLine(BitPerfectDriver.USB_DIRECT, 96_000, 24, false, error)
+        assertTrue(line.contains("code=transfer, kind=IO, awaitsHandback=yes"))
+        assertTrue(line.contains("detail=SET_CUR rate=96000 failed: PIPE err"))
+        assertFalse(line.contains("<"))
     }
 
     @Test

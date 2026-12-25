@@ -122,7 +122,7 @@ class AppDiagnosticsTest {
     @Test
     fun usbSectionCanOmitPreviousRunForCrashSnapshot() {
         val file = File.createTempFile("usb-prev", ".txt")
-        file.writeText("+1s old issue", Charsets.UTF_8)
+        file.writeText("${AppDiagnostics.currentBuildHeaderLine()}\n+1s old issue", Charsets.UTF_8)
         try {
             AppDiagnostics.configureUsbStore(file)
             AppDiagnostics.recordUsb("new issue")
@@ -138,6 +138,33 @@ class AppDiagnosticsTest {
             assertTrue(crashOnly.contains("Recent USB events"))
             assertTrue(crashOnly.contains("new issue"))
             assertTrue(crashOnly.contains("Output snapshot\nopens 1"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun usbEventsFromAnotherBuildAreDroppedAndBuildHeaderSurvivesCapTail() {
+        val file = File.createTempFile("usb-build", ".txt")
+        try {
+            file.writeText("ReChord 1.29.0 (190, release)\n+1s stale old driver event", Charsets.UTF_8)
+            AppDiagnostics.configureUsbStore(file, currentHeaderLine = AppDiagnostics.currentBuildHeaderLine())
+            assertFalse(file.exists())
+            assertFalse(AppDiagnostics.usbSection().contains("stale old driver event"))
+
+            AppDiagnostics.configureUsbStore(file, currentHeaderLine = AppDiagnostics.currentBuildHeaderLine())
+            repeat(40) { AppDiagnostics.recordUsb("y".repeat(900) + it) }
+            val saved = file.readText(Charsets.UTF_8)
+            assertTrue(saved.length <= 16 * 1024)
+            assertEquals(AppDiagnostics.currentBuildHeaderLine(), saved.lineSequence().first())
+
+            // Reloading keeps previous events without leaking the build header line into the event body.
+            AppDiagnostics.resetUsbForTest()
+            AppDiagnostics.configureUsbStore(file, currentHeaderLine = AppDiagnostics.currentBuildHeaderLine())
+            val reloaded = AppDiagnostics.usbSection()
+            assertTrue(reloaded.contains("USB events from the previous run"))
+            assertTrue(reloaded.contains("y".repeat(20)))
+            assertFalse(reloaded.contains(AppDiagnostics.currentBuildHeaderLine()))
         } finally {
             file.delete()
         }

@@ -219,6 +219,47 @@ class OutputSupervisorTest {
         assertEquals(SkipReason.FAILED, memory.blocked(direct))
     }
 
+    @Test fun openClockUnverifiedGetsOneFreshRetryThenStaysTransient() {
+        val clockErr = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        val first = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        assertTrue(first.retrySame)
+        assertTrue(first.awaitsHandback)
+        assertTrue(supervisor.retrying)
+        assertNull(memory.blocked(direct))
+
+        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+        assertFalse(supervisor.retrying)
+
+        supervisor.newStream()
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = clockErr) }
+        assertFalse(second.retrySame)
+        assertFalse(supervisor.retrying)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+        assertEquals(BitPerfectDriver.ANDROID_MIXER, openUsb())
+    }
+
+    @Test fun openCannotOpenAfterRetuneStaysTransientInsteadOfStallBan() {
+        val retune = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.RETUNE_FAILED,
+            awaitsHandback = true,
+            retrySame = true,
+        )
+        val cannotOpen = BitPerfectTransportException(
+            com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport.CANNOT_OPEN_MESSAGE,
+            kind = FailureKind.IO,
+            awaitsHandback = true,
+        )
+        assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = retune) }
+        val second = assertThrows(BitPerfectTransportException::class.java) { openUsb(refuse = cannotOpen) }
+        assertFalse(second.retrySame)
+        assertEquals(SkipReason.FAILED, memory.blocked(direct))
+    }
+
     @Test fun physicalDisconnectStopsImmediatelyAndNeverStacksRouteRetry() {
         // Physically unplugged (disconnected = true, mayRetry = false): returns false at once,
         // even though Android mixer is still in the pre-unplug plan.
