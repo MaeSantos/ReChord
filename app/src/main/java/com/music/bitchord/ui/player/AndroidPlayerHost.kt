@@ -30,6 +30,7 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -39,6 +40,7 @@ import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.AutoMixVisualFeed
+import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
@@ -93,6 +95,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         com.music.bitchord.playback.audio.PosterSpectrumTap.readBass()
 
     override val lyricsAutoSync get() = autoSyncEngine.state
+
+    override val stopAfterCurrentTrack: StateFlow<Boolean> get() = SleepTimer.afterTrack
+
+    override val stopAfterTrack: StateFlow<StopAfterTrack?> get() = SleepTimer.stopAfterTrack
+
+    override fun cancelStopAfterTrack() = SleepTimer.cancel()
 
     override fun startLyricsAutoSync(
         songId: String,

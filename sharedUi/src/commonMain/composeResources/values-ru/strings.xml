@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">Применяется ко всем трекам, не заменяя настройки отдельных треков</string>
     <string name="lyrics_offset_global_combined">Все треки %1$s · Итого %2$s</string>
     <string name="lyrics_offset_song_combined">Этот трек %1$s · Итого %2$s</string>
+    <string name="stop_after_badge">Стоп после</string>
+    <string name="stopping_after_this_song">Остановка после этого трека</string>
+    <string name="stopping_after_track">Остановка после %1$s</string>
+    <string name="cancel_stop_after">Отменить остановку после трека</string>
 </resources>

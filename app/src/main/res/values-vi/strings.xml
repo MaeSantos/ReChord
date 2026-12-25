@@ -2035,4 +2035,7 @@
     <string name="qobuz_webview_unavailable">Android WebView không khả dụng trên thiết bị này. Hãy đóng màn hình này và đăng nhập bằng Auth Token.</string>
     <string name="native_aspect_cover_art">Tỷ lệ khung hình gốc của ảnh bìa</string>
     <string name="native_aspect_cover_art_subtitle">Hiển thị ảnh bìa không vuông theo đúng tỷ lệ gốc thay vì cắt thành hình vuông</string>
+    <string name="stop_after_this_track">Dừng sau bài này</string>
+    <string name="cancel_stop_after_track">Hủy dừng sau bài hát</string>
+    <string name="after_selected_track">Sau %1$s</string>
 </resources>

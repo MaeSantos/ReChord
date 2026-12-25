@@ -2128,4 +2128,7 @@
     <string name="qobuz_webview_unavailable">इस डिवाइस पर Android WebView उपलब्ध नहीं है। इस स्क्रीन को बंद करें और इसके बजाय Auth Token से साइन इन करें।</string>
     <string name="native_aspect_cover_art">मूल कवर आस्पेक्ट रेशियो</string>
     <string name="native_aspect_cover_art_subtitle">गैर-वर्गाकार आर्टवर्क को चौकोर काटने के बजाय उसके मूल आकार में फिट करता है</string>
+    <string name="stop_after_this_track">इस ट्रैक के बाद रोकें</string>
+    <string name="cancel_stop_after_track">ट्रैक के बाद रोकना रद्द करें</string>
+    <string name="after_selected_track">%1$s के बाद</string>
 </resources>

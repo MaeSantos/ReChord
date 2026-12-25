@@ -15,6 +15,7 @@ import com.music.bitchord.playback.LastPlayed
 import com.music.bitchord.playback.PartyPersonalQueueStash
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.QueueWindow
+import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.beginRadioQueue
 import com.music.bitchord.playback.canonicalIndex
 import com.music.bitchord.playback.contextCycleId
@@ -33,6 +34,14 @@ import kotlinx.coroutines.withContext
 
 /** Serialize only the bounded window needed for a future cold-start resume. */
 internal fun SessionQueue.saveQueueSnapshot(player: ExoPlayer) {
+    if (SleepTimer.stopAfterTrack.value != null) {
+        SleepTimer.reconcileQueue(
+            (0 until player.mediaItemCount).asSequence().map { i ->
+                val item = player.getMediaItemAt(i)
+                item.mediaId to item.queueEntryId
+            },
+        )
+    }
     if (ListenTogether.state.value.inParty) return
     if (player.mediaItemCount == 0) {
         if (initialRestorePending) return

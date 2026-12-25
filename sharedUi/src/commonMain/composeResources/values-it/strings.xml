@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">Si applica a tutti i brani senza sostituire le regolazioni per singolo brano</string>
     <string name="lyrics_offset_global_combined">Tutti i brani %1$s · Totale %2$s</string>
     <string name="lyrics_offset_song_combined">Questo brano %1$s · Totale %2$s</string>
+    <string name="stop_after_badge">Stop dopo</string>
+    <string name="stopping_after_this_song">Interruzione dopo questo brano</string>
+    <string name="stopping_after_track">Interruzione dopo %1$s</string>
+    <string name="cancel_stop_after">Annulla interruzione dopo il brano</string>
 </resources>

@@ -2180,4 +2180,7 @@
     <string name="qobuz_webview_unavailable">Android WebView недоступен на этом устройстве. Закройте этот экран и войдите с помощью токена авторизации.</string>
     <string name="native_aspect_cover_art">Исходные пропорции обложки</string>
     <string name="native_aspect_cover_art_subtitle">Показывает неквадратные обложки в их исходных пропорциях вместо обрезки в квадрат</string>
+    <string name="stop_after_this_track">Остановить после этого трека</string>
+    <string name="cancel_stop_after_track">Отменить остановку после трека</string>
+    <string name="after_selected_track">После %1$s</string>
 </resources>

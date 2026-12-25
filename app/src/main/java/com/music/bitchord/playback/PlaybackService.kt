@@ -1201,7 +1201,7 @@ class PlaybackService : MediaLibraryService() {
             // session is currently pointed at.
             val exoPlayer = player ?: return
             if (state == Player.STATE_ENDED) {
-                if (SleepTimer.afterTrack.value) exoPlayer.pause()
+                if (SleepTimer.hasTrackStop) exoPlayer.pause()
                 SleepTimer.cancel()
                 // The queue ran dry, so no transition will ever close the last
                 // track out. Without this its history entry keeps whatever

@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">Aplica a todas as músicas sem substituir os ajustes individuais</string>
     <string name="lyrics_offset_global_combined">Todas %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">Esta música %1$s · Total %2$s</string>
+    <string name="stop_after_badge">Parar após</string>
+    <string name="stopping_after_this_song">Parando após esta música</string>
+    <string name="stopping_after_track">Parando após %1$s</string>
+    <string name="cancel_stop_after">Cancelar parada após a faixa</string>
 </resources>

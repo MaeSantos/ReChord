@@ -2095,4 +2095,7 @@
     <string name="qobuz_webview_unavailable">此设备无法使用 Android WebView。请关闭此页面并改用认证令牌登录。</string>
     <string name="native_aspect_cover_art">原始封面比例</string>
     <string name="native_aspect_cover_art_subtitle">按非方形封面的原始比例显示，而非裁剪为正方形</string>
+    <string name="stop_after_this_track">在此曲目后停止</string>
+    <string name="cancel_stop_after_track">取消曲目后停止</string>
+    <string name="after_selected_track">在 %1$s 之后</string>
 </resources>

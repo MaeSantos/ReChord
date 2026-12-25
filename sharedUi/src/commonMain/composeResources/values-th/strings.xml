@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">ใช้กับทุกเพลงโดยไม่แทนที่การปรับเฉพาะเพลง</string>
     <string name="lyrics_offset_global_combined">ทุกเพลง %1$s · รวม %2$s</string>
     <string name="lyrics_offset_song_combined">เพลงนี้ %1$s · รวม %2$s</string>
+    <string name="stop_after_badge">หยุดหลังเพลงนี้</string>
+    <string name="stopping_after_this_song">จะหยุดหลังเพลงนี้</string>
+    <string name="stopping_after_track">จะหยุดหลัง %1$s</string>
+    <string name="cancel_stop_after">ยกเลิกการหยุดหลังเพลง</string>
 </resources>

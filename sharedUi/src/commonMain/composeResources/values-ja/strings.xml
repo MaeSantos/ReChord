@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">曲ごとの調整を保持したまま、すべての曲に適用されます</string>
     <string name="lyrics_offset_global_combined">すべての曲 %1$s · 合計 %2$s</string>
     <string name="lyrics_offset_song_combined">この曲 %1$s · 合計 %2$s</string>
+    <string name="stop_after_badge">この後停止</string>
+    <string name="stopping_after_this_song">この曲の後に停止します</string>
+    <string name="stopping_after_track">%1$s の後に停止します</string>
+    <string name="cancel_stop_after">曲後の停止をキャンセル</string>
 </resources>

@@ -368,4 +368,8 @@
     <string name="lyrics_offset_global_description">Applies to all songs without replacing per-song adjustments</string>
     <string name="lyrics_offset_global_combined">All songs %1$s · Total %2$s</string>
     <string name="lyrics_offset_song_combined">This song %1$s · Total %2$s</string>
+    <string name="stop_after_badge">Stop after</string>
+    <string name="stopping_after_this_song">Stopping after this song</string>
+    <string name="stopping_after_track">Stopping after %1$s</string>
+    <string name="cancel_stop_after">Cancel stop after track</string>
 </resources>

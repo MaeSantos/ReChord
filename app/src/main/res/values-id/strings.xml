@@ -2095,4 +2095,7 @@
     <string name="qobuz_webview_unavailable">Android WebView tidak tersedia di perangkat ini. Tutup layar ini dan masuk menggunakan Auth Token.</string>
     <string name="native_aspect_cover_art">Rasio aspek sampul asli</string>
     <string name="native_aspect_cover_art_subtitle">Menyesuaikan sampul non-persegi ke bentuk aslinya alih-alih memotongnya menjadi persegi</string>
+    <string name="stop_after_this_track">Berhenti setelah lagu ini</string>
+    <string name="cancel_stop_after_track">Batalkan berhenti setelah lagu</string>
+    <string name="after_selected_track">Setelah %1$s</string>
 </resources>

@@ -2085,4 +2085,7 @@
     <string name="qobuz_webview_unavailable">Bu cihazda Android WebView kullanılamıyor. Bu ekranı kapatın ve bunun yerine Auth Token ile oturum açın.</string>
     <string name="native_aspect_cover_art">Orijinal kapak en-boy oranı</string>
     <string name="native_aspect_cover_art_subtitle">Kare olmayan kapakları kareye kırpmak yerine orijinal oranında sığdırır</string>
+    <string name="stop_after_this_track">Bu parçadan sonra durdur</string>
+    <string name="cancel_stop_after_track">Parçadan sonra durdurmayı iptal et</string>
+    <string name="after_selected_track">%1$s sonrası</string>
 </resources>

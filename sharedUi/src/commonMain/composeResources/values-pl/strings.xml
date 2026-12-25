@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">Dotyczy wszystkich utworów bez zastępowania ustawień dla pojedynczego utworu</string>
     <string name="lyrics_offset_global_combined">Wszystkie %1$s · Razem %2$s</string>
     <string name="lyrics_offset_song_combined">Ten utwór %1$s · Razem %2$s</string>
+    <string name="stop_after_badge">Stop po</string>
+    <string name="stopping_after_this_song">Zatrzyma się po tym utworze</string>
+    <string name="stopping_after_track">Zatrzyma się po %1$s</string>
+    <string name="cancel_stop_after">Anuluj zatrzymanie po utworze</string>
 </resources>

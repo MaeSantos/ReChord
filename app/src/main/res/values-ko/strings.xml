@@ -1975,4 +1975,7 @@
     <string name="qobuz_webview_unavailable">이 기기에서는 Android WebView를 사용할 수 없습니다. 이 화면을 닫고 인증 토큰으로 로그인하세요.</string>
     <string name="native_aspect_cover_art">원본 앨범 아트 비율</string>
     <string name="native_aspect_cover_art_subtitle">정사각형이 아닌 커버를 정사각형으로 자르지 않고 원본 비율에 맞게 표시합니다</string>
+    <string name="stop_after_this_track">이 트랙 후 재생 중지</string>
+    <string name="cancel_stop_after_track">트랙 후 중지 취소</string>
+    <string name="after_selected_track">%1$s 후</string>
 </resources>

@@ -10,6 +10,7 @@ import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -118,6 +119,15 @@ interface PlayerHost {
 
     /** Live status of the one-tap Lyrics Auto-Sync engine. */
     val lyricsAutoSync: StateFlow<LyricsAutoSyncState> get() = DefaultLyricsAutoSync
+
+    /** True when playback is armed to stop after the currently playing track. */
+    val stopAfterCurrentTrack: StateFlow<Boolean> get() = DefaultFalse
+
+    /** Specific queue track armed as the playback stopping point, or null when unset. */
+    val stopAfterTrack: StateFlow<StopAfterTrack?> get() = DefaultNullStopAfterTrack
+
+    /** Cancels any active stop-after-track timer. */
+    fun cancelStopAfterTrack() = Unit
 
     /** Starts listening to the playing song's vocals to compute the best per-song lyrics offset. */
     fun startLyricsAutoSync(
@@ -265,6 +275,7 @@ internal fun MusicVideoSurface(
 ) = PlayerPlatform.host.MusicVideo(videoId, fit, onRenderedChanged, modifier)
 
 private val NoWatch = MutableStateFlow(WatchOutputUi())
+private val DefaultNullStopAfterTrack = MutableStateFlow<StopAfterTrack?>(null)
 
 /** What the output drawer needs to draw the watch's row. */
 data class WatchOutputUi(

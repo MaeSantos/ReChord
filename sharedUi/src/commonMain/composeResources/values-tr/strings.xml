@@ -279,4 +279,8 @@
     <string name="lyrics_offset_global_description">Şarkıya özel ayarları değiştirmeden tüm şarkılara uygulanır</string>
     <string name="lyrics_offset_global_combined">Tüm şarkılar %1$s · Toplam %2$s</string>
     <string name="lyrics_offset_song_combined">Bu şarkı %1$s · Toplam %2$s</string>
+    <string name="stop_after_badge">Sonra dur</string>
+    <string name="stopping_after_this_song">Bu şarkıdan sonra duracak</string>
+    <string name="stopping_after_track">%1$s sonrası duracak</string>
+    <string name="cancel_stop_after">Parçadan sonra durdurmayı iptal et</string>
 </resources>

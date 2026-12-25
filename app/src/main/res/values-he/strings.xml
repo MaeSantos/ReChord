@@ -2133,4 +2133,7 @@
     <string name="qobuz_webview_unavailable">Android WebView אינו זמין במכשיר זה. סגור מסך זה והתחבר באמצעות אסימון אימות במקום זאת.</string>
     <string name="native_aspect_cover_art">יחס גובה-רוחב מקורי של העטיפה</string>
     <string name="native_aspect_cover_art_subtitle">מתאים עטיפות לא מרובעות לצורתן המקורית במקום לחתוך לריבוע</string>
+    <string name="stop_after_this_track">עצור אחרי הרצועה הזו</string>
+    <string name="cancel_stop_after_track">בטל עצירה אחרי הרצועה</string>
+    <string name="after_selected_track">אחרי %1$s</string>
 </resources>
