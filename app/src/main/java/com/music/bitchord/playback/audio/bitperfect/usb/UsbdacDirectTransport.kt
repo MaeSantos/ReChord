@@ -148,10 +148,6 @@ internal class UsbdacDirectTransport private constructor(
             1f
         }
 
-    /** If non-null, override DAC volume to this fraction before closing with HandBack.KEEP. */
-    @Volatile
-    var releaseLevel: Float? = null
-
     private val openedAtMs: Long = SystemClock.elapsedRealtime()
     override val streamElapsedMs: Long
         get() = (SystemClock.elapsedRealtime() - openedAtMs).coerceAtLeast(0L)
@@ -565,7 +561,6 @@ internal class UsbdacDirectTransport private constructor(
             eventScope.cancel()
             throw error
         }
-        opened.releaseLevel = releaseLevel
         // Ownership of `session` transferred to the new transport instance.
         closed = true
         parked = false
@@ -588,17 +583,18 @@ internal class UsbdacDirectTransport private constructor(
         val handBack = if (detached || session.state.value == DacState.LOST) {
             HandBack.KEEP
         } else {
-            val safeRelease = releaseLevel
             val vol = session.volume
-            if (safeRelease != null && vol != null && vol.available) {
-                runCatching {
-                    val targetDb = DacVolume.dbOf(
-                        UsbdacSessionHost.snapshotOf(vol) ?: return@runCatching,
-                        safeRelease,
-                    )
-                    vol.applyInitialHandoff(targetDb, muted = false)
-                }
-                HandBack.KEEP
+            if (vol != null && vol.available) {
+                val openedUnity = runCatching {
+                    val snap = UsbdacSessionHost.snapshotOf(vol) ?: return@runCatching false
+                    if (!snap.minDb.isFinite() || !snap.maxDb.isFinite() || snap.maxDb < snap.minDb) {
+                        return@runCatching false
+                    }
+                    val targetDb = handBackUnityDb(snap)
+                    val applied = vol.applyInitialHandoff(targetDb, muted = false)
+                    isHandBackUnityConfirmed(snap, targetDb, applied.db, vol.hasMute, applied.muted)
+                }.getOrDefault(false)
+                if (openedUnity) HandBack.KEEP else HandBack.RESTORE_ORIGINAL
             } else {
                 HandBack.RESTORE_ORIGINAL
             }
@@ -770,6 +766,31 @@ internal class UsbdacDirectTransport private constructor(
 
         internal fun isSupportedPcmEncoding(encoding: StreamEncoding): Boolean =
             encoding == StreamEncoding.PCM || encoding == StreamEncoding.PCM_FLOAT32
+
+        /**
+         * Unity hardware hand-back level for Android when Direct USB closes: 0.0 dB
+         * (never positive boost above 0 dB), clamped inside the DAC's supported range.
+         */
+        internal fun handBackUnityDb(snap: HardwareVolumeSnapshot): Double =
+            minOf(snap.maxDb, 0.0).coerceAtLeast(snap.minDb)
+
+        /**
+         * Verifies that [dev.usbdac.DacVolume.applyInitialHandoff] actually reached [targetDb]
+         * (within one DAC step or 1 dB rounding tolerance) and left hardware mute cleared.
+         */
+        internal fun isHandBackUnityConfirmed(
+            snap: HardwareVolumeSnapshot,
+            targetDb: Double,
+            appliedDb: Double,
+            hasMute: Boolean,
+            appliedMuted: Boolean?,
+        ): Boolean {
+            if (!appliedDb.isFinite() || !targetDb.isFinite()) return false
+            val tolerance = maxOf(snap.stepDb.takeIf(Double::isFinite) ?: 0.0, 1.0)
+            if (appliedDb < targetDb - tolerance) return false
+            if (hasMute && appliedMuted == true) return false
+            return true
+        }
 
         internal fun safeRestoreDb(
             snap: HardwareVolumeSnapshot,

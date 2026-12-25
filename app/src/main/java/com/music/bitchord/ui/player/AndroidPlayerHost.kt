@@ -505,14 +505,12 @@ private class CastAwareVolume(
         CastController.volume,
         CastController.state.map { it.casting },
         WearBridge.watchOutput,
-        // The DAC's own level, else the loudness being held while Android will not lower its volume.
-        combine(DacVolume.level, BitPerfectOutput.guardedMediaLevel) { dac, held -> dac ?: held },
+        DacVolume.level,
     ) { phone, receiver, casting, watch, dac ->
         when {
             casting -> receiver
             watch.active -> watch.volume
-            // Direct USB: the music stream no longer reaches the DAC, so its
-            // own hardware volume is the only one that means anything.
+            // Direct USB / Android 14+ bit-perfect mixer: ReChord owns the volume.
             dac != null -> dac
             else -> phone
         }
@@ -524,7 +522,6 @@ private class CastAwareVolume(
             CastController.state.value.casting -> CastController.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
-            BitPerfectOutput.adjustGuardedMediaLevel(level) -> Unit
             else -> system.set(level)
         }
     }

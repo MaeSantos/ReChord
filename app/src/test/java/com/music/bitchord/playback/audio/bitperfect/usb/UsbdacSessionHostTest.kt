@@ -837,4 +837,43 @@ class UsbdacSessionHostTest {
             UsbdacDirectTransport.orderExactPcmDepths(available, sourceBits = 16, preferWiderContainer = true, preferredDepth = null),
         )
     }
+
+    @Test
+    fun handBackUnityDbOpensHardwareToZeroDbWithoutPositiveBoost() {
+        // Standard negative-to-zero DAC opens to 0.0 dB unity.
+        assertEquals(
+            0.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0)),
+            1e-6,
+        )
+        // Positive-boost DAC caps at 0.0 dB unity (no digital/analog boost into clipping).
+        assertEquals(
+            0.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = 6.0)),
+            1e-6,
+        )
+        // Sub-zero maximum DAC opens to its full maxDb.
+        assertEquals(
+            -1.5,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = -1.5)),
+            1e-6,
+        )
+        // Positive-only range clamps cleanly inside [minDb, maxDb].
+        assertEquals(
+            1.0,
+            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = 1.0, maxDb = 12.0)),
+            1e-6,
+        )
+    }
+
+    @Test
+    fun handBackUnityConfirmedChecksReadbackToleranceAndUnmute() {
+        val snap = HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0, stepDb = 0.5, hasMute = true)
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = false))
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -0.5, hasMute = true, appliedMuted = false))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -12.0, hasMute = true, appliedMuted = false))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
+        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
+        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
+    }
 }
