@@ -130,8 +130,10 @@ class BitPerfectAudioSinkTest {
 
         /** Candidates left on the ladder after the one now open. */
         var remainingCandidates = 0
+        var recoverCalls = 0
         val recovered = mutableListOf<TransportFailure>()
         override fun recover(transport: BitPerfectTransport, reason: TransportFailure, requester: Any): Boolean {
+            recoverCalls++
             if (remainingCandidates == 0) return false
             remainingCandidates--
             recovered += reason
@@ -1969,6 +1971,25 @@ class BitPerfectAudioSinkTest {
         assertTrue(transport.playing)
         assertEquals(1, outputs.opened.size)
         assertFalse(transport.released)
+    }
+
+    @Test
+    fun finalRecoveryDeclineIsOnlyReportedOnceAcrossRepeatedTicks() {
+        val outputs = FakeOutputs().apply {
+            driver = BitPerfectDriver.USB_DIRECT
+            remainingCandidates = 0
+        }
+        val sink = BitPerfectAudioSink(outputs)
+        sink.configure(config(format()))
+        sink.play()
+        assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+        val transport = outputs.opened.single()
+        transport.fault = TransportFailure(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
+
+        sink.tick()
+        sink.tick()
+        assertNotNull(sink.pendingFailure())
+        assertEquals(1, outputs.recoverCalls)
     }
 }
 

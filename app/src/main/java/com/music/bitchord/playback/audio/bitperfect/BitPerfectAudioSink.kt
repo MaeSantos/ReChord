@@ -397,7 +397,10 @@ internal class BitPerfectAudioSink(
         val active = transport ?: return
         if (handingOff || failureIsFinal) return
         val since = failingSinceMs ?: clock().also { failingSinceMs = it }
-        if (!outputs.recover(active, reason, this)) return
+        if (!outputs.recover(active, reason, this)) {
+            failureIsFinal = true
+            return
+        }
         if (playing && clock() - since >= FAILOVER_LIMIT_MS) {
             // Bit-perfect has been trying long enough: normal output plays the rest.
             Log.w(TAG, "${active.driver.label} failed; no time left for another output")

@@ -1217,6 +1217,7 @@ internal object BitPerfectOutput {
     private var openingRequester: Any? = null
     private var openCancelledByRelease = false
     @Volatile private var active: BitPerfectTransport? = null
+    private var activeAdvancingGeneration: Long = -1L
 
     private val handback = UsbHandback { android.os.SystemClock.elapsedRealtime() }.apply {
         onLimit = { waitedMs ->
@@ -2231,13 +2232,22 @@ internal object BitPerfectOutput {
             reopen.policyReopenDirect = direct
             return true
         }
-        if (reason.kind == FailureKind.ROUTE_CHANGED) {
-            val usbStillAttached = appContextForApprovals
-                ?.let(UsbDirectDevices::manager)
-                ?.let(UsbDirectDevices::audioDevice) != null
+        val usbAttached = usbDirectAttached()
+        val playedAudio = activeAdvancingGeneration == transport.generation
+        val dacOutput = transport is UsbdacDirectTransport || leadTarget?.first === transport
+        val mayRetry = dacOutput &&
+            usbAttached &&
+            (!reason.disconnected || playedAudio)
+        // Without the DAC (or after a 0-frame disconnect death), do not retry: pause cleanly.
+        val more = supervisor.recordFailure(
+            kind = reason.kind,
+            mayRetry = mayRetry,
+            disconnected = reason.disconnected,
+        )
+        if (reason.kind == FailureKind.ROUTE_CHANGED && (more || !reason.disconnected)) {
             // A DAC that is re-enumerating comes back as an Android output shortly.
             // Only for the DAC's own outputs: a wired jack's route loss has no wait.
-            if (usbStillAttached && leadTarget?.first === transport) {
+            if (usbAttached && leadTarget?.first === transport) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
                 reopen.androidPollAtMs = now + AndroidWarmup.POLL_MS
@@ -2246,8 +2256,6 @@ internal object BitPerfectOutput {
                 }
             }
         }
-        // Without the DAC there is nothing to retry: the ladder moves on as before.
-        val more = supervisor.recordFailure(reason.kind, mayRetry = transport is UsbdacDirectTransport && usbDirectAttached())
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             "output failed while playing: ${transport.driver.name} kind=${reason.kind.name}, " +
                 "code=${OutputDiagnostics.sanitize(reason.message, 64)}, retry=${if (supervisor.retrying) "yes" else "no"}, " +
@@ -2405,6 +2413,10 @@ internal object BitPerfectOutput {
         )
         val audio = context.getSystemService(AudioManager::class.java) ?: return
         val plan = plan(context, routingInputs(context, audio, format))
+        // Only record unsupported after Android had sufficient warmup time to advertise profiles.
+        if (waited >= MIN_UNSUPPORTED_WARMUP_MS || androidWarmupSince()?.let { it >= AndroidWarmup.WINDOW_MS } == true) {
+            recordAndroidSupportFact(context, audio, plan)
+        }
         if (plan.candidates.isEmpty() && plan.mode != BitPerfectMode.OFF) {
             recordNormalWithDac(context, audio, "no output of the plan can open", plan, format)
         }
@@ -2574,6 +2586,9 @@ internal object BitPerfectOutput {
                 }
             } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
+                if (error.message == UsbdacDirectTransport.TRANSFER_FAILED && !retrying) {
+                    reopen.directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
+                }
                 synchronized(this) { forgetMediaVolume() }
             }
             if (error.message == "volume_unavailable") {
@@ -2731,7 +2746,9 @@ internal object BitPerfectOutput {
      */
     @Synchronized
     private fun onTransportAdvancing(context: Context, transport: BitPerfectTransport) {
-        if (active !== transport || transport.driver != BitPerfectDriver.DIRECT_PCM ||
+        if (active !== transport) return
+        activeAdvancingGeneration = transport.generation
+        if (transport.driver != BitPerfectDriver.DIRECT_PCM ||
             !mediaGuard.engaged || mediaGuardUserAdjusted
         ) return
         val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
@@ -3068,6 +3085,7 @@ internal object BitPerfectOutput {
     }
 
     private const val MAX_DIRECT_MIXER_WARMUP_RETRIES = 3
+    private const val MIN_UNSUPPORTED_WARMUP_MS = 1_500L
     private const val GUARD_RELEASE_THRESHOLD = 0.99f
     private const val GUARD_KEY_STEP = 0.05f
 

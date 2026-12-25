@@ -752,6 +752,7 @@ internal object UsbdacSessionHost {
             DacErrorCode.BUSY, DacErrorCode.EXCLUSIVE_UNAVAILABLE -> UsbdacDirectTransport.CLOSING_MESSAGE
             DacErrorCode.OPEN_FAILED, DacErrorCode.CLAIM -> UsbdacDirectTransport.CANNOT_OPEN_MESSAGE
             DacErrorCode.UNSUPPORTED -> UsbdacDirectTransport.RATE_NOT_OFFERED
+            DacErrorCode.TRANSFER -> UsbdacDirectTransport.TRANSFER_FAILED
             else -> error.code.name.lowercase()
         }
         return BitPerfectTransportException(

@@ -744,6 +744,7 @@ internal class UsbdacDirectTransport private constructor(
         const val CANNOT_OPEN_MESSAGE = "usb_open_failed"
         const val RATE_NOT_OFFERED = "rate_not_offered"
         const val RETUNE_FAILED = "usb_retune_failed"
+        const val TRANSFER_FAILED = "transfer"
 
         internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean {
             if (count < 3L) return false
