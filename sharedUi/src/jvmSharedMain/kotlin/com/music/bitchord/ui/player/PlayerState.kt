@@ -478,9 +478,25 @@ internal fun rememberPlayerVolume(): PlayerVolume {
     val system = PlayerPlatform.host.volume
     val scope = rememberCoroutineScope()
     val volume = remember(system) { PlayerVolume(system, scope) }
-    // Hardware volume keys and the system panel change the level behind our
-    // back; the host follows them, and so does the bar.
+    // Hardware volume keys, Bluetooth earbuds, and the system panel change the
+    // level behind our back; the host follows them, and so does the bar.
     val systemVolume by system.level.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    // Refresh when opening the player and whenever returning from background or
+    // screen-off (where Android 14+ App Freezer may drop background broadcasts).
+    LaunchedEffect(system) {
+        if (!volume.dragging) system.refresh()
+    }
+    DisposableEffect(lifecycle, system) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !volume.dragging) {
+                system.refresh()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     // Glide to the level the system reports, but never fight the finger — a
     // drag writes the level, which calls straight back through here.
