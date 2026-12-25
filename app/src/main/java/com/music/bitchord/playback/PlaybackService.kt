@@ -50,6 +50,7 @@ import com.music.bitchord.playback.output.OutputRouter
 import com.music.bitchord.playback.output.BluetoothLossGuard
 import com.music.bitchord.playback.output.OutputTriggers
 import com.music.bitchord.playback.output.PlayerRebuilder
+import com.music.bitchord.playback.output.RebuildAudioFocusBridge
 import com.music.bitchord.playback.recovery.checkDirectManifestReopen
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
@@ -308,6 +309,8 @@ class PlaybackService : MediaLibraryService() {
         audioErrorRecovery.reset()
     }
 
+    private val rebuildFocusBridge = RebuildAudioFocusBridge()
+
     private val playerRebuilder: PlayerRebuilder<ExoPlayer, MediaItem> by lazy { PlayerRebuilder(rebuildHost) }
 
     private val outputHost = object : OutputCoordinator.Host {
@@ -329,7 +332,11 @@ class PlaybackService : MediaLibraryService() {
             player?.takeIf(::stoppedByOutput)?.prepare()
         }
 
-        override suspend fun rebuild() = playerRebuilder.rebuild()
+        override suspend fun rebuild() = try {
+            playerRebuilder.rebuild()
+        } finally {
+            rebuildFocusBridge.release(audioManager)
+        }
 
         override fun onFailure(error: Exception) {
             AppDiagnostics.record("Output change failed", error)
@@ -2169,6 +2176,7 @@ class PlaybackService : MediaLibraryService() {
         )
 
         override fun detach(player: ExoPlayer) {
+            if (player.playWhenReady) rebuildFocusBridge.acquire(audioManager)
             player.playWhenReady = false
             crossfade?.release()
             player.removeListener(playbackListener)
@@ -2257,6 +2265,7 @@ class PlaybackService : MediaLibraryService() {
         override fun start(player: ExoPlayer, playWhenReady: Boolean) {
             player.playWhenReady = playWhenReady
             if (player.mediaItemCount > 0) player.prepare()
+            rebuildFocusBridge.release(audioManager)
             TrackLog.i(
                 "AUDIO_OUT",
                 "live output switch: ${if (configuredFloatOutput) "PCM_FLOAT" else "PCM_16BIT"}",
@@ -2451,6 +2460,7 @@ class PlaybackService : MediaLibraryService() {
         spare?.let(::releaseBufferedPlayer)
         spare = null
         rebuildHost.releaseOld()
+        rebuildFocusBridge.release(audioManager)
         qualityCheckPlayer?.let(::releaseBufferedPlayer)
         AudioOutputStatus.reset()
         NerdStats.forgetLastSession()

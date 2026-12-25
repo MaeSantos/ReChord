@@ -187,7 +187,7 @@ internal object BitPerfectOutput {
     const val DIRECT_ROUTED_TO_MIXER = "direct_routed_to_mixer"
     private const val MAX_RATE_ATTEMPTS = 3
     /** How long a stopped Direct USB stream may wait for the next one. */
-    private const val PARK_MS = 5_000L
+    private const val PARK_MS = 15_000L
     private const val WIRED_ATTACHMENT = "wired:"
     private const val ANDROID_USB_ATTACHMENT = RouteMemory.ANDROID_ATTACHMENT
 
@@ -2719,8 +2719,16 @@ internal object BitPerfectOutput {
                 preferWiderContainer = retrying,
                 preferredDepth = preferredDepth,
             ).also { direct ->
+                val mfr = runCatching { device.manufacturerName }.getOrNull()
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { " mfr=${OutputDiagnostics.sanitize(it, 24)}" }
+                    .orEmpty()
+                val prod = runCatching { device.productName }.getOrNull()
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { " prod=${OutputDiagnostics.sanitize(it, 24)}" }
+                    .orEmpty()
                 com.music.bitchord.data.AppDiagnostics.updateUsbOpen(
-                    "path=${if (retrying) "retry" else "fresh"} usb=${direct.usbIds} ${direct.setupLabel}",
+                    "path=${if (retrying) "retry" else "fresh"} usb=${direct.usbIds}$mfr$prod ${direct.setupLabel}",
                 )
                 persistUsbCapabilities(
                     context = context,
@@ -3228,16 +3236,25 @@ internal object BitPerfectOutput {
         UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.let(::usbDacId)
 
     private fun resolveUsbOptions(context: Context, device: UsbDevice? = null): UsbdacSessionOptions {
-        val id = device?.let(::usbDacId) ?: attachedDirectDac(context)
+        val resolvedDevice = device ?: UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+        val id = resolvedDevice?.let(::usbDacId)
         val memory = dacMemory(context)
+        val compatibilityMode = id?.let { memory.compatibilityMode(it, AppSettings.usbCompatibilityMode.value) }
+            ?: AppSettings.usbCompatibilityMode.value
+        val knownNoHardwareVolume = resolvedDevice?.let { dev ->
+            val key = "$USB_HW_VOL_PREFIX${deviceKey(dev)}"
+            val capPrefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+            capPrefs.contains(key) && !capPrefs.getBoolean(key, true)
+        } == true
         return UsbdacSessionOptions(
             dsdMode = id?.let { memory.dsdMode(it, AppSettings.usbDsdMode.value) } ?: AppSettings.usbDsdMode.value,
-            compatibilityMode = id?.let { memory.compatibilityMode(it, AppSettings.usbCompatibilityMode.value) }
-                ?: AppSettings.usbCompatibilityMode.value,
+            compatibilityMode = compatibilityMode,
             strictClockVerification = id?.let { memory.strictClockVerification(it, AppSettings.usbStrictClockVerification.value) }
                 ?: AppSettings.usbStrictClockVerification.value,
             bufferProfile = id?.let { memory.bufferProfile(it, AppSettings.usbBufferProfile.value) }
                 ?: AppSettings.usbBufferProfile.value,
+            preserveFixedStartupVolume = knownNoHardwareVolume,
+            quirkOverrides = resolvedDevice?.let { UsbdacSessionHost.quirkOverridesFor(it, compatibilityMode) }.orEmpty(),
             captureFeedbackTrace = true,
         )
     }

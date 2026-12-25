@@ -18,6 +18,7 @@ import dev.usbdac.ClockReadbackPolicy
 import dev.usbdac.DacCapabilities
 import dev.usbdac.DacErrorCode
 import dev.usbdac.DacException
+import dev.usbdac.DacQuirk
 import dev.usbdac.HandBack
 import dev.usbdac.LinkSpeed
 import dev.usbdac.Pacing
@@ -875,5 +876,71 @@ class UsbdacSessionHostTest {
         assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
         assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
         assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
+    }
+
+    @Test
+    fun quirkOverridesForAppliesInterfaceAndControlDelaysFor05ac110b() {
+        val jkyStandard = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x05ac,
+            productId = 0x110b,
+            manufacturerName = "JKY Technology",
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+        )
+        assertEquals(1, jkyStandard.size)
+        assertEquals(0x05ac, jkyStandard.single().vendorId)
+        assertEquals(0x110b, jkyStandard.single().productId)
+        assertEquals(
+            listOf(
+                DacQuirk.InterfaceDelayMs(50L),
+                DacQuirk.ControlMessageDelayUs(5_000L),
+                DacQuirk.SetInterfaceFirst,
+            ),
+            jkyStandard.single().quirks,
+        )
+
+        val extended05ac = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x05ac,
+            productId = 0x110b,
+            manufacturerName = "Apple Inc.",
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertEquals(1, extended05ac.size)
+
+        val standardApple = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x05ac,
+            productId = 0x110b,
+            manufacturerName = "Apple Inc.",
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+        )
+        assertTrue(standardApple.isEmpty())
+
+        val otherDac = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x35d8,
+            productId = 0x011d,
+            manufacturerName = "Generic",
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertTrue(otherDac.isEmpty())
+    }
+
+    @Test
+    fun buildConfigKeepsStartupVolumeOnlyForKnownFixedVolumeDacs() {
+        val defaultConfig = UsbdacSessionHost.buildConfig(UsbdacSessionOptions())
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), defaultConfig.startupVolume)
+
+        val unknownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = false),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), unknownFixedAllowed.startupVolume)
+
+        val knownFixedStillRequired = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = true, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), knownFixedStillRequired.startupVolume)
+
+        val knownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Keep, knownFixedAllowed.startupVolume)
     }
 }

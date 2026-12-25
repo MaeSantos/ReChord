@@ -29,10 +29,12 @@ import dev.usbdac.DacErrorCode
 import dev.usbdac.DacException
 import dev.usbdac.DacPlaybackOpenException
 import dev.usbdac.DacPlaybackPreparation
+import dev.usbdac.DacQuirk
 import dev.usbdac.DacSession
 import dev.usbdac.HandBack
 import dev.usbdac.PendingUsbConfigurationRestore
 import dev.usbdac.PlaybackConfigurationFallback
+import dev.usbdac.QuirkOverride
 import dev.usbdac.QuirkPolicy
 import dev.usbdac.RateRange
 import dev.usbdac.StartupVolume
@@ -375,6 +377,8 @@ internal data class UsbdacSessionOptions(
     val strictClockVerification: Boolean = false,
     val bufferProfile: UsbBufferProfile = UsbBufferProfile.BALANCED,
     val requireHardwareVolume: Boolean = true,
+    val preserveFixedStartupVolume: Boolean = false,
+    val quirkOverrides: List<QuirkOverride> = emptyList(),
     val captureFeedbackTrace: Boolean = true,
 )
 
@@ -730,6 +734,46 @@ internal object UsbdacSessionHost {
         return runCatching { UsbDac.nativeVersion }.getOrNull()?.takeIf(String::isNotBlank)
     }
 
+    /**
+     * Supplies targeted [QuirkOverride] entries for USB DACs omitted from `usbdac-core`'s
+     * VID/PID-only table due to manufacturer string disambiguation (e.g. `05ac:110b` shared
+     * by Apple EarPods USB-C and JKY Technology Q2A dongles).
+     */
+    fun quirkOverridesFor(
+        device: UsbDevice,
+        compatibilityMode: UsbCompatibilityMode,
+    ): List<QuirkOverride> = quirkOverridesFor(
+        vendorId = device.vendorId,
+        productId = device.productId,
+        manufacturerName = runCatching { device.manufacturerName }.getOrNull(),
+        compatibilityMode = compatibilityMode,
+    )
+
+    internal fun quirkOverridesFor(
+        vendorId: Int,
+        productId: Int,
+        manufacturerName: String?,
+        compatibilityMode: UsbCompatibilityMode,
+    ): List<QuirkOverride> {
+        if (vendorId == 0x05ac && productId == 0x110b) {
+            val isJkyClone = manufacturerName?.contains("jky", ignoreCase = true) == true
+            if (isJkyClone || compatibilityMode == UsbCompatibilityMode.EXTENDED) {
+                return listOf(
+                    QuirkOverride(
+                        vendorId = 0x05ac,
+                        productId = 0x110b,
+                        quirks = listOf(
+                            DacQuirk.InterfaceDelayMs(50L),
+                            DacQuirk.ControlMessageDelayUs(5_000L),
+                            DacQuirk.SetInterfaceFirst,
+                        ),
+                    ),
+                )
+            }
+        }
+        return emptyList()
+    }
+
     /** Target in-memory ring depth in ms for [profile]; shared with [UsbdacDirectTransport]. */
     fun ringTargetMs(profile: UsbBufferProfile): Int = when (profile) {
         UsbBufferProfile.BALANCED -> 500
@@ -788,6 +832,11 @@ internal object UsbdacSessionHost {
                 adaptiveQueue = false
             }
         }
+        val startupVolume = if (!options.requireHardwareVolume && options.preserveFixedStartupVolume) {
+            StartupVolume.Keep
+        } else {
+            StartupVolume.Attenuate(STARTUP_CAP_DB)
+        }
         return DacConfig(
             bufferTargetMs = bufferTargetMs,
             bufferCapacityMs = bufferCapacityMs,
@@ -801,8 +850,9 @@ internal object UsbdacSessionHost {
             },
             clockReadbackPolicy = readbackPolicy,
             quirkPolicy = quirkPolicy,
+            quirks = options.quirkOverrides,
             realtimePriority = true,
-            startupVolume = StartupVolume.Attenuate(STARTUP_CAP_DB),
+            startupVolume = startupVolume,
             requireHardwareVolume = options.requireHardwareVolume,
             captureFeedbackTrace = options.captureFeedbackTrace,
             handBack = HandBack.RESTORE_ORIGINAL,

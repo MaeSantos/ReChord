@@ -74,6 +74,14 @@ internal interface BitPerfectTransport {
 
     fun play()
     fun pause()
+
+    /**
+     * Pauses the hardware stream temporarily due to upstream buffering starvation while
+     * playback is still wanted. Direct USB overrides this to keep background wake-lock
+     * and AudioFlinger keep-alive guards active so the OS does not freeze the process.
+     */
+    fun pauseForStarvation() = pause()
+
     fun flush()
 
     /** Declares the exclusive upper bound of the frames in this stream. */
