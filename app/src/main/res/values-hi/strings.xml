@@ -835,6 +835,27 @@
     <string name="automix_mode_performance">उच्च प्रदर्शन</string>
 
     <string name="automix_mode_performance_subtitle">4 थ्रेड्स · सबसे तेज़ विश्लेषण · अधिक बैटरी उपयोग</string>
+    <string name="automix_style">ट्रांज़िशन शैली</string>
+    <string name="automix_style_subtitle">चुनें कि Automix गानों को कैसे मिलाता है</string>
+    <string name="automix_style_footer">फ़ेड सबसे कम CPU उपयोग करता है और पुराने फ़ोन के लिए बेहतर है।</string>
+    <string name="automix_style_auto">ऑटो</string>
+    <string name="automix_style_auto_subtitle">टेम्पो, बीट और स्केल के अनुसार हर ट्रांज़िशन को अनुकूलित करता है</string>
+    <string name="automix_style_smooth">स्मूद</string>
+    <string name="automix_style_smooth_subtitle">हल्के बेस बदलाव के साथ लंबा, कोमल ब्लेंड</string>
+    <string name="automix_style_rise">राइज़</string>
+    <string name="automix_style_rise_subtitle">अगले गाने में जाता हुआ बढ़ता फ़िल्टर स्वीप</string>
+    <string name="automix_style_club_blend">क्लब ब्लेंड</string>
+    <string name="automix_style_club_blend_subtitle">बीट-लॉक्ड मिक्स और स्पष्ट बेस स्वैप</string>
+    <string name="automix_style_fade">फ़ेड (कम CPU)</string>
+    <string name="automix_style_fade_subtitle">टाइम-स्ट्रेचिंग के बिना साफ़ इक्वल-पावर फ़ेड</string>
+    <string name="automix_loudness_match">लाउडनेस मिलान</string>
+    <string name="automix_loudness_match_subtitle">ट्रांज़िशन के दौरान तेज़ ट्रैक को हल्का कम करता है</string>
+    <string name="automix_harmonic_aware">हार्मोनिक की-अवेयर मिक्सिंग</string>
+    <string name="automix_harmonic_aware_subtitle">जब सुर मेल न खाएं तो ओवरलैप को समायोजित करता है</string>
+    <string name="automix_live_badge">लाइव मिक्सिंग बैज</string>
+    <string name="automix_live_badge_subtitle">ट्रांज़िशन सक्रिय होने पर प्लेयर में मिक्सिंग बैज दिखाएं</string>
+    <string name="automix_smart_queue_order">स्मार्ट कतार क्रम</string>
+    <string name="automix_smart_queue_order_subtitle">कैश्ड विश्लेषण से आगामी गानों को टेम्पो और स्केल से क्रमबद्ध करें</string>
 
 
     <string name="automix_performance">Automix प्रदर्शन</string>
@@ -2128,6 +2149,20 @@
     <string name="qobuz_webview_unavailable">इस डिवाइस पर Android WebView उपलब्ध नहीं है। इस स्क्रीन को बंद करें और इसके बजाय Auth Token से साइन इन करें।</string>
     <string name="native_aspect_cover_art">मूल कवर आस्पेक्ट रेशियो</string>
     <string name="native_aspect_cover_art_subtitle">गैर-वर्गाकार आर्टवर्क को चौकोर काटने के बजाय उसके मूल आकार में फिट करता है</string>
+    <string name="automix_preview_matched">संतुलित</string>
+    <string name="automix_preview_live_sample">बीटमैचिंग · 122 → 124 BPM</string>
+    <string name="automix_preview_hidden">मिक्स के दौरान छिपा हुआ</string>
+    <string name="automix_preview_blend">ब्लेंड</string>
+    <string name="automix_preview_cut">कट</string>
+    <string name="automix_preview_fade">फ़ेड</string>
+    <string name="automix_preview_snap">तुरंत</string>
+    <string name="automix_preview_curve_scurve">S-कर्व</string>
+    <string name="automix_preview_curve_filter">फ़िल्टर</string>
+    <string name="automix_preview_curve_bass_swap">बास स्वैप</string>
+    <string name="automix_preview_curve_low_cpu">कम CPU</string>
+    <string name="automix_preview_perf_efficient">1T · केवल बीट</string>
+    <string name="automix_preview_perf_balanced">बीट + वोकल</string>
+    <string name="automix_preview_perf_performance">पूर्ण · प्राथमिकता</string>
     <string name="stop_after_this_track">इस ट्रैक के बाद रोकें</string>
     <string name="cancel_stop_after_track">ट्रैक के बाद रोकना रद्द करें</string>
     <string name="after_selected_track">%1$s के बाद</string>

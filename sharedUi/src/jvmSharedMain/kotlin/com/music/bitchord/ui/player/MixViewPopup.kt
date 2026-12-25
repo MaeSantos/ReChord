@@ -260,7 +260,15 @@ internal fun MixViewContent(view: MixTransitionView, progress: State<Float>, liv
     val sweep = rememberSkeletonSweep(
         view.outgoing.analysing || view.incoming.analysing || view.outgoing.decoding || view.incoming.decoding,
     )
+    val liveStatus by PlayerSettings.smartMixStatus.collectAsStateWithLifecycle()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        AutomixStatusBanner(
+            view = view,
+            status = liveStatus,
+            live = live,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        )
+        Spacer(Modifier.height(10.dp))
         DeckHeader(view.outgoing, sweep, Modifier.padding(horizontal = 14.dp))
         Spacer(Modifier.height(12.dp))
         MixDecks(view, progress, live, sweep)

@@ -113,11 +113,11 @@ object AudioDecoder {
         endSeconds: Double,
         abort: () -> Boolean = { false },
     ): Pair<Pcm, Double>? {
-        val chunks = ArrayList<FloatArray>()
+        val acc = FloatAccumulator(estimateSamples(startSeconds, endSeconds))
         val decoded = decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
-            chunks += toMono(buffer, info, channels)
+            appendMono(buffer, info, channels, acc)
         } ?: return null
-        return Pcm(flatten(chunks), decoded.first) to decoded.second
+        return Pcm(acc.toFloatArray(), decoded.first) to decoded.second
     }
 
     /**
@@ -134,12 +134,13 @@ object AudioDecoder {
         endSeconds: Double,
         abort: () -> Boolean = { false },
     ): Pair<StereoPcm, Double>? {
-        val left = ArrayList<FloatArray>()
-        val right = ArrayList<FloatArray>()
+        val initial = estimateSamples(startSeconds, endSeconds)
+        val left = FloatAccumulator(initial)
+        val right = FloatAccumulator(initial)
         val decoded = decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
-            toStereo(buffer, info, channels, left, right)
+            appendStereo(buffer, info, channels, left, right)
         } ?: return null
-        return StereoPcm(flatten(left), flatten(right), decoded.first) to decoded.second
+        return StereoPcm(left.toFloatArray(), right.toFloatArray(), decoded.first) to decoded.second
     }
 
     /**
@@ -158,15 +159,35 @@ object AudioDecoder {
             onChunk(toMono(buffer, info, channels), info.presentationTimeUs / 1_000_000.0, rate)
         }
 
-    /** Concatenates the decoded chunks into one contiguous buffer. */
-    private fun flatten(chunks: List<FloatArray>): FloatArray {
-        val samples = FloatArray(chunks.sumOf { it.size })
-        var offset = 0
-        for (chunk in chunks) {
-            chunk.copyInto(samples, offset)
-            offset += chunk.size
+    private fun estimateSamples(startSeconds: Double, endSeconds: Double): Int {
+        val span = (endSeconds - startSeconds).coerceIn(1.0, 90.0)
+        return (span * 48_000.0).toInt().coerceIn(4_096, 4_500_000)
+    }
+
+    /**
+     * Single-array growable float buffer that eliminates per-frame chunk allocations and
+     * `flatten()` double-copy peak RAM during stereo/mono region decodes.
+     */
+    private class FloatAccumulator(initialCapacity: Int) {
+        private var data = FloatArray(initialCapacity.coerceAtLeast(1024))
+        var size: Int = 0
+            private set
+
+        fun ensureCapacity(extra: Int) {
+            val needed = size + extra
+            if (needed <= data.size) return
+            var newCap = data.size
+            while (newCap < needed) {
+                newCap = max(needed, newCap + (newCap ushr 1))
+            }
+            data = data.copyOf(newCap)
         }
-        return samples
+
+        fun addUnchecked(value: Float) {
+            data[size++] = value
+        }
+
+        fun toFloatArray(): FloatArray = if (size == data.size) data else data.copyOf(size)
     }
 
     /**
@@ -308,22 +329,34 @@ object AudioDecoder {
         return mono
     }
 
+    /** Downmixes one 16-bit PCM output buffer directly into [out] without per-frame array allocation. */
+    private fun appendMono(buffer: ByteBuffer, info: MediaCodec.BufferInfo, channels: Int, out: FloatAccumulator) {
+        val safeChannels = max(1, channels)
+        val shorts = buffer.duplicate().apply {
+            order(ByteOrder.LITTLE_ENDIAN)
+            position(info.offset)
+            limit(info.offset + info.size)
+        }.asShortBuffer()
+        val frames = shorts.remaining() / safeChannels
+        out.ensureCapacity(frames)
+        val invScale = 1f / (safeChannels * 32768f)
+        for (index in 0 until frames) {
+            var sum = 0
+            for (c in 0 until safeChannels) sum += shorts.get()
+            out.addUnchecked(sum * invScale)
+        }
+    }
+
     /**
-     * Splits one 16-bit PCM output buffer into planar left/right float in
-     * [-1, 1], appending each to its own accumulator.
-     *
-     * A mono source is widened by giving both sides the same samples, and
-     * anything above two channels keeps only the first two: the model's input
-     * is stereo, and a downmix of a 5.1 track would put the centre channel —
-     * where the vocal usually is — into both sides at half level, which is
-     * the opposite of helpful for telling a vocal apart from the bed.
+     * Splits one 16-bit PCM output buffer directly into planar left/right accumulators,
+     * avoiding per-frame chunk arrays and double-copy peak RAM.
      */
-    private fun toStereo(
+    private fun appendStereo(
         buffer: ByteBuffer,
         info: MediaCodec.BufferInfo,
         channels: Int,
-        left: MutableList<FloatArray>,
-        right: MutableList<FloatArray>,
+        left: FloatAccumulator,
+        right: FloatAccumulator,
     ) {
         val safeChannels = max(1, channels)
         val shorts = buffer.duplicate().apply {
@@ -332,16 +365,15 @@ object AudioDecoder {
             limit(info.offset + info.size)
         }.asShortBuffer()
         val frames = shorts.remaining() / safeChannels
-        val leftChunk = FloatArray(frames)
-        val rightChunk = FloatArray(frames)
-        val frame = ShortArray(safeChannels)
+        left.ensureCapacity(frames)
+        right.ensureCapacity(frames)
         for (index in 0 until frames) {
-            shorts.get(frame, 0, safeChannels)
-            leftChunk[index] = frame[0] / 32768f
-            rightChunk[index] = (if (safeChannels > 1) frame[1] else frame[0]) / 32768f
+            val l = shorts.get()
+            val r = if (safeChannels > 1) shorts.get() else l
+            for (c in 2 until safeChannels) shorts.get()
+            left.addUnchecked(l / 32768f)
+            right.addUnchecked(r / 32768f)
         }
-        left += leftChunk
-        right += rightChunk
     }
 
     private fun MediaFormat.intOrNull(key: String): Int? = if (containsKey(key)) getInteger(key) else null

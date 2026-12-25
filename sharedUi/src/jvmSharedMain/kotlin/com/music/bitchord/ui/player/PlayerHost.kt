@@ -21,6 +21,7 @@ import com.music.bitchord.data.settings.SpeakerAppearance
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
+import com.music.bitchord.data.settings.AutomixLiveStatus
 import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.AutoMixVisualState
@@ -367,6 +368,7 @@ interface PlayerSettingsSource {
     val automixDetail: StateFlow<String?>
     val smartFadeEnabled: StateFlow<Boolean>
     val autoMixArtwork: StateFlow<AutoMixArtworkPreferences> get() = defaultAutoMixArtwork
+    val automixLiveBadge: StateFlow<Boolean> get() = defaultAutomixLiveBadge
     /** True only while an analysed Automix transition is audibly mixing two tracks. */
     val smartMixInProgress: StateFlow<Boolean>
     /** The Automix blend in flight, for the scrubber's beat glow; null between blends. */
@@ -375,6 +377,8 @@ interface PlayerSettingsSource {
     val smartMixView: StateFlow<MixTransitionView?>
     /** Progress through [smartMixView]'s blend, 0..1. */
     val smartMixProgress: StateFlow<Float>
+    /** Live step-by-step AutoMix action status, updated only on phase changes. */
+    val smartMixStatus: StateFlow<AutomixLiveStatus?> get() = defaultSmartMixStatus
     /** The next transition as planned, while the mix popup is open between blends; null otherwise. */
     val smartMixPreview: StateFlow<MixTransitionView?>
     val smartTransitionWindow: StateFlow<TransitionWindow?>
@@ -411,6 +415,8 @@ private val DefaultSpeakerAppearance = MutableStateFlow(SpeakerAppearance())
 private val DefaultPerSongLyricsOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
 private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(LyricsAutoSyncState.Idle)
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
+private val defaultAutomixLiveBadge: StateFlow<Boolean> = MutableStateFlow(true)
+private val defaultSmartMixStatus: StateFlow<AutomixLiveStatus?> = MutableStateFlow(null)
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
 internal val PlayerSettings: PlayerSettingsSource

@@ -98,6 +98,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -124,6 +125,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import kotlin.math.atan2
@@ -196,6 +198,115 @@ internal val LocalPosterTitleTarget = compositionLocalOf<(() -> LayoutCoordinate
 // the mini player starts at the exact final radius on Frame 1 with zero mid-open texture redraw.
 private val lastVinylMaxDiscBottom = object : LinkedHashMap<Long, Float>(4, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Float>?): Boolean = size > 4
+}
+
+internal data class AutoMixSkinBinding(
+    val frames: AutoMixCoverFrames? = null,
+    val onArtworkState: ((coil3.compose.AsyncImagePainter.State) -> Unit)? = null,
+    val ambientMix: AutoMixAmbientMix? = null,
+    val ambientSeed: ArtworkMesh? = null,
+    val ambientSnapKey: Any? = null,
+    val coverEntry: com.music.bitchord.data.model.QueueEntryIdentity? = null,
+    val currentCoverModel: Any? = null,
+    val canvasPair: AutoMixCanvasTracks? = null,
+    val staticCanvasMix: Boolean = false,
+    val freezeOutgoingCanvas: Boolean = false,
+    val retiringCanvasUrl: String? = null,
+    val retiringCanvasAlpha: (() -> Float)? = null,
+    val onCanvasRendered: ((Boolean, Boolean) -> Unit)? = null,
+)
+
+internal val LocalAutoMixSkinBinding = compositionLocalOf<AutoMixSkinBinding?> { null }
+
+@Composable
+private fun rememberAutoMixSkinBinding(
+    coverEntry: com.music.bitchord.data.model.QueueEntryIdentity?,
+    art: PlayerArtwork,
+    artworkGate: AutoMixArtworkGate,
+    ambient: AutoMixAmbient,
+    canvasPair: AutoMixCanvasTracks?,
+    staticCanvasMix: Boolean,
+    freezeOutgoingCanvas: Boolean,
+    retiringCanvasUrl: String?,
+    retiringCanvasAlpha: (() -> Float)?,
+    canvasRenderedState: androidx.compose.runtime.MutableState<Boolean>?,
+): AutoMixSkinBinding {
+    val cover = rememberAutoMixCover(coverEntry, art, artworkGate)
+    val frames = cover.framesFor(coverEntry, artworkGate)
+    val ambientSeed = ambient.incoming?.mesh
+    val ambientSnapKey = rememberAmbientSnapKey(ambient.snapKey(ambientSeed != null))
+    val ambientMix = ambient.mixFor(targetReady = ambientSeed != null)
+    val currentRetiringAlpha by rememberUpdatedState(retiringCanvasAlpha)
+    val stableRetiringAlpha: () -> Float = remember { { currentRetiringAlpha?.invoke() ?: 0f } }
+    // Keyed on (canvasPair, canvasRenderedState) so a disposed outgoing player always
+    // writes false to its own clip's state and never clears a newly promoted clip.
+    val onCanvasRendered: ((Boolean, Boolean) -> Unit)? = remember(canvasPair, canvasRenderedState) {
+        if (canvasPair == null && canvasRenderedState == null) null
+        else { standby, rendered ->
+            if (standby) canvasPair?.reportIncoming(rendered)
+            else {
+                canvasRenderedState?.value = rendered
+                canvasPair?.reportOutgoing(rendered)
+            }
+        }
+    }
+    return remember(
+        frames, art, ambientMix, ambientSeed, ambientSnapKey, coverEntry,
+        canvasPair, staticCanvasMix, freezeOutgoingCanvas, retiringCanvasUrl, onCanvasRendered,
+    ) {
+        AutoMixSkinBinding(
+            frames = frames,
+            onArtworkState = art::onState,
+            ambientMix = ambientMix,
+            ambientSeed = ambientSeed,
+            ambientSnapKey = ambientSnapKey,
+            coverEntry = coverEntry,
+            canvasPair = canvasPair,
+            staticCanvasMix = staticCanvasMix,
+            freezeOutgoingCanvas = freezeOutgoingCanvas,
+            retiringCanvasUrl = retiringCanvasUrl,
+            retiringCanvasAlpha = stableRetiringAlpha,
+            onCanvasRendered = onCanvasRendered,
+        )
+    }
+}
+
+/**
+ * Provides AutoMix cover frames, Canvas pair state, and ambient crossfade state
+ * to the Poster skin without adding locals or params to NowPlayingScreen. Keeps
+ * a single [content] call site so switching between Poster and other alternate
+ * skins never remounts [AlternateNowPlaying].
+ */
+@Composable
+internal fun AlternateAutoMixHost(
+    enabled: Boolean,
+    coverEntry: com.music.bitchord.data.model.QueueEntryIdentity?,
+    art: PlayerArtwork,
+    artworkGate: AutoMixArtworkGate,
+    ambient: AutoMixAmbient,
+    canvasPair: AutoMixCanvasTracks? = null,
+    staticCanvasMix: Boolean = false,
+    freezeOutgoingCanvas: Boolean = false,
+    retiringCanvasUrl: String? = null,
+    retiringCanvasAlpha: (() -> Float)? = null,
+    canvasRenderedState: androidx.compose.runtime.MutableState<Boolean>? = null,
+    content: @Composable () -> Unit,
+) {
+    val binding = if (enabled) {
+        rememberAutoMixSkinBinding(
+            coverEntry = coverEntry,
+            art = art,
+            artworkGate = artworkGate,
+            ambient = ambient,
+            canvasPair = canvasPair,
+            staticCanvasMix = staticCanvasMix,
+            freezeOutgoingCanvas = freezeOutgoingCanvas,
+            retiringCanvasUrl = retiringCanvasUrl,
+            retiringCanvasAlpha = retiringCanvasAlpha,
+            canvasRenderedState = canvasRenderedState,
+        )
+    } else null
+    CompositionLocalProvider(LocalAutoMixSkinBinding provides binding, content = content)
 }
 
 private val alternatePlayerHandleHeight = 44.dp
@@ -407,10 +518,14 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
     val artHold = Modifier.openLayoutOnHold(onOpenPicker)
     val accent = LocalPlayerAccent.current
     val base = Color(0xFF141417)
+    val posterAutoMix = rememberPosterAutoMixState(layout, preview, reduceAnimation)
     val swipe = rememberAlternateTrackSwipe(
         song, previousSong, nextSong,
         // Tape Deck's reels stay in view beside the landscape queue and lyrics, so they reload there too.
-        (pane == PlayerPane.Main || (landscape && layout == NowPlayingLayout.TAPE_DECK)) && !reduceAnimation, record = vinyl,
+        (pane == PlayerPane.Main || (landscape && layout == NowPlayingLayout.TAPE_DECK)) &&
+            !reduceAnimation &&
+            !posterAutoMix.suppressOriginalTransition,
+        record = vinyl,
     )
     val openSettled = rememberPlayerOpenSettled(dock)
     val prevArt = rememberRemoteArtworkUrl(previousSong)
@@ -633,20 +748,30 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             if (!vinyl) {
                 // Keep slot 0's ArtworkMeshBackdrop mounted and unkeyed so track changes
                 // crossfade directly from the previous mesh to the new mesh without unmounting.
-                val currentMesh = rememberArtworkMesh(artworkUrl, artPx = artPx)
+                val skinBinding = if (!preview) LocalAutoMixSkinBinding.current else null
+                val snapKey = skinBinding?.ambientSnapKey
+                val skinAmbientMix = skinBinding?.ambientMix
+                val currentMesh = key(snapKey) {
+                    rememberArtworkMesh(artworkUrl, null, artPx, skinBinding?.ambientSeed)
+                }
                 var hadPosterMesh by remember { mutableStateOf(false) }
                 if (currentMesh != null) hadPosterMesh = true
-                ArtworkMeshBackdrop(
-                    currentMesh,
-                    Modifier.graphicsLayer {
-                        alpha = if (hadPosterMesh || currentMesh != null) {
-                            0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
-                        } else 0f
-                    },
-                    fallback = Color.Transparent,
-                    hasArtwork = isArtworkMeshLoading(artworkUrl),
-                    snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
-                )
+                key(snapKey) {
+                    ArtworkMeshBackdrop(
+                        mesh = currentMesh,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (hadPosterMesh || currentMesh != null || skinAmbientMix != null) {
+                                0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                            } else 0f
+                        },
+                        seam = { 0.dp },
+                        fallback = Color.Transparent,
+                        mix = skinAmbientMix,
+                        currentIsOutgoing = skinBinding?.coverEntry != null && skinBinding.coverEntry == skinAmbientMix?.outgoing,
+                        hasArtwork = isArtworkMeshLoading(artworkUrl),
+                        snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
+                    )
+                }
                 if (swipingNow) {
                     for ((slot, track) in tracks) {
                         if (slot == 0) continue
@@ -737,7 +862,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                     prevNudge.animateTo(-4.5f, spring(dampingRatio = 0.5f, stiffness = 900f))
                                     prevNudge.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 460f))
                                 }
-                                swipe.expectTrack(previousSong, 1f)
+                                if (!posterAutoMix.suppressOriginalTransition) {
+                                    swipe.expectTrack(previousSong, 1f)
+                                }
                             }
                             haptics.play(Haptic.SkipPrevious)
                             onPrevious()
@@ -770,7 +897,9 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                     nextNudge.animateTo(4.5f, spring(dampingRatio = 0.5f, stiffness = 900f))
                                     nextNudge.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 460f))
                                 }
-                                swipe.expectTrack(nextSong, -1f)
+                                if (!posterAutoMix.suppressOriginalTransition) {
+                                    swipe.expectTrack(nextSong, -1f)
+                                }
                             }
                             haptics.play(Haptic.SkipNext)
                             onNext()
@@ -927,6 +1056,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                 visualizer = visualizerActive,
                                                 visualizerLevels = { visualizerLevels },
                                                 visualizerTick = { visualizerTick.longValue },
+                                                transitionWindow = posterAutoMix.transitionWindow,
+                                                mixPulse = posterAutoMix.mixPulse,
                                             ) {
                                                 
                                                 for ((slot, track) in tracks) {
@@ -940,15 +1071,23 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                         PosterCoverLayer(
                                                             art = art,
                                                             trackId = if (slot == 0) song.videoId else null,
-                                                            canvas = posterCanvas,
-                                                            isPlaying = isPlaying,
-                                                            showCanvas = slot == 0 && !preview && pane == PlayerPane.Main && video == null && !reduceAnimation,
                                                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                                                 translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                                 if (slot == 0 && pane == PlayerPane.Main) alpha = liveCoverAlpha()
                                                             },
                                                         )
                                                     }
+                                                }
+                                                if (!preview && pane == PlayerPane.Main && video == null && !reduceAnimation) {
+                                                    PosterCoverCanvasLayer(
+                                                        canvas = posterCanvas,
+                                                        isPlaying = isPlaying,
+                                                        binding = LocalAutoMixSkinBinding.current,
+                                                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                            translationX = swipe.artworkOffset(song) * size.width
+                                                            alpha = liveCoverAlpha()
+                                                        },
+                                                    )
                                                 }
                                             }
                                         }
@@ -1026,7 +1165,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                             if (!preview) SleeveNerdStats(song, Modifier.fillMaxWidth(), reserveSpace = false, bestPart = bestPart)
                                                             volume?.invoke()
                                                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                                                quality()
+                                                                PosterQualityOrMixingSlot(posterAutoMix.mixPulse, quality)
                                                             }
                                                         }
                                                     }
@@ -1318,6 +1457,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                             visualizer = visualizerActive,
                                                                             visualizerLevels = { visualizerLevels },
                                                                             visualizerTick = { visualizerTick.longValue },
+                                                                            transitionWindow = posterAutoMix.transitionWindow,
+                                                                            mixPulse = posterAutoMix.mixPulse,
                                                                         ) {
                                                                             
                                                                             for ((slot, track) in tracks) {
@@ -1331,15 +1472,23 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                                                                     PosterCoverLayer(
                                                                                         art = art,
                                                                                         trackId = if (slot == 0) song.videoId else null,
-                                                                                        canvas = posterCanvas,
-                                                                                        isPlaying = isPlaying,
-                                                                                        showCanvas = slot == 0 && active && !preview && video == null && !reduceAnimation,
                                                                                         modifier = Modifier.fillMaxSize().graphicsLayer {
                                                                                             translationX = (slot + swipe.artworkOffset(song)) * size.width
                                                                                             if (slot == 0 && active) alpha = liveCoverAlpha()
                                                                                         },
                                                                                     )
                                                                                 }
+                                                                            }
+                                                                            if (active && !preview && video == null && !reduceAnimation) {
+                                                                                PosterCoverCanvasLayer(
+                                                                                    canvas = posterCanvas,
+                                                                                    isPlaying = isPlaying,
+                                                                                    binding = LocalAutoMixSkinBinding.current,
+                                                                                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                                                                                        translationX = swipe.artworkOffset(song) * size.width
+                                                                                        alpha = liveCoverAlpha()
+                                                                                    },
+                                                                                )
                                                                             }
                                                                         }
                                                                     }
@@ -1503,7 +1652,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                                             ) {
                                                 if (!preview) SleeveNerdStats(song, Modifier.fillMaxWidth(), reserveSpace = true, bestPart = bestPart)
                                                 volume?.invoke()
-                                                quality()
+                                                PosterQualityOrMixingSlot(posterAutoMix.mixPulse, quality)
                                                 actions(false)
                                                 Spacer(Modifier.height(6.dp))
                                             }
@@ -1558,7 +1707,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                     LayoutArtwork(currentCoverModel, Modifier.align(Alignment.CenterStart).padding(start = 18.dp)
                         .size(36.dp).onGloballyPositioned(reportArtwork).clip(RoundedCornerShape(7.dp))
                         .clickable(onClick = onDismissPane).graphicsLayer { alpha = liveCoverAlpha() },
-                        trackId = song.videoId)
+                        trackId = song.videoId,
+                        allowAutoMix = false)
                 }
             }
         }
@@ -1567,6 +1717,14 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
             val circular = vinyl && pane == PlayerPane.Main
             val curved = !vinyl && pane == PlayerPane.Main
             val roll = remember(pane) { DockCoverRotation() }
+            val dockAutoMixBinding = if (curved && !preview) {
+                LocalAutoMixSkinBinding.current?.copy(
+                    currentCoverModel = currentCoverModel,
+                    onArtworkState = null,
+                    canvasPair = null,
+                )
+            } else null
+            CompositionLocalProvider(LocalAutoMixSkinBinding provides dockAutoMixBinding) {
             LayoutArtwork(currentCoverModel, Modifier
                 .clearAndSetSemantics {}
                 .layout { measurable, constraints ->
@@ -1637,7 +1795,8 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
                         }
                         clipPath(mask) { this@onDrawWithContent.drawContent() }
                     }
-                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId)
+                }), placeholder = dock.miniPainterFor(song.videoId), trackId = song.videoId, allowAutoMix = curved && !preview)
+            }
         }
 }
 
@@ -1810,6 +1969,47 @@ internal fun LayoutArtwork(
     modifier: Modifier,
     placeholder: Painter? = null,
     trackId: String? = null,
+    allowAutoMix: Boolean = true,
+) {
+    val skinBinding = if (allowAutoMix) LocalAutoMixSkinBinding.current else null
+    val isCurrentCover = skinBinding != null && artwork != null &&
+        (skinBinding.currentCoverModel == null || artwork === skinBinding.currentCoverModel)
+    val autoMixFrames = if (isCurrentCover) skinBinding?.frames.baseUnderCanvas(skinBinding?.canvasPair) else null
+    val stateCallback = if (isCurrentCover) skinBinding?.onArtworkState else null
+    if (autoMixFrames != null) {
+        val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        AutoMixCover(
+            frames = autoMixFrames,
+            modifier = modifier,
+            blur = !reduceDynamicBlur,
+            fallback = { fallbackMod ->
+                LayoutArtworkStatic(
+                    artwork = artwork,
+                    modifier = fallbackMod,
+                    placeholder = placeholder,
+                    trackId = trackId,
+                    onArtworkState = stateCallback,
+                )
+            },
+        )
+        return
+    }
+    LayoutArtworkStatic(
+        artwork = artwork,
+        modifier = modifier,
+        placeholder = placeholder,
+        trackId = trackId,
+        onArtworkState = stateCallback,
+    )
+}
+
+@Composable
+private fun LayoutArtworkStatic(
+    artwork: Any?,
+    modifier: Modifier,
+    placeholder: Painter? = null,
+    trackId: String? = null,
+    onArtworkState: ((coil3.compose.AsyncImagePainter.State) -> Unit)? = null,
 ) {
     val accent = LocalPlayerAccent.current
     val context = coil3.compose.LocalPlatformContext.current
@@ -1825,7 +2025,10 @@ internal fun LayoutArtwork(
                 modifier = Modifier.fillMaxSize(),
                 placeholder = placeholder,
                 contentScale = ContentScale.Crop,
+                onLoading = { state -> onArtworkState?.invoke(state) },
+                onError = { state -> onArtworkState?.invoke(state) },
                 onSuccess = { state ->
+                    onArtworkState?.invoke(state)
                     if (trackId != null) dock?.reportFullImage(trackId, state.painter)
                     val req = state.result.request
                     val dataUrl = req.data as? String
@@ -2018,6 +2221,8 @@ internal fun PosterArtwork(
     visualizer: Boolean = false,
     visualizerLevels: (() -> FloatArray)? = null,
     visualizerTick: (() -> Long)? = null,
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
+    mixPulse: MixPulse? = null,
     coverLayers: (@Composable () -> Unit)? = null,
 ) {
     val accent = LocalPlayerAccent.current
@@ -2031,6 +2236,16 @@ internal fun PosterArtwork(
         measurer.measure(sample, timeStyle)
     } else null
     var seeking by remember { mutableStateOf(false) }
+    val activeWindow = transitionWindow.takeIf { !seeking && durationMs > 0L }
+    var shownWindow by remember(trackKey) { mutableStateOf(activeWindow) }
+    LaunchedEffect(activeWindow) {
+        if (activeWindow != null) shownWindow = activeWindow
+    }
+    val windowAlphaState = animateFloatAsState(
+        targetValue = if (activeWindow != null) 1f else 0f,
+        animationSpec = tween(durationMillis = POSTER_WINDOW_FADE_MS, easing = FastOutSlowInEasing),
+        label = "posterTransitionWindowAlpha",
+    )
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gap = with(density) { 9.dp.toPx() }
     val footer = with(density) { seekFooter.toPx() }
@@ -2103,14 +2318,26 @@ internal fun PosterArtwork(
             val arc = seekArc(size)
             val measure = PathMeasure().apply { setPath(arc.path, false) }
             val played = Path()
+            val marker = Path()
             onDrawBehind {
                 val amount = expanded.coerceIn(0f, 1f)
                 val progress = shown().coerceIn(0f, 1f)
                 val width = (POSTER_RIM_REST_DP + POSTER_RIM_EXPAND_DP * amount).dp.toPx()
                 drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
+                drawPosterTransitionWindow(
+                    measure = measure,
+                    markerPath = marker,
+                    window = shownWindow,
+                    windowAlpha = windowAlphaState.value,
+                    ink = ink,
+                    strokeWidth = width,
+                )
+                val cover = if (seeking) 0f else mixPulse?.cover ?: 0f
+                val effectiveProgress = progress + (1f - progress) * cover
+                val playedAlpha = if (seeking) 1f else mixPulse?.alpha(1f) ?: 1f
                 played.reset()
-                if (measure.getSegment(0f, measure.length * progress, played, true)) {
-                    drawPath(played, ink, style = Stroke(width, cap = StrokeCap.Round))
+                if (measure.getSegment(0f, measure.length * effectiveProgress, played, true)) {
+                    drawPath(played, ink.copy(alpha = playedAlpha), style = Stroke(width, cap = StrokeCap.Round))
                 }
                 if (endpointLabel != null && measure.length > 0f) {
                     val elapsedMs = (durationMs * progress).toLong()
@@ -2197,23 +2424,72 @@ internal const val POSTER_RIM_VISUALIZER_OFFSET_DP = 6.5f
 private fun PosterCoverLayer(
     art: Any?,
     trackId: String?,
-    canvas: CanvasArtwork?,
-    isPlaying: Boolean,
-    showCanvas: Boolean,
     modifier: Modifier,
 ) {
+    val skinBinding = if (trackId != null) LocalAutoMixSkinBinding.current else null
+    val posterSlotBinding = skinBinding?.copy(currentCoverModel = art)
     Box(modifier) {
-        LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
-        if (showCanvas && canvas != null) {
-            key(canvas.url) {
-                CanvasArtworkPlayer(
-                    canvas = canvas,
-                    isPlaying = isPlaying,
-                    contentMode = CanvasContentMode.CROP,
-                    nowPlaying = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        CompositionLocalProvider(LocalAutoMixSkinBinding provides posterSlotBinding) {
+            LayoutArtwork(art, Modifier.fillMaxSize(), trackId = trackId)
+        }
+    }
+}
+
+@Composable
+private fun PosterCoverCanvasLayer(
+    canvas: CanvasArtwork?,
+    isPlaying: Boolean,
+    binding: AutoMixSkinBinding?,
+    modifier: Modifier = Modifier,
+) {
+    val pair = binding?.canvasPair
+    val standbyClip = pair?.incomingClip
+    if (canvas == null && standbyClip == null) return
+    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val dock = LocalPlayerDock.current
+    val dockMoving by remember(dock) {
+        derivedStateOf { dock != null && dock.openFraction() < 0.995f }
+    }
+    val staticCanvasMix = binding?.staticCanvasMix == true
+    val freezeOutgoingCanvas = binding?.freezeOutgoingCanvas == true
+    val retiringCanvasUrl = binding?.retiringCanvasUrl
+    val retiringCanvasAlpha = binding?.retiringCanvasAlpha
+    val frames = binding?.frames
+    val onCanvasRendered = binding?.onCanvasRendered
+    Box(modifier) {
+        CanvasPresentationHost(canvas, standbyClip) { clip, standby ->
+            CanvasArtworkPlayer(
+                canvas = clip,
+                isPlaying = isPlaying,
+                contentMode = CanvasContentMode.CROP,
+                pausedForTransition = (standby && pair?.started != true) ||
+                    (!standby && freezeOutgoingCanvas) ||
+                    (pair != null && dockMoving),
+                presentationAlpha = {
+                    if (standby) 1f
+                    else if (staticCanvasMix) {
+                        if (clip.url == retiringCanvasUrl) retiringCanvasAlpha?.invoke() ?: 0f else 0f
+                    } else if (pair?.liveOutgoing == true && !pair.liveIncoming && frames?.incoming != null) {
+                        outgoingArtworkTailAlpha(pair.reveal())
+                    } else 1f
+                },
+                revealInstantly = standby,
+                onRenderedChanged = { rendered -> onCanvasRendered?.invoke(standby, rendered) },
+                nowPlaying = true,
+                organicReveal = if (standby && pair != null) {
+                    pair.standbyReveal(allowSpatialMask = !reduceDynamicBlur)
+                } else null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        val incomingStill = frames?.incoming
+        if (pair != null && pair.liveOutgoing && !pair.liveIncoming && incomingStill != null) {
+            AutoMixIncomingStill(
+                result = incomingStill,
+                eased = pair::reveal,
+                generation = pair.generation,
+                blur = !reduceDynamicBlur,
+            )
         }
     }
 }
@@ -2234,6 +2510,8 @@ internal fun PosterArtworkSideways(
     visualizer: Boolean = false,
     visualizerLevels: (() -> FloatArray)? = null,
     visualizerTick: (() -> Long)? = null,
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
+    mixPulse: MixPulse? = null,
     coverLayers: @Composable () -> Unit,
 ) {
     val accent = LocalPlayerAccent.current
@@ -2247,6 +2525,16 @@ internal fun PosterArtworkSideways(
         measurer.measure(sample, timeStyle)
     } else null
     var seeking by remember { mutableStateOf(false) }
+    val activeWindow = transitionWindow.takeIf { !seeking && durationMs > 0L }
+    var shownWindow by remember(trackKey) { mutableStateOf(activeWindow) }
+    LaunchedEffect(activeWindow) {
+        if (activeWindow != null) shownWindow = activeWindow
+    }
+    val windowAlphaState = animateFloatAsState(
+        targetValue = if (activeWindow != null) 1f else 0f,
+        animationSpec = tween(durationMillis = POSTER_WINDOW_FADE_MS, easing = FastOutSlowInEasing),
+        label = "posterSidewaysTransitionWindowAlpha",
+    )
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gap = with(density) { 9.dp.toPx() }
     val gutter = with(density) { 42.dp.toPx() }
@@ -2329,14 +2617,26 @@ internal fun PosterArtworkSideways(
                     val arc = seekArc(size)
                     val measure = PathMeasure().apply { setPath(arc.path, false) }
                     val played = Path()
+                    val marker = Path()
                     onDrawBehind {
                         val amount = expanded.coerceIn(0f, 1f)
                         val progress = shown().coerceIn(0f, 1f)
                         val width = (POSTER_RIM_REST_DP + POSTER_RIM_EXPAND_DP * amount).dp.toPx()
                         drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
+                        drawPosterTransitionWindow(
+                            measure = measure,
+                            markerPath = marker,
+                            window = shownWindow,
+                            windowAlpha = windowAlphaState.value,
+                            ink = ink,
+                            strokeWidth = width,
+                        )
+                        val cover = if (seeking) 0f else mixPulse?.cover ?: 0f
+                        val effectiveProgress = progress + (1f - progress) * cover
+                        val playedAlpha = if (seeking) 1f else mixPulse?.alpha(1f) ?: 1f
                         played.reset()
-                        if (measure.getSegment(0f, measure.length * progress, played, true)) {
-                            drawPath(played, ink, style = Stroke(width, cap = StrokeCap.Round))
+                        if (measure.getSegment(0f, measure.length * effectiveProgress, played, true)) {
+                            drawPath(played, ink.copy(alpha = playedAlpha), style = Stroke(width, cap = StrokeCap.Round))
                         }
                         if (endpointLabel != null && measure.length > 0f) {
                             val elapsedMs = (durationMs * progress).toLong()
@@ -2473,5 +2773,164 @@ internal fun Modifier.seekArtwork(
                 }
             }
         }
+    }
+}
+
+private const val POSTER_WINDOW_FADE_MS = 380
+private const val POSTER_WINDOW_FEATHER_SHARE = 0.28f
+private const val POSTER_WINDOW_FEATHER_STEPS = 5
+
+// Precomputed (stopPosition, smoothstepWeight) pairs so drawPosterTransitionWindow
+// avoids per-frame list allocations while feathering both ends of the curved marker.
+private val POSTER_FEATHER_WEIGHTS: Array<Pair<Float, Float>> = run {
+    val ramp = Array(POSTER_WINDOW_FEATHER_STEPS + 1) { step ->
+        val t = step / POSTER_WINDOW_FEATHER_STEPS.toFloat()
+        t to (t * t * (3f - 2f * t))
+    }
+    Array(ramp.size * 2) { idx ->
+        if (idx < ramp.size) {
+            val (t, w) = ramp[idx]
+            (POSTER_WINDOW_FEATHER_SHARE * t) to w
+        } else {
+            val (t, w) = ramp[ramp.size - 1 - (idx - ramp.size)]
+            (1f - POSTER_WINDOW_FEATHER_SHARE * t) to w
+        }
+    }
+}
+
+internal fun posterSuppressesOriginalTransition(
+    layout: NowPlayingLayout,
+    smartFadeEnabled: Boolean,
+    bitPerfectActive: Boolean = false,
+): Boolean = layout == NowPlayingLayout.POSTER && smartFadeEnabled && !bitPerfectActive
+
+internal fun posterTransitionWindowSegment(
+    totalLength: Float,
+    window: ClosedFloatingPointRange<Float>?,
+): Pair<Float, Float>? {
+    if (totalLength <= 0f || window == null) return null
+    val startFraction = window.start.coerceIn(0f, 1f)
+    val endFraction = window.endInclusive.coerceIn(0f, 1f)
+    if (endFraction <= startFraction) return null
+    val startDist = totalLength * startFraction
+    val endDist = totalLength * endFraction
+    return if (endDist > startDist) startDist to endDist else null
+}
+
+@androidx.compose.runtime.Stable
+private data class PosterAutoMixState(
+    val suppressOriginalTransition: Boolean = false,
+    val transitionWindow: ClosedFloatingPointRange<Float>? = null,
+    val mixPulse: MixPulse? = null,
+)
+
+@Composable
+private fun rememberPosterAutoMixState(
+    layout: NowPlayingLayout,
+    preview: Boolean,
+    reduceAnimation: Boolean,
+): PosterAutoMixState {
+    if (layout != NowPlayingLayout.POSTER || preview) return PosterAutoMixState()
+    val smartFadeEnabled by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+    val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
+    val rawWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+    val mixBlend = PlayerSettings.smartMixBlend.collectAsStateWithLifecycle()
+    val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
+    val window = rawWindow?.takeIf { it.end > it.start }?.let { it.start..it.end }
+    return PosterAutoMixState(
+        suppressOriginalTransition = posterSuppressesOriginalTransition(
+            layout = layout,
+            smartFadeEnabled = smartFadeEnabled,
+            bitPerfectActive = outputFormat.bitPerfect,
+        ),
+        transitionWindow = window,
+        mixPulse = mixPulse,
+    )
+}
+
+@Composable
+private fun PosterQualityOrMixingSlot(
+    mixPulse: MixPulse?,
+    quality: @Composable () -> Unit,
+) {
+    if (mixPulse == null) {
+        quality()
+        return
+    }
+    val mixingShown by remember(mixPulse) { derivedStateOf { mixPulse.cover > 0f } }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .then(if (mixingShown) Modifier.clearAndSetSemantics {} else Modifier)
+                .graphicsLayer { alpha = 1f - mixPulse.cover },
+        ) {
+            quality()
+        }
+        if (mixingShown) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                    ) {},
+            )
+            MixingLabel(mixPulse)
+        }
+    }
+}
+
+private fun DrawScope.drawPosterTransitionWindow(
+    measure: PathMeasure,
+    markerPath: Path,
+    window: ClosedFloatingPointRange<Float>?,
+    windowAlpha: Float,
+    ink: Color,
+    strokeWidth: Float,
+) {
+    if (windowAlpha <= 0.001f) return
+    val (startDist, endDist) = posterTransitionWindowSegment(measure.length, window) ?: return
+    markerPath.reset()
+    if (!measure.getSegment(startDist, endDist, markerPath, true)) return
+
+    val markerColor = lerp(ink, Color.White, 0.50f)
+    val startPt = measure.getPosition(startDist)
+    val endPt = measure.getPosition(endDist)
+    val chord = (endPt - startPt).getDistance()
+    val haloWidth = strokeWidth + 3.dp.toPx()
+
+    if (chord > 0.5f) {
+        fun featheredBrush(peakAlpha: Float): Brush {
+            val stops = Array(POSTER_FEATHER_WEIGHTS.size) { i ->
+                val (pos, weight) = POSTER_FEATHER_WEIGHTS[i]
+                pos to markerColor.copy(alpha = peakAlpha * weight)
+            }
+            return Brush.linearGradient(
+                colorStops = stops,
+                start = startPt,
+                end = endPt,
+            )
+        }
+        drawPath(
+            path = markerPath,
+            brush = featheredBrush(0.24f * windowAlpha),
+            style = Stroke(haloWidth, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = markerPath,
+            brush = featheredBrush(0.88f * windowAlpha),
+            style = Stroke(strokeWidth, cap = StrokeCap.Round),
+        )
+    } else {
+        drawPath(
+            path = markerPath,
+            color = markerColor.copy(alpha = 0.24f * windowAlpha),
+            style = Stroke(haloWidth, cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = markerPath,
+            color = markerColor.copy(alpha = 0.88f * windowAlpha),
+            style = Stroke(strokeWidth, cap = StrokeCap.Round),
+        )
     }
 }
