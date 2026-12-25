@@ -2255,4 +2255,10 @@
     <string name="local_lyrics_saved_sidecar">Saved .%1$s lyrics file</string>
     <string name="local_lyrics_embedded">Lyrics embedded into audio file</string>
     <string name="local_lyrics_save_failed">Could not save lyrics</string>
+    <string name="concert_tuning_title">Concert tuning</string>
+    <string name="concert_tuning_440">440 Hz</string>
+    <string name="concert_tuning_432">A4 432 Hz</string>
+    <string name="concert_tuning_528">C5 528 Hz</string>
+    <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
+    <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
 </resources>

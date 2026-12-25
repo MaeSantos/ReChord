@@ -2175,4 +2175,10 @@
     <string name="local_lyrics_saved_sidecar">Archivo de letra .%1$s guardado</string>
     <string name="local_lyrics_embedded">Letra incrustada en el archivo de audio</string>
     <string name="local_lyrics_save_failed">No se pudo guardar la letra</string>
+    <string name="concert_tuning_title">Afinación de concierto</string>
+    <string name="concert_tuning_440">440 Hz</string>
+    <string name="concert_tuning_432">A4 432 Hz</string>
+    <string name="concert_tuning_528">C5 528 Hz</string>
+    <string name="concert_tuning_440_subtitle">Afinación estándar (A4 = 440 Hz)</string>
+    <string name="concert_tuning_528_subtitle">Ajustar C5 a 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
 </resources>

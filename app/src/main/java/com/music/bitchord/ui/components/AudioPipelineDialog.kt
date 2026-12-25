@@ -148,11 +148,11 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val playbackPitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
-    val tuning432Hz by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
+    val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
     val speedPitchActive = !com.music.bitchord.playback.PlaybackTuning.isDefault(
         playbackSpeed,
         playbackPitchSemitones,
-        tuning432Hz,
+        concertTuning,
     )
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val replayGainMode by AppSettings.replayGainMode.collectAsStateWithLifecycle()

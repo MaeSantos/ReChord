@@ -444,8 +444,8 @@ private fun rememberEqualizerMenuStatus(): String {
 private fun rememberSpeedPitchMenuStatus(): String {
     val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val pitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
-    val tuning432 by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
-    return com.music.bitchord.playback.PlaybackTuning.formatSummary(speed, pitch, tuning432)
+    val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
+    return com.music.bitchord.playback.PlaybackTuning.formatSummary(speed, pitch, concertTuning)
 }
 
 private fun handleSongVersionToggle(

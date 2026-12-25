@@ -716,7 +716,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val playbackPitchSemitones = MutableStateFlow(0f)
-    val tuning432Hz = MutableStateFlow(false)
+    val concertTuning = MutableStateFlow(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
@@ -1607,7 +1607,15 @@ object AppSettings {
         playbackPitchSemitones.value = com.music.bitchord.playback.PlaybackTuning.clampSemitones(
             prefs.getFloat(KEY_PITCH_SEMITONES, 0f),
         )
-        tuning432Hz.value = prefs.getBoolean(KEY_TUNING_432HZ, false)
+        val savedTuning = prefs.getString(KEY_CONCERT_TUNING, null)
+        concertTuning.value = if (savedTuning != null) {
+            runCatching { com.music.bitchord.playback.ConcertTuning.valueOf(savedTuning) }
+                .getOrDefault(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
+        } else if (prefs.getBoolean(KEY_TUNING_432HZ, false)) {
+            com.music.bitchord.playback.ConcertTuning.A4_432
+        } else {
+            com.music.bitchord.playback.ConcertTuning.STANDARD_440
+        }
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
@@ -2490,21 +2498,21 @@ object AppSettings {
         if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_PITCH_SEMITONES, clamped).apply()
     }
 
-    fun setTuning432Hz(value: Boolean) {
-        tuning432Hz.value = value
-        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_TUNING_432HZ, value).apply()
+    fun setConcertTuning(value: com.music.bitchord.playback.ConcertTuning) {
+        concertTuning.value = value
+        if (this::prefs.isInitialized) prefs.edit().putString(KEY_CONCERT_TUNING, value.name).apply()
     }
 
     fun resetPlaybackTuning() {
         setPlaybackSpeed(com.music.bitchord.playback.PlaybackTuning.SPEED_DEFAULT)
         setPlaybackPitchSemitones(com.music.bitchord.playback.PlaybackTuning.PITCH_SEMITONES_DEFAULT)
-        setTuning432Hz(false)
+        setConcertTuning(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
     }
 
     fun effectivePlaybackPitch(): Float =
         com.music.bitchord.playback.PlaybackTuning.effectivePitch(
             semitones = playbackPitchSemitones.value,
-            tuning432Hz = tuning432Hz.value,
+            tuning = concertTuning.value,
         )
 
     fun setShowNerdStats(value: Boolean) {
@@ -4293,6 +4301,7 @@ object AppSettings {
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_PITCH_SEMITONES = "playback_pitch_semitones"
     private const val KEY_TUNING_432HZ = "playback_tuning_432hz"
+    private const val KEY_CONCERT_TUNING = "playback_concert_tuning"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"

@@ -5,8 +5,22 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
+ * Mutually exclusive concert-pitch tuning standards relative to modern 12-TET A4 = 440 Hz.
+ */
+enum class ConcertTuning(val pitchRatio: Float) {
+    /** Standard modern concert pitch: A4 = 440.00 Hz (C5 = 523.25 Hz). */
+    STANDARD_440(1.0f),
+
+    /** Verdi / A4 = 432 Hz tuning: shifts pitch down 31.77 cents (432 / 440). */
+    A4_432(432f / 440f),
+
+    /** Solfeggio C5 = 528 Hz tuning: shifts pitch up 15.64 cents (528 / 523.2511 Hz, A4 ≈ 444.0 Hz). */
+    C5_528((528.0 / (440.0 * 2.0.pow(3.0 / 12.0))).toFloat()),
+}
+
+/**
  * Pure KMP math and bounds for independent playback speed (tempo), pitch shift (semitones),
- * and concert-pitch A=432 Hz tuning.
+ * and concert-pitch tuning (Standard 440 Hz, A4 = 432 Hz, or C5 = 528 Hz).
  */
 object PlaybackTuning {
     const val SPEED_MIN = 0.50f
@@ -16,9 +30,6 @@ object PlaybackTuning {
     const val PITCH_SEMITONES_MIN = -12f
     const val PITCH_SEMITONES_MAX = 12f
     const val PITCH_SEMITONES_DEFAULT = 0f
-
-    /** Concert pitch A=432 Hz relative to standard A=440 Hz (~ -31.77 cents). */
-    const val A432_RATIO = 432f / 440f
 
     const val PITCH_FACTOR_MIN = 0.50f
     const val PITCH_FACTOR_MAX = 2.00f
@@ -33,20 +44,20 @@ object PlaybackTuning {
         else semitones.coerceIn(PITCH_SEMITONES_MIN, PITCH_SEMITONES_MAX)
 
     /**
-     * Converts semitone offset + optional A=432 Hz tuning into a linear pitch multiplier
+     * Converts semitone offset + concert tuning into a linear pitch multiplier
      * for Media3 `PlaybackParameters(speed, pitch)`.
      */
-    fun effectivePitch(semitones: Float, tuning432Hz: Boolean): Float {
+    fun effectivePitch(semitones: Float, tuning: ConcertTuning): Float {
         val clampedSt = clampSemitones(semitones)
         val semitoneFactor = 2.0.pow(clampedSt / 12.0).toFloat()
-        val combined = if (tuning432Hz) semitoneFactor * A432_RATIO else semitoneFactor
+        val combined = semitoneFactor * tuning.pitchRatio
         return if (!combined.isFinite()) 1f else combined.coerceIn(PITCH_FACTOR_MIN, PITCH_FACTOR_MAX)
     }
 
-    fun isDefault(speed: Float, semitones: Float, tuning432Hz: Boolean): Boolean =
+    fun isDefault(speed: Float, semitones: Float, tuning: ConcertTuning): Boolean =
         abs(clampSpeed(speed) - SPEED_DEFAULT) < 0.005f &&
             abs(clampSemitones(semitones)) < 0.05f &&
-            !tuning432Hz
+            tuning == ConcertTuning.STANDARD_440
 
     fun formatSpeed(speed: Float): String {
         val s = clampSpeed(speed)
@@ -71,18 +82,20 @@ object PlaybackTuning {
     }
 
     /** Compact status summary for Settings row and Now Playing menu. */
-    fun formatSummary(speed: Float, semitones: Float, tuning432Hz: Boolean): String {
+    fun formatSummary(speed: Float, semitones: Float, tuning: ConcertTuning): String {
         val parts = mutableListOf<String>()
         val s = clampSpeed(speed)
         val st = clampSemitones(semitones)
-        if (abs(s - SPEED_DEFAULT) >= 0.005f || (abs(st) < 0.05f && !tuning432Hz)) {
+        if (abs(s - SPEED_DEFAULT) >= 0.005f || (abs(st) < 0.05f && tuning == ConcertTuning.STANDARD_440)) {
             parts.add(formatSpeed(s))
         }
         if (abs(st) >= 0.05f) {
             parts.add(formatSemitones(st))
         }
-        if (tuning432Hz) {
-            parts.add("432 Hz")
+        when (tuning) {
+            ConcertTuning.STANDARD_440 -> Unit
+            ConcertTuning.A4_432 -> parts.add("432 Hz")
+            ConcertTuning.C5_528 -> parts.add("528 Hz")
         }
         return parts.joinToString(" · ")
     }

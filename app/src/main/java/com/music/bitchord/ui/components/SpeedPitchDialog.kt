@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.ConcertTuning
 import com.music.bitchord.playback.PlaybackTuning
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import kotlin.math.abs
@@ -48,9 +49,9 @@ fun SpeedPitchDialog(
 ) {
     val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
-    val tuning432Hz by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
+    val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
     val bitPerfect by BitPerfectOutput.status.collectAsStateWithLifecycle()
-    val isDefault = PlaybackTuning.isDefault(speed, pitchSemitones, tuning432Hz)
+    val isDefault = PlaybackTuning.isDefault(speed, pitchSemitones, concertTuning)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -179,32 +180,64 @@ fun SpeedPitchDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                // A=432 Hz concert pitch toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { AppSettings.setTuning432Hz(!tuning432Hz) }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = stringResource(R.string.tuning_432hz_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                // Concert pitch tuning selector (mutually exclusive: 440 Hz / A4 432 Hz / C5 528 Hz)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.concert_tuning_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val options = listOf(
+                            ConcertTuning.STANDARD_440 to stringResource(R.string.concert_tuning_440),
+                            ConcertTuning.A4_432 to stringResource(R.string.concert_tuning_432),
+                            ConcertTuning.C5_528 to stringResource(R.string.concert_tuning_528),
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.tuning_432hz_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        options.forEach { (option, label) ->
+                            val selected = concertTuning == option
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { AppSettings.setConcertTuning(option) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
-                    IosSwitch(
-                        checked = tuning432Hz,
-                        onCheckedChange = AppSettings::setTuning432Hz,
+                    Text(
+                        text = stringResource(
+                            when (concertTuning) {
+                                ConcertTuning.STANDARD_440 -> R.string.concert_tuning_440_subtitle
+                                ConcertTuning.A4_432 -> R.string.tuning_432hz_subtitle
+                                ConcertTuning.C5_528 -> R.string.concert_tuning_528_subtitle
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

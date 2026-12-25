@@ -2170,4 +2170,10 @@
     <string name="local_lyrics_saved_sidecar">已保存 .%1$s 歌词文件</string>
     <string name="local_lyrics_embedded">歌词已嵌入音频文件</string>
     <string name="local_lyrics_save_failed">无法保存歌词</string>
+    <string name="concert_tuning_title">标准音调音</string>
+    <string name="concert_tuning_440">440 Hz</string>
+    <string name="concert_tuning_432">A4 432 Hz</string>
+    <string name="concert_tuning_528">C5 528 Hz</string>
+    <string name="concert_tuning_440_subtitle">标准音高 (A4 = 440 Hz)</string>
+    <string name="concert_tuning_528_subtitle">将 C5 调至 528 Hz (+15.6 音分，A4 ≈ 444 Hz)</string>
 </resources>

@@ -558,9 +558,9 @@ internal fun SettingsPlaybackSection(
             var showSpeedPitchDialog by remember { mutableStateOf(false) }
             val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
             val playbackPitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
-            val tuning432 by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
+            val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
             val speedPitchTitle = stringResource(R.string.speed_pitch_title)
-            row(speedPitchTitle, "tempo", "speed", "pitch", "432", "432hz", "tuning") {
+            row(speedPitchTitle, "tempo", "speed", "pitch", "432", "432hz", "528", "528hz", "tuning") {
                 BypassedByBitPerfect(bitPerfectReady) {
                     SettingsRow(
                         icon = Icons.Rounded.Speed,
@@ -569,7 +569,7 @@ internal fun SettingsPlaybackSection(
                         value = com.music.bitchord.playback.PlaybackTuning.formatSummary(
                             playbackSpeed,
                             playbackPitch,
-                            tuning432,
+                            concertTuning,
                         ),
                         onClick = { showSpeedPitchDialog = true },
                     )

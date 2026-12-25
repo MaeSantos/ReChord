@@ -2171,4 +2171,10 @@
     <string name="local_lyrics_saved_sidecar">.%1$s 歌詞ファイルを保存しました</string>
     <string name="local_lyrics_embedded">歌詞を音声ファイルに埋め込みました</string>
     <string name="local_lyrics_save_failed">歌詞を保存できませんでした</string>
+    <string name="concert_tuning_title">コンサートチューニング</string>
+    <string name="concert_tuning_440">440 Hz</string>
+    <string name="concert_tuning_432">A4 432 Hz</string>
+    <string name="concert_tuning_528">C5 528 Hz</string>
+    <string name="concert_tuning_440_subtitle">標準ピッチ (A4 = 440 Hz)</string>
+    <string name="concert_tuning_528_subtitle">C5を528 Hzにシフト (+15.6セント、A4 ≈ 444 Hz)</string>
 </resources>
