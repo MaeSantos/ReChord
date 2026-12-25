@@ -22,10 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -145,6 +147,7 @@ fun SongActionsMenu(
     onRemoveFromLibrary: (() -> Unit)? = null,
     onEditTags: (() -> Unit)? = null,
     onChangeArtwork: (() -> Unit)? = null,
+    onSaveLyrics: (() -> Unit)? = null,
     onOpenFolder: (() -> Unit)? = null,
     onDeleteFromDevice: (() -> Unit)? = null,
     showSleepTimer: Boolean = false,
@@ -205,6 +208,9 @@ fun SongActionsMenu(
     onVideoMode: (() -> Unit)? = null,
     onEqualizer: (() -> Unit)? = null,
     equalizerValue: String? = null,
+    onSpeedPitch: (() -> Unit)? = null,
+    speedPitchValue: String? = null,
+    onOpenSettings: (() -> Unit)? = null,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
     /** Whether this queue row is currently armed as the stop-after track. */
@@ -271,7 +277,7 @@ fun SongActionsMenu(
             }
         }
 
-        if (onNowPlayingLayout != null || onVideoMode != null || onEqualizer != null) {
+        if (onNowPlayingLayout != null || onVideoMode != null || onEqualizer != null || onSpeedPitch != null) {
             if (startsGroup()) IosMenuSeparator()
             onNowPlayingLayout?.let {
                 ActionRow(SfIcons.Appearance, stringResource(R.string.now_playing_layout), accent = palette.accent, onClick = it)
@@ -284,6 +290,15 @@ fun SongActionsMenu(
                     SfIcons.Tune,
                     stringResource(R.string.equalizer),
                     value = equalizerValue,
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onSpeedPitch?.let {
+                ActionRow(
+                    Icons.Rounded.Speed,
+                    stringResource(R.string.speed_pitch_title),
+                    value = speedPitchValue,
                     accent = palette.accent,
                     onClick = it,
                 )
@@ -450,6 +465,14 @@ fun SongActionsMenu(
                 onClick = it,
             )
         }
+        onSaveLyrics?.let {
+            ActionRow(
+                icon = Icons.AutoMirrored.Rounded.Notes,
+                label = stringResource(R.string.local_save_lyrics),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
         onRemoveFromLibrary?.let {
             ActionRow(
                 icon = SfIcons.Trash,
@@ -524,7 +547,7 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
+        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onOpenSettings != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
             if (showSleepTimer) {
                 val stopAfterTrack by SleepTimer.stopAfterTrack.collectAsStateWithLifecycle()
@@ -553,6 +576,14 @@ fun SongActionsMenu(
                 ActionRow(
                     icon = SfIcons.Sliders,
                     label = stringResource(R.string.lyrics_offset),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onOpenSettings?.let {
+                ActionRow(
+                    icon = SfIcons.Settings,
+                    label = stringResource(R.string.settings),
                     accent = palette.accent,
                     onClick = it,
                 )

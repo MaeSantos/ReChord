@@ -2117,7 +2117,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun applySettings(player: ExoPlayer) {
         player.skipSilenceEnabled = AppSettings.skipSilence.value
-        player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+        player.playbackParameters = androidx.media3.common.PlaybackParameters(AppSettings.playbackSpeed.value, AppSettings.effectivePlaybackPitch())
         // Restore persisted shuffle and repeat states on startup. Assign both
         // values: Android can destroy and recreate the service while retaining
         // this process, so QueueShuffle's process-wide object may still hold
@@ -2333,9 +2333,11 @@ class PlaybackService : MediaLibraryService() {
             // raw value over it would drop the incoming track back to its own
             // tempo halfway through a blend. The controller re-reads the setting
             // when it restores the rate, so the change still lands.
-            AppSettings.playbackSpeed.collect { speed ->
+            kotlinx.coroutines.flow.combine(AppSettings.playbackSpeed, AppSettings.playbackPitchSemitones, AppSettings.tuning432Hz) { s, st, t432 ->
+                androidx.media3.common.PlaybackParameters(s, com.music.bitchord.playback.PlaybackTuning.effectivePitch(st, t432))
+            }.collect { params ->
                 if (crossfade?.isTransitioning() == true) return@collect
-                crossfade?.applyPlaybackSpeed(speed) ?: eachPlayer { it.setPlaybackSpeed(speed) }
+                crossfade?.applyPlaybackParameters(params) ?: eachPlayer { it.playbackParameters = params }
             }
         }
         scope.launch {

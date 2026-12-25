@@ -51,6 +51,7 @@ object AudioFidelity {
         val vocalCutActive: Boolean = false,
         val jamesDspActive: Boolean = false,
         val simAtmosActive: Boolean = false,
+        val speedPitchActive: Boolean = false,
         /** True when the source track is DSD (decimated to PCM unless raw DSD/DoP transport is active). */
         val dsd: Boolean = false,
         /** True when a DoP-capable USB DAC is in Auto DSD mode and fell back to PCM decimation. */
@@ -229,6 +230,9 @@ object AudioFidelity {
                 }
                 if (inputs.simAtmosActive) {
                     add("Simulated Dolby Atmos" to SPATIAL_POINTS)
+                }
+                if (inputs.speedPitchActive) {
+                    add("Speed & Pitch" to EQUALIZER_POINTS)
                 }
             }
         }

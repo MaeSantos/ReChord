@@ -310,6 +310,9 @@ internal fun AppSongMenuBody(
         onChangeArtwork = if (song.localUri != null) {
             { modals.songActions = null; LocalMusicDialogRequests.openSongArtwork(song) }
         } else null,
+        onSaveLyrics = if (song.localUri != null) {
+            { modals.songActions = null; LocalMusicDialogRequests.saveLyricsTarget.value = song }
+        } else null,
         onOpenFolder = if (song.isLocalDeviceFile() && song.localPath != null) {
             {
                 modals.songActions = null
@@ -365,6 +368,20 @@ internal fun AppSongMenuBody(
             }
         } else null,
         equalizerValue = if (fromPlayer && !fromQueue) rememberEqualizerMenuStatus() else null,
+        onSpeedPitch = if (fromPlayer && !fromQueue) {
+            {
+                modals.songActions = null
+                modals.showSpeedPitch = true
+            }
+        } else null,
+        speedPitchValue = if (fromPlayer && !fromQueue) rememberSpeedPitchMenuStatus() else null,
+        onOpenSettings = if (fromPlayer && !fromQueue) {
+            {
+                modals.songActions = null
+                actions.dismissPlayer()
+                viewModel.navigator.push(com.music.bitchord.ui.navigation.AppRoute.Settings)
+            }
+        } else null,
         isAudioVersion = menuIsAudioVersion,
         audioVersionMissing = song.videoId in shell.missingVersions,
         onShare = if (song.videoId.isNotBlank()) {
@@ -407,6 +424,12 @@ private fun rememberEqualizerMenuStatus(): String {
     if (!enabled) return stringResource(R.string.off)
     val mode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
     if (mode == EqualizerMode.DYNAMIC) return mode.localizedLabel()
+    if (mode == EqualizerMode.PARAMETRIC) {
+        val profiles by AppSettings.equalizerPeqProfiles.collectAsStateWithLifecycle()
+        val activeId by AppSettings.equalizerActivePeqId.collectAsStateWithLifecycle()
+        val active = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        return active?.name ?: mode.localizedLabel()
+    }
     val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
     val preampDb by AppSettings.equalizerPreampDb.collectAsStateWithLifecycle()
     val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
@@ -415,6 +438,14 @@ private fun rememberEqualizerMenuStatus(): String {
         customPresets.firstOrNull { it.matches(bands, preampDb) }
     }
     return matchingCustomPreset?.name ?: preset.localizedLabel()
+}
+
+@Composable
+private fun rememberSpeedPitchMenuStatus(): String {
+    val speed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val pitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+    val tuning432 by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
+    return com.music.bitchord.playback.PlaybackTuning.formatSummary(speed, pitch, tuning432)
 }
 
 private fun handleSongVersionToggle(

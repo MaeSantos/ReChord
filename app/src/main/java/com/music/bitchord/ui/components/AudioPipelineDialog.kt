@@ -146,6 +146,14 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val playbackPitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+    val tuning432Hz by AppSettings.tuning432Hz.collectAsStateWithLifecycle()
+    val speedPitchActive = !com.music.bitchord.playback.PlaybackTuning.isDefault(
+        playbackSpeed,
+        playbackPitchSemitones,
+        tuning432Hz,
+    )
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val replayGainMode by AppSettings.replayGainMode.collectAsStateWithLifecycle()
     val anyLoudnessEnabled = loudnessNormalization ||
@@ -218,6 +226,7 @@ internal fun rememberLiveAudioFidelity(): LiveAudioFidelity {
             loudnessActive = anyLoudnessEnabled && outputStatus.loudnessGainDb != null,
             equalizerActive = eqEnabled,
             spatialActive = spatialAudio,
+            speedPitchActive = speedPitchActive,
             dsd = dsdRateHz != null,
             usbDsdDopHint = usbDsdDopHint,
             sourceRateHz = if (bitPerfect.active) bitPerfect.sourceRateHz else pcmRateHz,
