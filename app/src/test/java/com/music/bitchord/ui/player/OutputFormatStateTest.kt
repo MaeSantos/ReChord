@@ -6,6 +6,7 @@ import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.TransportVerification
 import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,8 +60,7 @@ class OutputFormatStateTest {
         assertEquals(UsbPath.BITPERFECT, path(directPcm))
         assertTrue(ui(directPcm).bitPerfect)
 
-        // Rate mismatch, narrower bit depth, unproven open, or mediaGuard attenuation
-        // disqualifies Bit-Perfect even on dedicated transports.
+        // Rate mismatch, narrower bit depth, or unproven open disqualifies Bit-Perfect even on dedicated transports.
         val rateMismatch = directPcm.copy(sourceRateHz = 44_100, sampleRateHz = 48_000)
         assertEquals(UsbPath.DIRECT, path(rateMismatch))
         assertFalse(ui(rateMismatch).bitPerfect)
@@ -69,9 +69,13 @@ class OutputFormatStateTest {
         assertFalse(ui(depthNarrowed).bitPerfect)
         val unprovenAtOpen = directPcm.copy(exclusiveOutputVerified = false)
         assertFalse(ui(unprovenAtOpen).bitPerfect)
+        // Volume attenuation (mediaGuard or 0% mute) keeps Bit-Perfect aligned with Fidelity/Pipeline.
         val mediaGuardAttenuated = directPcm.copy(selectedVolumeMode = null, appliedGain = 0.5f)
-        assertEquals(UsbPath.DIRECT, path(mediaGuardAttenuated))
-        assertFalse(ui(mediaGuardAttenuated).bitPerfect)
+        assertEquals(UsbPath.BITPERFECT, path(mediaGuardAttenuated))
+        assertTrue(ui(mediaGuardAttenuated).bitPerfect)
+        val mediaGuardMuted = directPcm.copy(selectedVolumeMode = null, appliedGain = 0f)
+        assertEquals(UsbPath.BITPERFECT, path(mediaGuardMuted))
+        assertTrue(ui(mediaGuardMuted).bitPerfect)
     }
 
     @Test
@@ -104,11 +108,38 @@ class OutputFormatStateTest {
         assertTrue(ui(converting).dacLimited)
         assertEquals(UsbPath.DIRECT, path(directUsb.copy(exact = false)))
         assertEquals(UsbPath.DIRECT, path(directPcm.copy(exact = false)))
-        assertEquals(UsbPath.DIRECT, path(directUsb.copy(appliedGain = 0f)))
-        // Attenuated USB software volume (<100%) drops from BITPERFECT to DIRECT, matching Fidelity/Pipeline.
-        val swAttenuated = directUsb.copy(selectedVolumeMode = UsbVolumeMode.SOFTWARE, appliedGain = 0.5f)
-        assertEquals(UsbPath.DIRECT, path(swAttenuated))
-        assertFalse(ui(swAttenuated).bitPerfect)
+        // Volume below 100% (including 0% muted and usbdac SOFTWARE_GAIN) stays BITPERFECT, matching Fidelity/Pipeline.
+        assertEquals(UsbPath.BITPERFECT, path(directUsb.copy(appliedGain = 0f)))
+        val swAttenuated = directUsb.copy(
+            selectedVolumeMode = UsbVolumeMode.SOFTWARE,
+            appliedGain = 0.5f,
+            verification = TransportVerification(
+                tier = VerificationTier.DIRECT_UNVERIFIED,
+                blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                pacingMode = "Explicit (locked)",
+            ),
+        )
+        assertEquals(UsbPath.BITPERFECT, path(swAttenuated))
+        assertTrue(ui(swAttenuated).bitPerfect)
+        // Host-paced or lost-frames Direct USB stays DIRECT even when software gain is active.
+        val swHostPaced = swAttenuated.copy(
+            verification = TransportVerification(
+                tier = VerificationTier.DIRECT_UNVERIFIED,
+                blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                pacingMode = UsbdacTelemetry.PACING_HOST_PACED,
+            ),
+        )
+        assertEquals(UsbPath.DIRECT, path(swHostPaced))
+        assertFalse(ui(swHostPaced).bitPerfect)
+        val swLostFrames = swAttenuated.copy(
+            verification = TransportVerification(
+                tier = VerificationTier.DIRECT_UNVERIFIED,
+                blockerCode = UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN,
+                lostFrames = 2L,
+            ),
+        )
+        assertEquals(UsbPath.DIRECT, path(swLostFrames))
+        assertFalse(ui(swLostFrames).bitPerfect)
     }
 
     @Test

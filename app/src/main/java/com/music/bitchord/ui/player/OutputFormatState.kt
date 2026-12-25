@@ -3,8 +3,8 @@ package com.music.bitchord.ui.player
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
-import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.audio.bitperfect.VerificationTier
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 
 /** What `AudioOutputStatus` calls an output it has no name for. */
 private const val UNNAMED_OUTPUT = "System default"
@@ -33,12 +33,13 @@ internal fun outputPathUi(
     val transportVerified = status.dacOutputVerified ||
         status.androidMixerOutputVerified ||
         status.exclusiveOutputVerified
-    val tierEligible = if (verification != null) {
+    val effectiveTier = verification?.let(UsbdacTelemetry::effectiveVerificationTier)
+    val tierEligible = if (effectiveTier != null) {
         transportVerified && (
-            verification.tier == VerificationTier.VERIFIED ||
-                verification.tier == VerificationTier.PLATFORM_REQUESTED ||
-                verification.tier == VerificationTier.EXCLUSIVE_REQUESTED ||
-                verification.tier == VerificationTier.DIRECT_REQUESTED
+            effectiveTier == VerificationTier.VERIFIED ||
+                effectiveTier == VerificationTier.PLATFORM_REQUESTED ||
+                effectiveTier == VerificationTier.EXCLUSIVE_REQUESTED ||
+                effectiveTier == VerificationTier.DIRECT_REQUESTED
             )
     } else {
         transportVerified
@@ -48,10 +49,8 @@ internal fun outputPathUi(
         status.sampleRateHz == status.sourceRateHz
     val depthMatched = rawDsd || status.sourceBits <= 0 || effectiveOutputBits <= 0 ||
         effectiveOutputBits >= status.sourceBits
-    val softwareAttenuated = status.appliedGain < 1f
     val bitPerfect = status.active && tierEligible && status.exact && !status.dacLimited &&
-        rateMatched && depthMatched &&
-        status.appliedGain > 0f && !softwareAttenuated && (!dsd || rawDsd)
+        rateMatched && depthMatched && (!dsd || rawDsd)
     val dacLimited = status.active && status.dacLimited && (!dsd || rawDsd)
     val onUsb = routeKind == AudioRouting.Kind.USB ||
         status.dacOutputVerified ||

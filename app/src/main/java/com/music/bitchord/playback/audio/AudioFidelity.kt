@@ -58,6 +58,7 @@ object AudioFidelity {
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val usbOpening: Boolean = false,
+        /** Telemetry-only volume mode and gain; volume below 100% never deducts fidelity points. */
         val selectedVolumeMode: UsbVolumeMode? = null,
         val appliedGain: Float = 1f,
         /** Runtime hardware/platform verification snapshot reported by the active transport. */
@@ -93,7 +94,6 @@ object AudioFidelity {
     private const val RESAMPLE_POINTS = 8
     private const val LOST_FRAMES_POINTS = 8
     private const val DSD_CONVERSION_POINTS = 6
-    private const val SOFTWARE_VOLUME_POINTS = 4
 
     const val GRADE_BIT_PERFECT = "Bit-Perfect"
     const val GRADE_DIRECT = "Direct Output"
@@ -144,29 +144,6 @@ object AudioFidelity {
 
         val verifiedPath = inputs.verifiedTransportActive &&
             inputs.verifiedTransportExact && !inputs.dacLimited
-
-        val softwareMuted = (inputs.verifiedTransportActive || inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE) &&
-            inputs.appliedGain <= 0f
-        // Applies whenever an active dedicated transport scales samples in software below
-        // unity gain (USB software volume OR mediaGuard attenuation on Direct PCM / AAudio).
-        val softwareAttenuated = !softwareMuted && (
-            ((inputs.verifiedTransportActive || inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE) &&
-                inputs.appliedGain < 1f) ||
-                transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
-            )
-        val isUsbSoftwareVolume = inputs.selectedVolumeMode == UsbVolumeMode.SOFTWARE ||
-            transportVerification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
-        if (softwareMuted) {
-            deductions += Deduction(
-                if (isUsbSoftwareVolume) "USB software volume muted" else "Software volume muted",
-                100,
-            )
-        } else if (softwareAttenuated) {
-            deductions += Deduction(
-                if (isUsbSoftwareVolume) "USB software volume" else "Software volume scaling",
-                SOFTWARE_VOLUME_POINTS,
-            )
-        }
 
         val lostFrames = transportVerification?.lostFrames ?: 0L
         if (inputs.verifiedTransportActive &&
@@ -267,7 +244,8 @@ object AudioFidelity {
                 inputs.outputBits?.let { it > 0 } == true
         }
 
-        val effectiveTier = transportVerification?.tier ?: if (inputs.verifiedTransportActive) {
+        val effectiveTier = transportVerification?.let(UsbdacTelemetry::effectiveVerificationTier)
+            ?: if (inputs.verifiedTransportActive) {
             when (inputs.transportDescription) {
                 "Android 14+ USB" -> VerificationTier.PLATFORM_REQUESTED
                 "AAudio exclusive" -> VerificationTier.EXCLUSIVE_REQUESTED
@@ -343,6 +321,12 @@ object AudioFidelity {
                     UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB · Syncing clock"
                     UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB · Rate requested"
                     UsbdacTelemetry.BLOCKER_UNSYNCHRONIZED_ASYNC -> "Direct USB · Host-paced"
+                    UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN ->
+                        if (transportVerification.pacingMode == UsbdacTelemetry.PACING_HOST_PACED) {
+                            "Direct USB · Host-paced"
+                        } else {
+                            "Direct USB · Direct path"
+                        }
                     UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED -> "Direct USB · Awaiting signal"
                     else -> "Direct USB · Direct path"
                 }
@@ -358,11 +342,8 @@ object AudioFidelity {
         val btOnlyModification = deductions.size == 1 && inputs.routeKind == AudioRouting.Kind.BLUETOOTH
         val usbMinorDeductionOnly = inputs.verifiedTransportActive &&
             !inputs.dacLimited &&
-            !softwareMuted &&
             deductions.isNotEmpty() &&
-            deductions.all {
-                it.label.startsWith("USB frames lost") || it.label == "USB software volume"
-            }
+            deductions.all { it.label.startsWith("USB frames lost") }
 
         val directUsbPill = when (rawDsdMode) {
             DsdTransportMode.NATIVE_DSD -> LABEL_NATIVE_DSD

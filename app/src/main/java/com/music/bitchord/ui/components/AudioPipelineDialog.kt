@@ -340,6 +340,27 @@ internal fun directStatusText(
     else -> "Not Supported (Mixed Path)"
 }
 
+internal fun mqaPassthroughText(
+    verification: AudioFidelity.Verification,
+    grade: String,
+    bitPerfect: BitPerfectOutput.Status,
+): String = when (verification) {
+    AudioFidelity.Verification.VERIFIED ->
+        if (bitPerfect.active && bitPerfect.appliedGain < 1f) {
+            "Software volume active (set volume to 100% for MQA unfolding)"
+        } else {
+            "Intact to DAC (unfolded by DAC if supported)"
+        }
+    AudioFidelity.Verification.MODIFIED ->
+        "Not preserved (modified before DAC)"
+    AudioFidelity.Verification.UNVERIFIED -> when {
+        bitPerfect.openingUsb || grade == AudioFidelity.GRADE_CHECKING ->
+            "Checking output"
+        bitPerfect.active -> "Unverified path"
+        else -> "Unverified path (handled by Android)"
+    }
+}
+
 internal fun bitExactVerdict(
     dsd: Boolean,
     bitPerfect: BitPerfectOutput.Status,
@@ -372,20 +393,12 @@ internal fun bitExactVerdict(
                 "${bitPerfect.deviceName}'s max"
         !rawDsdActive && decodedRateHz != null && outputRateHz != null && decodedRateHz != outputRateHz ->
             "No — sample rate converted ${rateText(decodedRateHz)} → ${rateText(outputRateHz)}"
-        bitPerfect.active && bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain <= 0f ->
-            "No — USB software volume muted"
-        bitPerfect.active && (
-            (bitPerfect.selectedVolumeMode == UsbVolumeMode.SOFTWARE && bitPerfect.appliedGain < 1f) ||
-                verification?.blockerCode == UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN
-            ) -> "No — USB software volume"
-        bitPerfect.active && bitPerfect.appliedGain <= 0f -> "No — software volume muted"
-        bitPerfect.active && bitPerfect.appliedGain < 1f -> "No — software volume scaling"
         bitPerfect.active && (
             verification?.blockerCode == UsbdacTelemetry.BLOCKER_LOST_FRAMES ||
                 (verification?.lostFrames ?: 0L) > 0L
             ) -> "No — ${(verification?.lostFrames ?: 1L).coerceAtLeast(1L)} frames lost on USB"
         bitPerfect.active && !bitPerfect.exact -> "No — transport altered decoded PCM"
-        bitPerfect.active && verification != null -> when (verification.tier) {
+        bitPerfect.active && verification != null -> when (UsbdacTelemetry.effectiveVerificationTier(verification)) {
             VerificationTier.VERIFIED -> when (rawDsdMode) {
                 DsdTransportMode.NATIVE_DSD ->
                     "Yes — Native ${UsbdacTelemetry.dsdRateShortLabel(verification.dsdBitRate)} to ${bitPerfect.deviceName}"
@@ -415,6 +428,12 @@ internal fun bitExactVerdict(
                 UsbdacTelemetry.BLOCKER_FEEDBACK_UNLOCKED -> "Direct USB — syncing clock"
                 UsbdacTelemetry.BLOCKER_CLOCK_UNVERIFIED -> "Direct USB — rate requested"
                 UsbdacTelemetry.BLOCKER_UNSYNCHRONIZED_ASYNC -> "Direct USB — host-paced"
+                UsbdacTelemetry.BLOCKER_SOFTWARE_GAIN ->
+                    if (verification.pacingMode == UsbdacTelemetry.PACING_HOST_PACED) {
+                        "Direct USB — host-paced"
+                    } else {
+                        "Direct USB — direct path"
+                    }
                 UsbdacTelemetry.BLOCKER_NO_STREAM,
                 UsbdacTelemetry.BLOCKER_PAYLOAD_UNVERIFIED,
                 -> "Direct USB — matching output"
@@ -990,19 +1009,11 @@ fun AudioPipelineDialog(
                 if (nerdStats?.isMqa == true) {
                     PipelineRow(
                         "MQA passthrough",
-                        when (live.assessment.verification) {
-                            AudioFidelity.Verification.VERIFIED ->
-                                "Intact to DAC (unfolded by DAC if supported)"
-                            AudioFidelity.Verification.MODIFIED ->
-                                "Not preserved (modified before DAC)"
-                            AudioFidelity.Verification.UNVERIFIED ->
-                                when {
-                                    bitPerfect.openingUsb || live.assessment.grade == AudioFidelity.GRADE_CHECKING ->
-                                        "Checking output"
-                                    bitPerfect.active -> "Unverified path"
-                                    else -> "Unverified path (handled by Android)"
-                                }
-                        },
+                        mqaPassthroughText(
+                            verification = live.assessment.verification,
+                            grade = live.assessment.grade,
+                            bitPerfect = bitPerfect,
+                        ),
                     )
                 }
                 if (bitPerfect.fallbackReason == BitPerfectOutput.NO_ANDROID_MIXER_PROFILE) {
