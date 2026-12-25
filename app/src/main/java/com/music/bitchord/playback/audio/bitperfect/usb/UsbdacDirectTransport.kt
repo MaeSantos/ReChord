@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.music.bitchord.data.AppDiagnostics
+import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.data.settings.UsbDsdMode
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
@@ -98,7 +99,7 @@ internal class UsbdacDirectTransport private constructor(
         softwareVolumePreference && dsdMode == DsdTransportMode.NONE && session.volume?.available != true
 
     val capabilities: DacCapabilities get() = session.capabilities
-    val compatibilityMode: com.music.bitchord.data.settings.UsbCompatibilityMode get() = options.compatibilityMode
+    val compatibilityMode: UsbCompatibilityMode get() = options.compatibilityMode
     val setupLabel: String get() = UsbdacTelemetry.openDiagnosticDetail(session.capabilities.uacVersion, format)
 
     override val driver = BitPerfectDriver.USB_DIRECT
@@ -167,8 +168,9 @@ internal class UsbdacDirectTransport private constructor(
     @Volatile private var closed = false
     @Volatile private var parked = false
     private val streamClosed = AtomicBoolean(false)
+    private val reportedStandardStreamFailure = AtomicBoolean(false)
 
-    private var playing = false
+    @Volatile private var playing = false
     private var backgroundGuardsWanted = false
     private var acceptedFrames = 0L
     private var finalFrame: Long? = null
@@ -291,6 +293,7 @@ internal class UsbdacDirectTransport private constructor(
         } catch (error: DacException) {
             val mapped = mapStreamFailure(error)
             val latched = latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
+            maybeReportStandardStreamFailure(error, mapped.message)
             if (mapped.disconnected) {
                 detached = true
                 BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
@@ -586,6 +589,7 @@ internal class UsbdacDirectTransport private constructor(
 
     override fun close() {
         if (closed) return
+        val wasPlaying = playing
         closed = true
         parked = false
         playing = false
@@ -597,25 +601,12 @@ internal class UsbdacDirectTransport private constructor(
         volumeStateJob?.cancel()
         eventScope.cancel()
         closeStreamOnly()
-        val handBack = if (detached || session.state.value == DacState.LOST) {
-            HandBack.KEEP
-        } else {
-            val vol = session.volume
-            if (vol != null && vol.available) {
-                val openedUnity = runCatching {
-                    val snap = UsbdacSessionHost.snapshotOf(vol) ?: return@runCatching false
-                    if (!snap.minDb.isFinite() || !snap.maxDb.isFinite() || snap.maxDb < snap.minDb) {
-                        return@runCatching false
-                    }
-                    val targetDb = handBackUnityDb(snap)
-                    val applied = vol.applyInitialHandoff(targetDb, muted = false)
-                    isHandBackUnityConfirmed(snap, targetDb, applied.db, vol.hasMute, applied.muted)
-                }.getOrDefault(false)
-                if (openedUnity) HandBack.KEEP else HandBack.RESTORE_ORIGINAL
-            } else {
-                HandBack.RESTORE_ORIGINAL
-            }
-        }
+        val handBack = resolveCloseHandBack(
+            detached = detached,
+            lost = session.state.value == DacState.LOST,
+            faulted = failure != null,
+            wasPlaying = wasPlaying,
+        )
         runCatching { UsbdacSessionHost.closeSessionTracked(usbDeviceId, session, handBack) }
             .onFailure { Log.w(TAG, "USB session close failed", it) }
         // Per usbdac support-diagnostics contract, read feedbackTraceJson() after close() completes.
@@ -641,6 +632,7 @@ internal class UsbdacDirectTransport private constructor(
             is DacEvent.StreamFailed -> {
                 val mapped = mapStreamFailure(event.error)
                 latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
+                maybeReportStandardStreamFailure(event.error, mapped.message)
                 captureFeedbackTraceJson()?.let { AppDiagnostics.retainUsbFeedbackTrace(it, isFailure = true) }
                 AppDiagnostics.recordUsb(
                     "USB stream failed: usb=$usbIds code=${event.error.code.name} detail=${OutputDiagnostics.sanitize(event.error.detail, 80)}",
@@ -737,10 +729,19 @@ internal class UsbdacDirectTransport private constructor(
         }
     }
 
+    private fun maybeReportStandardStreamFailure(error: DacException, mappedMessage: String) {
+        if (compatibilityMode != UsbCompatibilityMode.STANDARD) return
+        if (!isStandardModeEscalationFailure(error)) return
+        if (reportedStandardStreamFailure.compareAndSet(false, true)) {
+            BitPerfectOutput.onDirectUsbStandardStreamFailure(usbDeviceId, usbIds, mappedMessage)
+        }
+    }
+
     private fun latchStreamThrowable(error: Throwable) {
         if (error is DacException) {
             val mapped = mapStreamFailure(error)
             latch(mapped.kind, mapped.message, disconnected = mapped.disconnected)
+            maybeReportStandardStreamFailure(error, mapped.message)
             if (mapped.disconnected) {
                 detached = true
                 BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
@@ -785,28 +786,39 @@ internal class UsbdacDirectTransport private constructor(
             encoding == StreamEncoding.PCM || encoding == StreamEncoding.PCM_FLOAT32
 
         /**
-         * Unity hardware hand-back level for Android when Direct USB closes: 0.0 dB
-         * (never positive boost above 0 dB), clamped inside the DAC's supported range.
+         * Chooses the hardware volume hand-back policy when closing a Direct USB session.
+         *
+         * Never forces `0.0 dB` (100% hardware volume) to the DAC's UAC Feature Unit — on DACs
+         * with dedicated hardware volume stages (e.g. FiiO BTR13/BTR15/BTR17, Moondrop Dawn Pro),
+         * writing `0.0 dB` slams the physical output stage to maximum.
+         *
+         * - Detached, lost, faulted, or actively playing closes return [HandBack.KEEP] so a
+         *   mid-song fault, fallback, or transition can never raise the DAC's hardware volume.
+         * - Clean idle/stopped closes return [HandBack.RESTORE_ORIGINAL] so `usbdac` restores
+         *   the exact hardware volume the DAC had before ReChord claimed it.
          */
-        internal fun handBackUnityDb(snap: HardwareVolumeSnapshot): Double =
-            minOf(snap.maxDb, 0.0).coerceAtLeast(snap.minDb)
+        internal fun resolveCloseHandBack(
+            detached: Boolean,
+            lost: Boolean,
+            faulted: Boolean,
+            wasPlaying: Boolean,
+        ): HandBack = if (detached || lost || faulted || wasPlaying) {
+            HandBack.KEEP
+        } else {
+            HandBack.RESTORE_ORIGINAL
+        }
 
         /**
-         * Verifies that [dev.usbdac.DacVolume.applyInitialHandoff] actually reached [targetDb]
-         * (within one DAC step or 1 dB rounding tolerance) and left hardware mute cleared.
+         * Whether a mid-stream [DacException] in [UsbCompatibilityMode.STANDARD] indicates a
+         * clock/feedback/transfer incompatibility that should count toward auto-Extended escalation.
          */
-        internal fun isHandBackUnityConfirmed(
-            snap: HardwareVolumeSnapshot,
-            targetDb: Double,
-            appliedDb: Double,
-            hasMute: Boolean,
-            appliedMuted: Boolean?,
-        ): Boolean {
-            if (!appliedDb.isFinite() || !targetDb.isFinite()) return false
-            val tolerance = maxOf(snap.stepDb.takeIf(Double::isFinite) ?: 0.0, 1.0)
-            if (appliedDb < targetDb - tolerance) return false
-            if (hasMute && appliedMuted == true) return false
-            return true
+        internal fun isStandardModeEscalationFailure(error: DacException): Boolean {
+            if (error.code == DacErrorCode.CLOCK_UNVERIFIED || error.code == DacErrorCode.TRANSFER) {
+                return true
+            }
+            val detail = error.detail
+            return detail.contains("explicit feedback", ignoreCase = true) ||
+                detail.contains("plausible rate window", ignoreCase = true)
         }
 
         internal fun safeRestoreDb(

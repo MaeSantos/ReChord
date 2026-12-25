@@ -840,42 +840,88 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun handBackUnityDbOpensHardwareToZeroDbWithoutPositiveBoost() {
-        // Standard negative-to-zero DAC opens to 0.0 dB unity.
+    fun resolveCloseHandBackNeverRaisesDuringPlaybackOrFaultAndRestoresOriginalWhenIdle() {
+        // Clean idle/stopped close restores the DAC's exact pre-ReChord hardware volume
+        // without ever forcing 0.0 dB onto DACs with dedicated hardware volume stages.
         assertEquals(
-            0.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0)),
-            1e-6,
+            HandBack.RESTORE_ORIGINAL,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = false,
+                faulted = false,
+                wasPlaying = false,
+            ),
         )
-        // Positive-boost DAC caps at 0.0 dB unity (no digital/analog boost into clipping).
+        // Mid-song fault, active playback handoff, detach, or lost device must keep the current
+        // hardware volume so fallback can never jump louder.
         assertEquals(
-            0.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = 6.0)),
-            1e-6,
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = false,
+                faulted = true,
+                wasPlaying = false,
+            ),
         )
-        // Sub-zero maximum DAC opens to its full maxDb.
         assertEquals(
-            -1.5,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = -1.5)),
-            1e-6,
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = false,
+                faulted = false,
+                wasPlaying = true,
+            ),
         )
-        // Positive-only range clamps cleanly inside [minDb, maxDb].
         assertEquals(
-            1.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = 1.0, maxDb = 12.0)),
-            1e-6,
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = true,
+                lost = false,
+                faulted = false,
+                wasPlaying = false,
+            ),
+        )
+        assertEquals(
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = true,
+                faulted = false,
+                wasPlaying = false,
+            ),
         )
     }
 
     @Test
-    fun handBackUnityConfirmedChecksReadbackToleranceAndUnmute() {
-        val snap = HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0, stepDb = 0.5, hasMute = true)
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = false))
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -0.5, hasMute = true, appliedMuted = false))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -12.0, hasMute = true, appliedMuted = false))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
+    fun standardModeEscalationMatchesClockTransferAndExplicitFeedbackFaults() {
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock readback failed"),
+            ),
+        )
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.TRANSFER, "isoch pipe error"),
+            ),
+        )
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(
+                    DacErrorCode.OPEN_FAILED,
+                    "explicit feedback kept arriving outside the plausible rate window; the DAC is not running at the requested rate",
+                ),
+            ),
+        )
+        assertFalse(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.DEVICE_LOST, "unplugged"),
+            ),
+        )
+        assertFalse(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.UNSUPPORTED, "sample rate unsupported"),
+            ),
+        )
     }
 
     @Test
