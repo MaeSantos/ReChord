@@ -799,18 +799,20 @@ fun DetailScreen(
     val queue = remember(songs, matches, needsIndexedMatches) {
         if (!needsIndexedMatches) songs else matches.map { it.value }
     }
-    // A tap on a search result plays that song and carries on through the whole
-    // library in its running order, not only through the matches; the songs
-    // narrowed to are listed, the library is what plays on.
+    // A tap on a search result inside any playlist (online, downloaded, local)
+    // or library folder plays that song and carries on through the full running
+    // order, not only through the narrowed search hits.
+    val preserveFullContext = (localPage || page.type == BrowseType.PLAYLIST || folder != null) &&
+        effectiveQuery.isNotBlank()
     val playFromLibrary: (List<Song>, Int) -> Unit = { list, index ->
-        // `matches` is rebuilt after the library changes (a sort, a rescan), so
-        // an index it still holds from the old list is only trusted when it
-        // lands on the very song that was tapped.
-        val tapped = list.getOrNull(index)
-        val original = if (localPage && effectiveQuery.isNotBlank()) {
-            matches.getOrNull(index)?.index?.takeIf { songs.getOrNull(it)?.videoId == tapped?.videoId }
-        } else null
-        if (original != null) onSongClick(songs, original) else onSongClick(list, index)
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = songs,
+            displayedSongs = list,
+            matches = matches,
+            tappedIndex = index,
+            preserveFullContext = preserveFullContext,
+        )
+        onSongClick(targetSongs, targetIndex)
     }
     // A local search's filter field stays pinned under the top bar while the list
     // scrolls, on every tab, so the text can be changed from anywhere in it.

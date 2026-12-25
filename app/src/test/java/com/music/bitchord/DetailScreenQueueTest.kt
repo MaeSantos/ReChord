@@ -8,6 +8,7 @@ import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.playback.QueueSource
 import com.music.bitchord.ui.screens.matching
+import com.music.bitchord.ui.screens.resolveDetailTrackPlayback
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.songSortForBrowseId
 import com.music.bitchord.data.settings.SongSort
@@ -99,8 +100,50 @@ class DetailScreenQueueTest {
     }
 
     @Test
-    fun `filtered playlist search results become the context queue, not the unfiltered playlist`() {
-        // Create 100 songs, with 3 matching "Taylor" at indices 11, 46, 82
+    fun `single search hit in playlist preserves full playlist as context queue`() {
+        val playlistSongs = List(50) { i ->
+            if (i == 23) testSong(id = "track-24", title = "Unique Needle", artist = "Special Artist")
+            else testSong(id = "track-${i + 1}", title = "Other Song $i", artist = "Other Artist")
+        }
+
+        val matches = playlistSongs.matching("Unique Needle")
+        assertEquals(1, matches.size)
+        val displayedQueue = matches.map { it.value }
+
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = playlistSongs,
+            displayedSongs = displayedQueue,
+            matches = matches,
+            tappedIndex = 0,
+            preserveFullContext = true,
+        )
+
+        assertEquals(playlistSongs, targetSongs)
+        assertEquals(23, targetIndex)
+
+        val userQueueSong = testSong("u1", tier = QueueTier.USER_QUEUE, entryId = "entry-u1")
+        val currentTimeline = listOf(testSong("current"), userQueueSong)
+
+        val result = QueueCoordinator.buildContextQueue(
+            currentTimeline = currentTimeline,
+            currentIndex = 0,
+            newContextSongs = targetSongs,
+            selectedIndex = targetIndex,
+            contextSource = QueueSource("My Playlist", PlaybackSourceType.BROWSE, "playlist-123"),
+        )
+
+        // Full 50-track playlist + 1 USER_QUEUE item = 51 timeline entries
+        assertEquals(51, result.timeline.size)
+        assertEquals(23, result.startIndex)
+        assertEquals("track-24", result.timeline[result.startIndex].videoId)
+        assertEquals("u1", result.timeline[24].videoId)
+        assertEquals(QueueTier.USER_QUEUE, result.timeline[24].queueTier)
+        assertEquals("track-25", result.timeline[25].videoId)
+        assertEquals("track-50", result.timeline[50].videoId)
+    }
+
+    @Test
+    fun `multiple search hits in playlist preserve full playlist starting at tapped original index`() {
         val playlistSongs = List(100) { i ->
             when (i) {
                 11 -> testSong(id = "track-12", title = "Love Story", artist = "Taylor Swift")
@@ -112,39 +155,112 @@ class DetailScreenQueueTest {
 
         val matches = playlistSongs.matching("Taylor")
         assertEquals(3, matches.size)
+        val displayedQueue = matches.map { it.value }
 
-        // The original track positions are retained on entry.index for UI numbering
-        assertEquals(11, matches[0].index)
-        assertEquals(46, matches[1].index)
-        assertEquals(82, matches[2].index)
-
-        // queue is derived from matches
-        val queue = matches.map { it.value }
-        assertEquals(listOf("track-12", "track-47", "track-83"), queue.map { it.videoId })
-
-        // User taps the 2nd search result (position = 1, "Blank Space" / track-47)
-        val position = 1
-        assertEquals("track-47", queue[position].videoId)
-
-        val userQueueSong = testSong("u1", tier = QueueTier.USER_QUEUE, entryId = "entry-u1")
-        val currentTimeline = listOf(testSong("current"), userQueueSong)
-
-        val result = QueueCoordinator.buildContextQueue(
-            currentTimeline = currentTimeline,
-            currentIndex = 0,
-            newContextSongs = queue,
-            selectedIndex = position,
-            contextSource = QueueSource("My Playlist", PlaybackSourceType.BROWSE, "playlist-123"),
+        // User taps the 2nd search result ("Blank Space" / original index 46)
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = playlistSongs,
+            displayedSongs = displayedQueue,
+            matches = matches,
+            tappedIndex = 1,
+            preserveFullContext = true,
         )
 
-        // Context contains ONLY the filtered search results, not track-48, track-49...
-        // Expected timeline: [track-12] + [track-47] + [u1] + [track-83]
-        assertEquals(1, result.startIndex)
-        assertEquals(listOf("track-12", "track-47", "u1", "track-83"), result.timeline.map { it.videoId })
-        assertEquals(QueueTier.CONTEXT, result.timeline[0].queueTier)
-        assertEquals(QueueTier.CONTEXT, result.timeline[1].queueTier)
-        assertEquals(QueueTier.USER_QUEUE, result.timeline[2].queueTier)
-        assertEquals(QueueTier.CONTEXT, result.timeline[3].queueTier)
+        assertEquals(playlistSongs, targetSongs)
+        assertEquals(46, targetIndex)
+    }
+
+    @Test
+    fun `duplicate tracks in playlist search preserve exact tapped occurrence index`() {
+        val playlistSongs = listOf(
+            testSong(id = "a", title = "Intro"),
+            testSong(id = "dup", title = "Palihim", artist = "RAB").copy(setVideoId = "set-1"),
+            testSong(id = "b", title = "Bridge"),
+            testSong(id = "dup", title = "Palihim", artist = "RAB").copy(setVideoId = "set-2"),
+            testSong(id = "c", title = "Outro"),
+        )
+
+        val matches = playlistSongs.matching("Palihim")
+        assertEquals(2, matches.size)
+        val displayedQueue = matches.map { it.value }
+
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = playlistSongs,
+            displayedSongs = displayedQueue,
+            matches = matches,
+            tappedIndex = 1,
+            preserveFullContext = true,
+        )
+
+        assertEquals(playlistSongs, targetSongs)
+        assertEquals(3, targetIndex)
+    }
+
+    @Test
+    fun `stale matches snapshot falls back to finding tapped track in fullSongs`() {
+        val fullSongs = listOf(
+            testSong(id = "new-0", title = "New First"),
+            testSong(id = "a", title = "Alpha"),
+            testSong(id = "b", title = "Beta"),
+        )
+        // Stale matches from before "new-0" was inserted had "Beta" at index 1 instead of 2
+        val staleMatches = listOf(IndexedValue(index = 1, value = fullSongs[2]))
+        val displayedQueue = listOf(fullSongs[2])
+
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = fullSongs,
+            displayedSongs = displayedQueue,
+            matches = staleMatches,
+            tappedIndex = 0,
+            preserveFullContext = true,
+        )
+
+        assertEquals(fullSongs, targetSongs)
+        assertEquals(2, targetIndex)
+    }
+
+    @Test
+    fun `non-matches displayed list is preserved as-is even when preserveFullContext is true`() {
+        val fullSongs = listOf(
+            testSong(id = "a", title = "Alpha"),
+            testSong(id = "b", title = "Beta"),
+            testSong(id = "c", title = "Gamma"),
+        )
+        val unrelatedList = listOf(fullSongs[2], fullSongs[0])
+        val matches = fullSongs.matching("Beta")
+
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = fullSongs,
+            displayedSongs = unrelatedList,
+            matches = matches,
+            tappedIndex = 0,
+            preserveFullContext = true,
+        )
+
+        assertEquals(unrelatedList, targetSongs)
+        assertEquals(0, targetIndex)
+    }
+
+    @Test
+    fun `non-playlist search keeps filtered results when preserveFullContext is false`() {
+        val albumSongs = listOf(
+            testSong(id = "1", title = "Track One"),
+            testSong(id = "2", title = "Target Track"),
+            testSong(id = "3", title = "Track Three"),
+        )
+        val matches = albumSongs.matching("Target")
+        val displayedQueue = matches.map { it.value }
+
+        val (targetSongs, targetIndex) = resolveDetailTrackPlayback(
+            fullSongs = albumSongs,
+            displayedSongs = displayedQueue,
+            matches = matches,
+            tappedIndex = 0,
+            preserveFullContext = false,
+        )
+
+        assertEquals(displayedQueue, targetSongs)
+        assertEquals(0, targetIndex)
     }
 
     @Test
