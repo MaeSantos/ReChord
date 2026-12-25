@@ -1,5 +1,10 @@
 package com.music.bitchord
 
+import com.hierynomus.mserref.NtStatus
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
+import com.hierynomus.mssmb2.SMBApiException
+import com.hierynomus.protocol.transport.TransportException
+import com.hierynomus.smbj.common.SMBRuntimeException
 import com.music.bitchord.data.FastAudioTagReader
 import com.music.bitchord.data.remote.RemoteArtwork
 import com.music.bitchord.data.smb.SmbAuth
@@ -9,11 +14,14 @@ import com.music.bitchord.data.smb.SmbConnection
 import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.smb.SmbTagCache
 import com.music.bitchord.playback.SmbDataSource
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeoutException
 
 class SmbTest {
 
@@ -272,5 +280,46 @@ class SmbTest {
         // Should return cleanly without allocating 16 MiB or throwing.
         val result = FastAudioTagReader.readStream(malformed.inputStream(), "flac")
         assertNull(result?.title)
+    }
+
+    @Test
+    fun smbConnection_classifiesRetryableAndNonRetryableErrors() {
+        fun apiError(status: Long) = SMBApiException(status, SMB2MessageCommandCode.SMB2_QUERY_DIRECTORY, "test", null)
+
+        // Dead handles, dropped sessions, and transport errors retry once after reconnect.
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_FILE_CLOSED.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(0xc0000008L))) // STATUS_INVALID_HANDLE
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_USER_SESSION_DELETED.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_NETWORK_NAME_DELETED.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_NETWORK_SESSION_EXPIRED.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_CONNECTION_DISCONNECTED.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_CONNECTION_RESET.value)))
+        assertTrue(SmbConnection.isRetryable(apiError(NtStatus.STATUS_CANCELLED.value)))
+        assertTrue(SmbConnection.isRetryable(SMBRuntimeException(TransportException("reset"))))
+        assertTrue(SmbConnection.isRetryable(SMBRuntimeException(TimeoutException("timed out"))))
+        assertTrue(SmbConnection.isRetryable(IOException("broken pipe")))
+
+        // Auth, lockout, permission, app-level errors, and cancellation must fail fast.
+        assertFalse(SmbConnection.isRetryable(apiError(NtStatus.STATUS_LOGON_FAILURE.value)))
+        assertFalse(SmbConnection.isRetryable(apiError(NtStatus.STATUS_ACCESS_DENIED.value)))
+        assertFalse(SmbConnection.isRetryable(apiError(NtStatus.STATUS_OBJECT_NAME_NOT_FOUND.value)))
+        assertFalse(SmbConnection.isRetryable(apiError(NtStatus.STATUS_BAD_NETWORK_NAME.value)))
+        assertFalse(SmbConnection.isRetryable(SmbConnection.SmbException("File too large")))
+        assertFalse(SmbConnection.isRetryable(CancellationException("cancelled")))
+    }
+
+    @Test
+    fun smbConnection_classifiesSkippableSubdirErrors() {
+        fun apiError(status: Long) = SMBApiException(status, SMB2MessageCommandCode.SMB2_CREATE, "test", null)
+
+        assertTrue(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_ACCESS_DENIED.value)))
+        assertTrue(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_OBJECT_NAME_NOT_FOUND.value)))
+        assertTrue(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_OBJECT_PATH_NOT_FOUND.value)))
+        assertTrue(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_NOT_A_DIRECTORY.value)))
+        assertTrue(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_SHARING_VIOLATION.value)))
+
+        assertFalse(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_FILE_CLOSED.value)))
+        assertFalse(SmbConnection.isSkippableSubdirError(apiError(NtStatus.STATUS_LOGON_FAILURE.value)))
+        assertFalse(SmbConnection.isSkippableSubdirError(IOException("socket closed")))
     }
 }

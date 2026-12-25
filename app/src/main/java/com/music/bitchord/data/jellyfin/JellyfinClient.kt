@@ -69,6 +69,48 @@ object JellyfinClient {
 
     class SessionExpiredException(message: String) : IOException(message)
 
+    private class NonRetryableHttpException(message: String) : Exception(message)
+
+    private fun isTransientHttpStatus(code: Int): Boolean = code == 502 || code == 503 || code == 504
+
+    private suspend fun fetchAudioPage(request: Request): ItemsResponse {
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            coroutineContext.ensureActive()
+            try {
+                Http.client.newCall(request).execute().use { response ->
+                    when (response.code) {
+                        401 -> throw SessionExpiredException("Session expired — sign in again in Sources")
+                        403 -> throw NonRetryableHttpException("Access denied by Jellyfin server")
+                    }
+                    if (!response.isSuccessful) {
+                        val msg = "Failed to load Jellyfin library (HTTP ${response.code})"
+                        if (isTransientHttpStatus(response.code) && attempt == 0) {
+                            lastError = IOException(msg)
+                            return@use
+                        }
+                        throw NonRetryableHttpException(msg)
+                    }
+                    val body = readBoundedBody(response.body, MAX_PAGE_BODY_BYTES)
+                    return json.decodeFromString<ItemsResponse>(body)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionExpiredException) {
+                throw e
+            } catch (e: NonRetryableHttpException) {
+                throw IOException(e.message, e.cause)
+            } catch (e: IOException) {
+                if (attempt == 0) {
+                    lastError = e
+                    continue
+                }
+                throw e
+            }
+        }
+        throw lastError ?: IOException("Failed to load Jellyfin library")
+    }
+
     suspend fun ping(baseUrl: String): Result<String?> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = validateBaseUrl(baseUrl)
@@ -232,17 +274,7 @@ object JellyfinClient {
                     .get()
                     .build()
 
-                val page = Http.client.newCall(request).execute().use { response ->
-                    when (response.code) {
-                        401 -> throw SessionExpiredException("Session expired — sign in again in Sources")
-                        403 -> throw IOException("Access denied by Jellyfin server")
-                    }
-                    if (!response.isSuccessful) {
-                        throw IOException("Failed to load Jellyfin library (HTTP ${response.code})")
-                    }
-                    val body = readBoundedBody(response.body, MAX_PAGE_BODY_BYTES)
-                    json.decodeFromString<ItemsResponse>(body)
-                }
+                val page = fetchAudioPage(request)
 
                 val items = page.items.orEmpty()
                 if (items.isEmpty()) break

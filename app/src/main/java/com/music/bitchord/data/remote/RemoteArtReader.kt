@@ -3,6 +3,7 @@ package com.music.bitchord.data.remote
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.smb.SmbClient
 import com.music.bitchord.data.smb.SmbConfig
+import com.music.bitchord.data.smb.SmbConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -132,17 +133,23 @@ object RemoteArtReader {
 
         override fun read(offset: Long, length: Int): ByteArray {
             if (length <= 0 || offset < 0) return ByteArray(0)
-            val handle = handle()
-            val buf = ByteArray(length)
-            var at = 0
-            var pos = offset
-            while (at < length) {
-                val read = handle.read(buf, pos, at, length - at)
-                if (read <= 0) break
-                at += read
-                pos += read
+            return try {
+                val handle = handle()
+                val buf = ByteArray(length)
+                var at = 0
+                var pos = offset
+                while (at < length) {
+                    val read = handle.read(buf, pos, at, length - at)
+                    if (read <= 0) break
+                    at += read
+                    pos += read
+                }
+                if (at == length) buf else buf.copyOf(at)
+            } catch (e: Throwable) {
+                close()
+                SmbConnection.invalidateIfRetryable(e)
+                throw e
             }
-            return if (at == length) buf else buf.copyOf(at)
         }
 
         override fun close() {

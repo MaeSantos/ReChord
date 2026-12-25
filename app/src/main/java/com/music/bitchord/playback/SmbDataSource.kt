@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSpec
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.smb.SmbClient
 import com.music.bitchord.data.smb.SmbConfig
+import com.music.bitchord.data.smb.SmbConnection
 import java.io.IOException
 
 /**
@@ -51,9 +52,11 @@ class SmbDataSource : BaseDataSource(/* isNetwork = */ true) {
             openedUri = uri
         } catch (e: IOException) {
             runCatching { handle?.close() }
+            SmbConnection.invalidateIfRetryable(e)
             throw e
         } catch (e: Exception) {
             runCatching { handle?.close() }
+            SmbConnection.invalidateIfRetryable(e)
             throw IOException("Could not open SMB file: ${e.message}", e)
         }
         transferStarted(dataSpec)
@@ -70,8 +73,10 @@ class SmbDataSource : BaseDataSource(/* isNetwork = */ true) {
             // One call, absolute offset — the handle holds no position of its own.
             handle.read(buffer, position, offset, capped)
         } catch (e: IOException) {
+            SmbConnection.invalidateIfRetryable(e)
             throw e
         } catch (e: Exception) {
+            SmbConnection.invalidateIfRetryable(e)
             throw IOException("SMB read failed: ${e.message}", e)
         }
         if (read <= 0) return -1
