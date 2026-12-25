@@ -4,6 +4,7 @@ import com.music.bitchord.data.Http
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -103,9 +104,16 @@ object WebDavClient {
             dirs.add(root)
             val visited = HashSet<String>()
             while (dirs.isNotEmpty() && foundAudio.size < maxFiles) {
+                currentCoroutineContext().ensureActive()
                 val dir = dirs.removeFirst()
                 if (!visited.add(dir.lowercase())) continue
-                val entries = propfind(dir, username, password).getOrThrow()
+                val entries = propfind(dir, username, password).getOrElse { err ->
+                    val status = (err as? WebDavException)?.statusCode
+                    if (dir != root && status != null && isSkippableSubdirStatus(status)) {
+                        continue
+                    }
+                    throw err
+                }
                 for (entry in entries) {
                     if (entry.isCollection) {
                         if (!visited.contains(entry.url.lowercase())) dirs.add(entry.url)
@@ -119,7 +127,7 @@ object WebDavClient {
                 }
             }
             Listing(foundAudio.values.toList(), foundImages.values.toList())
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun listAudioFiles(
@@ -288,18 +296,42 @@ object WebDavClient {
         }
     }
 
-    private fun propfind(dirUrl: String, username: String, password: String): Result<List<Entry>> {
-        return runCatching {
-            val request = propfindRequest(dirUrl, depth = "1", username, password)
-            Http.client.newCall(request).execute().use { response ->
-                if (response.code != 207 && response.code !in 200..299) {
-                    throw WebDavException("Listing failed with ${response.code}")
+    private fun isTransientStatus(code: Int): Boolean = code == 502 || code == 503 || code == 504
+
+    private fun isSkippableSubdirStatus(code: Int): Boolean = code == 403 || code == 404 || code == 410
+
+    private suspend fun propfind(dirUrl: String, username: String, password: String): Result<List<Entry>> {
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val request = propfindRequest(dirUrl, depth = "1", username, password)
+                Http.client.newCall(request).execute().use { response ->
+                    if (response.code != 207 && response.code !in 200..299) {
+                        val err = WebDavException("Listing failed with ${response.code}", response.code)
+                        if (isTransientStatus(response.code) && attempt == 0) {
+                            lastError = err
+                            return@use
+                        }
+                        return Result.failure(err)
+                    }
+                    val body = response.body?.string().orEmpty()
+                    if (body.isBlank()) return Result.success(emptyList())
+                    return Result.success(parseMultistatus(body, dirUrl))
                 }
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) return@runCatching emptyList()
-                parseMultistatus(body, dirUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (attempt == 0) {
+                    lastError = e
+                    continue
+                }
+                return Result.failure(e)
+            } catch (e: Throwable) {
+                return Result.failure(e)
             }
         }
+        return Result.failure(lastError ?: WebDavException("Listing failed"))
     }
 
     /**
@@ -470,7 +502,7 @@ object WebDavClient {
         return candidate
     }
 
-    class WebDavException(message: String) : Exception(message)
+    class WebDavException(message: String, val statusCode: Int? = null) : Exception(message)
 
     private class StreamBody(
         private val stream: InputStream,

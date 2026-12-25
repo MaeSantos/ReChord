@@ -107,7 +107,7 @@ fun LyricsSidePanel(
                     // bring back.
                     LyricsPanel(
                         lines = lyricsTranslation.primaryLines,
-                        subLines = lyricsTranslation.subLines,
+                        subTracks = lyricsTranslation.subTracks,
                         trackKey = song.videoId,
                         playhead = lyricsPlayhead,
                         looking = !lyricsUnavailable,

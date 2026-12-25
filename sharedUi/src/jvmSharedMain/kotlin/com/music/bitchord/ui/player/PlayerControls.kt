@@ -291,7 +291,12 @@ internal fun PlayerScrubber(
             }
             val mixingShown by remember { derivedStateOf { mixPulse.cover > 0f } }
             if (mixingShown) {
-                MixingLabel(mixPulse, Modifier.align(Alignment.Center))
+                MixingLabel(
+                    mixPulse,
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 52.dp),
+                )
             }
         }
     }
@@ -305,8 +310,17 @@ internal fun PlayerScrubber(
  */
 @Composable
 internal fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(Res.string.mixing),
+    val liveBadgeEnabled by PlayerSettings.automixLiveBadge.collectAsStateWithLifecycle()
+    val liveStatus by PlayerSettings.smartMixStatus.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val status = liveStatus
+    val labelText = if (liveBadgeEnabled && status != null) {
+        automixPhaseText(status)
+    } else {
+        stringResource(Res.string.mixing)
+    }
+    AnimatedContent(
+        targetState = labelText,
         modifier = modifier
             // Opens the mix view. Plain text that takes taps: no padding, no
             // ripple, so it lays out exactly as the label always did and
@@ -321,13 +335,32 @@ internal fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .additiveChrome(LocalPlayerChrome.current),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Medium,
-            fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
-        ),
-        color = LocalPlayerAccent.current.copy(alpha = 0.85f),
-        maxLines = 1,
-    )
+        transitionSpec = {
+            if (reduceAnimation) {
+                (fadeIn(androidx.compose.animation.core.snap()) togetherWith
+                    fadeOut(androidx.compose.animation.core.snap())).using(null)
+            } else {
+                ((fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                    androidx.compose.animation.slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                    (fadeOut(tween(180)) +
+                        androidx.compose.animation.slideOutVertically(tween(180)) { -it / 3 }))
+                    .using(SizeTransform(clip = false))
+            }
+        },
+        contentAlignment = Alignment.Center,
+        label = "automixInlineLabel",
+    ) { shownText ->
+        Text(
+            text = shownText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
+            ),
+            color = LocalPlayerAccent.current.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** How far "Upgrading quality" fades between breaths, and how long each half takes. */
@@ -522,83 +555,8 @@ internal fun BestPartPill(
     overlayOpen: () -> Boolean = { false },
 ) {
     val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
-    val liveBadgeEnabled by PlayerSettings.automixLiveBadge.collectAsStateWithLifecycle()
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val autoMixHold = rememberAutoMixFrostHold()
-    AnimatedVisibility(
-        visible = mixing && liveBadgeEnabled,
-        enter = expandVertically(tween(BEST_PART_FADE_MS)) + fadeIn(tween(BEST_PART_FADE_MS)),
-        exit = fadeOut(tween(BEST_PART_FADE_MS)) + shrinkVertically(tween(BEST_PART_FADE_MS)),
-        modifier = modifier,
-    ) {
-        val shape = CircleShape
-        val liveStatus by PlayerSettings.smartMixStatus.collectAsStateWithLifecycle()
-        val progressState = PlayerSettings.smartMixProgress.collectAsStateWithLifecycle()
-        val badgeText = liveStatus?.let { automixPhaseText(it) } ?: stringResource(Res.string.mixing)
-        val chrome = LocalPlayerChrome.current
-        val pulseAlpha = if (reduceAnimation) {
-            1f
-        } else {
-            val pulse = rememberInfiniteTransition(label = "automixBadgePulse")
-            pulse.animateFloat(
-                initialValue = 0.78f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "automixBadgeAlpha",
-            ).value
-        }
-        Box(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .clip(shape)
-                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold())
-                .semantics { contentDescription = badgeText },
-        ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .vibrantChrome(chrome)
-                    .background(discFill(chrome))
-                    .drawWithContent {
-                        drawContent()
-                        val p = progressState.value.coerceIn(0f, 1f)
-                        if (p > 0.01f) {
-                            drawRect(
-                                color = Color.White.copy(alpha = 0.14f),
-                                size = Size(size.width * p, size.height),
-                            )
-                        }
-                    },
-            )
-            Box(Modifier.matchParentSize().glassRim(shape))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp)
-                    .alpha(pulseAlpha),
-            ) {
-                Icon(
-                    imageVector = BitChordIcons.Infinity,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.W700,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
 
     val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
     if (!enabled) return

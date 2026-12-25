@@ -1,6 +1,11 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
@@ -50,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,9 +85,17 @@ import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.CustomEqualizerPreset
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.FilterKind
+import com.music.bitchord.playback.ParametricBand
+import com.music.bitchord.playback.PeqParseResult
+import com.music.bitchord.playback.PeqProfile
+import com.music.bitchord.playback.PeqProfileParser
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -120,9 +136,59 @@ fun EqualizerScreen(
     val autoPreamp by AppSettings.equalizerAutoPreamp.collectAsStateWithLifecycle()
     val limiterEnabled by AppSettings.equalizerLimiter.collectAsStateWithLifecycle()
     val customPresets by AppSettings.equalizerCustomPresets.collectAsStateWithLifecycle()
+    val peqProfiles by AppSettings.equalizerPeqProfiles.collectAsStateWithLifecycle()
+    val activePeqId by AppSettings.equalizerActivePeqId.collectAsStateWithLifecycle()
     val preset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     var showSavePresetDialog by remember { mutableStateOf(false) }
+    var renamePeqTarget by remember { mutableStateOf<PeqProfile?>(null) }
+
+    val activePeq = remember(peqProfiles, activePeqId) {
+        peqProfiles.firstOrNull { it.id == activePeqId } ?: peqProfiles.firstOrNull()
+    }
+
+    val scope = rememberCoroutineScope()
+    val peqImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val name = resolveDocumentDisplayName(context, uri)
+                    ?.substringBeforeLast('.')
+                    ?.takeIf { it.isNotBlank() }
+                    ?: context.getString(R.string.equalizer_peq_default_name)
+                val text = readBoundedText(context, uri, MAX_PEQ_FILE_BYTES)
+                name to text
+            }
+            val (fallbackName, rawText) = loaded
+            if (rawText.isNullOrBlank()) {
+                Toast.makeText(context, R.string.equalizer_peq_import_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            when (val parsed = PeqProfileParser.parse(rawText, fallbackName = fallbackName)) {
+                is PeqParseResult.Success -> {
+                    val imported = AppSettings.importPeqProfiles(parsed.profiles)
+                    if (imported != null) {
+                        AppSettings.setEqualizerMode(EqualizerMode.PARAMETRIC)
+                        if (!enabled) AppSettings.setEqualizerEnabled(true)
+                        val count = parsed.profiles.size
+                        val msg = if (count == 1) {
+                            context.getString(R.string.equalizer_peq_imported_single, imported.name)
+                        } else {
+                            context.getString(R.string.equalizer_peq_imported_multiple, count)
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, R.string.equalizer_peq_import_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is PeqParseResult.Failure -> {
+                    Toast.makeText(context, R.string.equalizer_peq_import_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val matchingCustomPreset = remember(customPresets, bands, preampDb) {
         customPresets.firstOrNull { it.matches(bands, preampDb) }
@@ -284,6 +350,93 @@ fun EqualizerScreen(
                         )
                     }
                 }
+
+                EqualizerMode.PARAMETRIC -> {
+                    SettingsGroup(
+                        header = stringResource(R.string.equalizer_peq_profiles),
+                        footer = stringResource(R.string.equalizer_peq_import_footer),
+                    ) {
+                        SettingsRow(
+                            icon = Icons.Rounded.FileUpload,
+                            title = stringResource(R.string.equalizer_peq_import),
+                            subtitle = stringResource(R.string.equalizer_peq_import_subtitle),
+                            enabled = enabled,
+                            onClick = {
+                                peqImportLauncher.launch(
+                                    arrayOf("text/plain", "application/json", "application/octet-stream", "*/*"),
+                                )
+                            },
+                        )
+                        if (peqProfiles.isEmpty()) {
+                            RowDivider()
+                            SettingsRow(
+                                icon = SfIcons.GraphicEq,
+                                title = stringResource(R.string.equalizer_peq_empty_title),
+                                subtitle = stringResource(R.string.equalizer_peq_empty_subtitle),
+                                enabled = false,
+                            )
+                        } else {
+                            peqProfiles.forEach { profile ->
+                                RowDivider()
+                                val isSelected = profile.id == activePeq?.id
+                                PeqProfileRow(
+                                    profile = profile,
+                                    selected = isSelected,
+                                    enabled = enabled,
+                                    onSelect = {
+                                        haptics.play(Haptic.Select)
+                                        AppSettings.setActivePeqProfile(profile.id)
+                                    },
+                                    onRename = { renamePeqTarget = profile },
+                                    onDelete = {
+                                        haptics.play(Haptic.Select)
+                                        AppSettings.deletePeqProfile(profile.id)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    activePeq?.let { profile ->
+                        SettingsGroup(
+                            header = stringResource(R.string.equalizer_peq_bands_header, profile.bands.size),
+                        ) {
+                            PeqBandSummary(profile = profile)
+                        }
+                    }
+
+                    SettingsGroup {
+                        SettingsRow(
+                            icon = SfIcons.Tune,
+                            title = stringResource(R.string.equalizer_auto_preamp),
+                            subtitle = stringResource(R.string.equalizer_auto_preamp_subtitle),
+                            enabled = enabled,
+                            trailing = {
+                                IosSwitch(
+                                    checked = autoPreamp,
+                                    onCheckedChange = AppSettings::setEqualizerAutoPreamp,
+                                    enabled = enabled,
+                                )
+                            },
+                            onClick = { AppSettings.setEqualizerAutoPreamp(!autoPreamp) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = SfIcons.Waves,
+                            title = stringResource(R.string.equalizer_limiter),
+                            subtitle = stringResource(R.string.equalizer_limiter_subtitle),
+                            enabled = enabled,
+                            trailing = {
+                                IosSwitch(
+                                    checked = limiterEnabled,
+                                    onCheckedChange = AppSettings::setEqualizerLimiter,
+                                    enabled = enabled,
+                                )
+                            },
+                            onClick = { AppSettings.setEqualizerLimiter(!limiterEnabled) },
+                        )
+                    }
+                }
             }
 
             SettingsGroup(
@@ -347,7 +500,160 @@ fun EqualizerScreen(
             },
         )
     }
+
+    renamePeqTarget?.let { target ->
+        SaveEqualizerPresetDialog(
+            title = stringResource(R.string.equalizer_rename_preset_title),
+            initialName = target.name,
+            onDismiss = { renamePeqTarget = null },
+            onConfirm = { newName ->
+                AppSettings.renamePeqProfile(target.id, newName)
+                renamePeqTarget = null
+            },
+        )
+    }
 }
+
+@Composable
+private fun PeqProfileRow(
+    profile: PeqProfile,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onSelect)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Rounded.Check else SfIcons.GraphicEq,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = profile.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(
+                    R.string.equalizer_peq_profile_meta,
+                    profile.bands.size,
+                    formatGain(profile.preampDb),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onRename, enabled = enabled) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = stringResource(R.string.rename),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(onClick = onDelete, enabled = enabled) {
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = stringResource(R.string.delete),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeqBandSummary(profile: PeqProfile) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.equalizer_preamp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = formatGain(profile.preampDb),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        profile.bands.forEachIndexed { index, band ->
+            PeqBandRow(index = index + 1, band = band)
+        }
+    }
+}
+
+@Composable
+private fun PeqBandRow(index: Int, band: ParametricBand) {
+    val kindCode = when (band.kind) {
+        FilterKind.BELL -> "PK"
+        FilterKind.LOW_SHELF -> "LS"
+        FilterKind.HIGH_SHELF -> "HS"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = String.format(Locale.US, "%02d  %-2s  %s", index, kindCode, formatFrequency(band.frequencyHz)),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = String.format(Locale.US, "%s   Q %.2f", formatGain(band.gainDb), band.q),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private const val MAX_PEQ_FILE_BYTES = 1_048_576
+
+private fun readBoundedText(context: android.content.Context, uri: Uri, maxBytes: Int): String? =
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return null
+                buf.write(chunk, 0, read)
+            }
+            buf.toString(Charsets.UTF_8.name())
+        }
+    }.getOrNull()
+
+private fun resolveDocumentDisplayName(context: android.content.Context, uri: Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
 
 // ---- Tone pad --------------------------------------------------------------
 
@@ -1141,6 +1447,7 @@ internal fun EqualizerMode.localizedLabel(): String = stringResource(
     when (this) {
         EqualizerMode.DYNAMIC -> R.string.equalizer_dynamic
         EqualizerMode.MANUAL -> R.string.equalizer_manual
+        EqualizerMode.PARAMETRIC -> R.string.equalizer_peq
     },
 )
 

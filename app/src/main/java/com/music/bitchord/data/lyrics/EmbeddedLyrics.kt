@@ -104,7 +104,7 @@ object EmbeddedLyrics {
     fun isSynced(lines: List<LyricLine>): Boolean = lines.any { it.timeMs > 0L }
 
     /** The raw LRC text for the file, preferring this app's word-timed field. */
-    private fun read(context: Context, uri: Uri): String? {
+    internal fun read(context: Context, uri: Uri): String? {
         sidecar(uri.path.takeIf { uri.scheme == "file" })?.let { return it }
         openSeekableReader(context, uri)?.let { reader ->
             return try {
@@ -130,16 +130,26 @@ object EmbeddedLyrics {
      * the writers can be tested on a real directory, without a device.
      */
     internal fun sidecar(path: String?): String? {
-        val playlist = path?.let(::File)?.takeIf { it.name.endsWith(".m3u8", ignoreCase = true) }
-            ?: return null
-        val file = File(playlist.parentFile ?: return null, "lyrics.lrc")
-        // Bounded for the same reason [MAX_TAG_BYTES] is: this is read into a
-        // string, and the size on disk is the only thing that says how big one.
-        if (!file.isFile || file.length() !in 1..MAX_TAG_BYTES.toLong()) return null
-        return runCatching { file.readText() }
-            .onFailure { Log.d(TAG, "could not read $file: ${it.message}") }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        if (path == null || path.contains("#cue:", ignoreCase = true)) return null
+        val source = File(path)
+        val parent = source.parentFile ?: return null
+        val candidates = if (source.name.endsWith(".m3u8", ignoreCase = true)) {
+            listOf(File(parent, "lyrics.lrc"))
+        } else {
+            val base = source.name.substringBeforeLast('.', source.name)
+            listOf(File(parent, "$base.lrc"))
+        }
+        for (file in candidates) {
+            // Bounded for the same reason [MAX_TAG_BYTES] is: this is read into a
+            // string, and the size on disk is the only thing that says how big one.
+            if (!file.isFile || file.length() !in 1..MAX_TAG_BYTES.toLong()) continue
+            val text = runCatching { file.readText() }
+                .onFailure { Log.d(TAG, "could not read $file: ${it.message}") }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+            if (text != null) return text
+        }
+        return null
     }
 
     /**

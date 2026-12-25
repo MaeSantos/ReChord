@@ -2,6 +2,9 @@ package com.music.bitchord
 
 import com.music.bitchord.data.jellyfin.JellyfinClient
 import com.music.bitchord.data.jellyfin.JellyfinConfig
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -76,5 +79,34 @@ class JellyfinMappingTest {
     fun mapItemToSong_skipsItemsWithoutId() {
         assertNull(JellyfinClient.mapItemToSong("https://jf.example.com", JellyfinClient.AudioItem(id = "")))
         assertNull(JellyfinClient.mapItemToSong("https://jf.example.com", JellyfinClient.AudioItem(id = null)))
+    }
+
+    @Test
+    fun listAudioSongs_retriesTransient503OnSecondPageAndFailsFastOn401And403() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val page1Items = (0 until 500).joinToString(",") { """{"Id":"p1-$it","Name":"Track $it"}""" }
+            val page2Items = """{"Id":"p2-0","Name":"Final A"},{"Id":"p2-1","Name":"Final B"}"""
+
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"Items":[$page1Items],"TotalRecordCount":502}"""))
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"Items":[$page2Items],"TotalRecordCount":502}"""))
+
+            val result = JellyfinClient.listAudioSongs(baseUrl, "user-1", "tok-1", "dev-1").getOrThrow()
+            assertEquals(502, result.size)
+            assertEquals("Final B", result.last().title)
+            assertEquals(3, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(401))
+            val expired = JellyfinClient.listAudioSongs(baseUrl, "user-1", "tok-1", "dev-1")
+            assertTrue(expired.exceptionOrNull() is JellyfinClient.SessionExpiredException)
+            assertEquals(4, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(403))
+            val denied = JellyfinClient.listAudioSongs(baseUrl, "user-1", "tok-1", "dev-1")
+            assertTrue(denied.isFailure)
+            assertEquals(5, server.requestCount)
+        }
     }
 }

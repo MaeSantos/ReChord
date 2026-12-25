@@ -209,6 +209,8 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
 
     fun saveDsdMode(id: DacId, mode: UsbDsdMode) = save(id, DSD_MODE, mode.name)
 
+    fun hasSavedCompatibilityMode(id: DacId): Boolean = first(id, COMPAT_MODE) != null
+
     fun compatibilityMode(id: DacId, default: UsbCompatibilityMode = UsbCompatibilityMode.STANDARD): UsbCompatibilityMode =
         first(id, COMPAT_MODE)?.let { raw -> UsbCompatibilityMode.entries.firstOrNull { it.name == raw } } ?: default
 

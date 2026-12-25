@@ -99,6 +99,7 @@ import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Tune
@@ -553,6 +554,31 @@ internal fun SettingsPlaybackSection(
                         onClick = onEqualizer,
                     )
                 }
+            }
+            var showSpeedPitchDialog by remember { mutableStateOf(false) }
+            val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+            val playbackPitch by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+            val concertTuning by AppSettings.concertTuning.collectAsStateWithLifecycle()
+            val speedPitchTitle = stringResource(R.string.speed_pitch_title)
+            row(speedPitchTitle, "tempo", "speed", "pitch", "432", "432hz", "528", "528hz", "tuning") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SettingsRow(
+                        icon = Icons.Rounded.Speed,
+                        title = speedPitchTitle,
+                        subtitle = stringResource(R.string.speed_pitch_subtitle),
+                        value = com.music.bitchord.playback.PlaybackTuning.formatSummary(
+                            playbackSpeed,
+                            playbackPitch,
+                            concertTuning,
+                        ),
+                        onClick = { showSpeedPitchDialog = true },
+                    )
+                }
+            }
+            if (showSpeedPitchDialog) {
+                com.music.bitchord.ui.components.SpeedPitchDialog(
+                    onDismiss = { showSpeedPitchDialog = false },
+                )
             }
             val spatialAudioTitle = stringResource(R.string.spatial_audio)
             row(spatialAudioTitle, "surround", "3d") {

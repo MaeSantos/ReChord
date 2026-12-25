@@ -400,6 +400,39 @@ internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
 }
 
 /**
+ * Resolves the playback list and start index when tapping a row in a detail
+ * list. When [preserveFullContext] is true (searching inside any playlist or
+ * library folder), tapping a search result queues [fullSongs] starting at the
+ * tapped track's position in [fullSongs] rather than truncating the queue to
+ * only the filtered matches.
+ */
+internal fun resolveDetailTrackPlayback(
+    fullSongs: List<Song>,
+    displayedSongs: List<Song>,
+    matches: List<IndexedValue<Song>>,
+    tappedIndex: Int,
+    preserveFullContext: Boolean,
+): Pair<List<Song>, Int> {
+    if (!preserveFullContext) return displayedSongs to tappedIndex
+    val tapped = displayedSongs.getOrNull(tappedIndex) ?: return displayedSongs to tappedIndex
+    val sameEntry: (Song?) -> Boolean = { candidate ->
+        candidate != null &&
+            candidate.videoId == tapped.videoId &&
+            candidate.setVideoId == tapped.setVideoId
+    }
+    // Only map back to fullSongs when displayedSongs actually came from matches.
+    val matchedEntry = matches.getOrNull(tappedIndex)
+    if (matches.size != displayedSongs.size || !sameEntry(matchedEntry?.value)) {
+        return displayedSongs to tappedIndex
+    }
+    val exactOriginal = matchedEntry?.index?.takeIf { sameEntry(fullSongs.getOrNull(it)) }
+    if (exactOriginal != null) return fullSongs to exactOriginal
+    val fallbackOriginal = fullSongs.indexOfFirst { sameEntry(it) }.takeIf { it >= 0 }
+    if (fallbackOriginal != null) return fullSongs to fallbackOriginal
+    return displayedSongs to tappedIndex
+}
+
+/**
  * A plain accent-coloured glyph at the right of [DetailSearchField]: Play or
  * Shuffle for just what the filter left. The header's big pair is folded away
  * while the search is open, and it would have played the whole page anyway.

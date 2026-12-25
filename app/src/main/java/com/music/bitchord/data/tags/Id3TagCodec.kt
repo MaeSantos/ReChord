@@ -55,6 +55,112 @@ internal object Id3TagCodec : AudioTagCodec {
         }
     }
 
+    override fun rewriteWithExtras(
+        inputFile: File,
+        outputFile: File,
+        tags: EditableTags?,
+        extras: ExtraTagPayload,
+    ): Boolean {
+        if (extras.plainLyrics.isNullOrBlank()) return false
+        return BufferedInputStream(FileInputStream(inputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { input ->
+            BufferedOutputStream(FileOutputStream(outputFile), TagCodecLimits.COPY_BUFFER_BYTES).use { output ->
+                rewriteStreamLyricsOnly(input, output, extras.plainLyrics)
+            }
+        }
+    }
+
+    private fun rewriteStreamLyricsOnly(input: InputStream, output: OutputStream, lyrics: String): Boolean {
+        val prefix = ByteArray(10)
+        val firstRead = TagIo.readUpTo(input, prefix)
+        var pendingPrefix: ByteArray? = null
+        val keptFrames = ArrayList<PreservedFrame>()
+        var targetMajor = 3
+
+        if (firstRead == 10 && prefix[0] == 'I'.code.toByte() && prefix[1] == 'D'.code.toByte() && prefix[2] == '3'.code.toByte()) {
+            val major = prefix[3].toInt() and 0xFF
+            val flags = prefix[5].toInt() and 0xFF
+            if ((flags and 0x80) != 0 || major !in 3..4) return false
+            val tagSize = syncsafeToInt(prefix, 6)
+            if (tagSize < 0 || tagSize > TagCodecLimits.MAX_METADATA_BYTES) return false
+            val tagBody = TagIo.readExact(input, tagSize) ?: return false
+            if (major == 4 && (flags and 0x10) != 0) {
+                // Consume ID3v2.4 10-byte footer so it is not copied into the audio stream.
+                TagIo.readExact(input, 10) ?: return false
+            }
+            targetMajor = major
+            var pos = 0
+            if ((flags and 0x40) != 0 && tagBody.size >= 4) {
+                pos = if (major == 4) syncsafeToInt(tagBody, 0).coerceIn(4, tagBody.size)
+                else (4 + TagIo.be32(tagBody, 0)).coerceIn(4, tagBody.size)
+            }
+            while (pos + 10 <= tagBody.size) {
+                if (tagBody[pos] == 0.toByte()) break
+                val id = String(tagBody, pos, 4, Charsets.ISO_8859_1)
+                val size = if (major == 4) syncsafeToInt(tagBody, pos + 4) else TagIo.be32(tagBody, pos + 4)
+                val frameFlags = tagBody.copyOfRange(pos + 8, pos + 10)
+                pos += 10
+                if (size <= 0 || pos + size > tagBody.size) return false
+                val payload = tagBody.copyOfRange(pos, pos + size)
+                pos += size
+                if (id != "USLT") keptFrames.add(PreservedFrame(id, frameFlags, payload))
+            }
+        } else if (firstRead > 0) {
+            pendingPrefix = prefix.copyOf(firstRead)
+        }
+
+        // Build USLT frame: [encoding][lang "eng"][empty desc NUL][lyrics]
+        val usltPayload = if (targetMajor == 4) {
+            val textBytes = lyrics.toByteArray(Charsets.UTF_8)
+            ByteArrayOutputStream(5 + textBytes.size).apply {
+                write(3) // UTF-8
+                write("eng".toByteArray(Charsets.ISO_8859_1))
+                write(0) // empty description terminator
+                write(textBytes)
+            }.toByteArray()
+        } else {
+            val textBytes = lyrics.toByteArray(Charsets.UTF_16)
+            ByteArrayOutputStream(8 + textBytes.size).apply {
+                write(1) // UTF-16 w/ BOM
+                write("eng".toByteArray(Charsets.ISO_8859_1))
+                write(0); write(0) // empty UTF-16 description terminator
+                write(textBytes)
+            }.toByteArray()
+        }
+        keptFrames.add(PreservedFrame("USLT", byteArrayOf(0, 0), usltPayload))
+
+        val framesOut = ByteArrayOutputStream()
+        for (frame in keptFrames) {
+            framesOut.write(frame.id.toByteArray(Charsets.ISO_8859_1))
+            val sz = frame.payload.size
+            if (targetMajor == 4) {
+                framesOut.write((sz ushr 21) and 0x7F)
+                framesOut.write((sz ushr 14) and 0x7F)
+                framesOut.write((sz ushr 7) and 0x7F)
+                framesOut.write(sz and 0x7F)
+            } else {
+                TagIo.writeBe32(framesOut, sz)
+            }
+            framesOut.write(frame.flags)
+            framesOut.write(frame.payload)
+        }
+        val bodyBytes = framesOut.toByteArray()
+        val header = ByteArray(10).apply {
+            this[0] = 'I'.code.toByte(); this[1] = 'D'.code.toByte(); this[2] = '3'.code.toByte()
+            this[3] = targetMajor.toByte(); this[4] = 0; this[5] = 0
+            val sz = bodyBytes.size
+            this[6] = ((sz ushr 21) and 0x7F).toByte()
+            this[7] = ((sz ushr 14) and 0x7F).toByte()
+            this[8] = ((sz ushr 7) and 0x7F).toByte()
+            this[9] = (sz and 0x7F).toByte()
+        }
+        output.write(header)
+        output.write(bodyBytes)
+        if (pendingPrefix != null) output.write(pendingPrefix)
+        input.copyTo(output, bufferSize = TagCodecLimits.COPY_BUFFER_BYTES)
+        output.flush()
+        return true
+    }
+
     fun rewriteStream(input: InputStream, output: OutputStream, tags: EditableTags): Boolean {
         val prefix = ByteArray(10)
         val firstRead = TagIo.readUpTo(input, prefix)

@@ -1,13 +1,17 @@
 package com.music.bitchord.data.smb
 
+import com.hierynomus.mserref.NtStatus
+import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
+import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * The one open session to the configured server. Single-server, like the rest
@@ -16,11 +20,34 @@ import java.util.concurrent.TimeUnit
  * reading on the old session.
  *
  * All share access funnels through [withShare], which reconnects once when
- * the wire died mid-flight. Only transport failures ([IOException]) retry —
- * a status answer from the server (bad password, no such share) is final and
- * fails fast instead of authenticating twice against a lockout counter.
+ * the wire or pooled share/handle died mid-flight (e.g. `STATUS_FILE_CLOSED`,
+ * `STATUS_USER_SESSION_DELETED`, `STATUS_NETWORK_NAME_DELETED`, or transport
+ * I/O errors). Auth and permission failures fail fast instead of authenticating
+ * twice against a lockout counter.
  */
 object SmbConnection {
+
+    private const val STATUS_INVALID_HANDLE = 0xc0000008L
+
+    private val RETRYABLE_STATUS_CODES: Set<Long> = setOf(
+        NtStatus.STATUS_FILE_CLOSED.value,
+        STATUS_INVALID_HANDLE,
+        NtStatus.STATUS_USER_SESSION_DELETED.value,
+        NtStatus.STATUS_NETWORK_NAME_DELETED.value,
+        NtStatus.STATUS_NETWORK_SESSION_EXPIRED.value,
+        NtStatus.STATUS_CONNECTION_DISCONNECTED.value,
+        NtStatus.STATUS_CONNECTION_RESET.value,
+        NtStatus.STATUS_CANCELLED.value,
+    )
+
+    private val SKIPPABLE_SUBDIR_STATUS_CODES: Set<Long> = setOf(
+        NtStatus.STATUS_ACCESS_DENIED.value,
+        NtStatus.STATUS_OBJECT_NAME_NOT_FOUND.value,
+        NtStatus.STATUS_OBJECT_PATH_NOT_FOUND.value,
+        NtStatus.STATUS_OBJECT_NAME_INVALID.value,
+        NtStatus.STATUS_NOT_A_DIRECTORY.value,
+        NtStatus.STATUS_SHARING_VIOLATION.value,
+    )
 
     private var client: SMBClient? = null
     private var connection: Connection? = null
@@ -41,14 +68,58 @@ object SmbConnection {
         if (share === failed) invalidate()
     }
 
+    /** Drops the pooled session when [t] indicates a dead share, handle, or transport. */
+    fun invalidateIfRetryable(t: Throwable) {
+        if (isRetryable(t)) invalidate()
+    }
+
+    /**
+     * Whether [t] represents a dead handle, expired/dropped session, or transport error
+     * that is safe to retry once after reconnecting. Never retries auth/lockout or
+     * permanent server status errors.
+     */
+    internal fun isRetryable(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth++ < 8) {
+            when (cur) {
+                is CancellationException -> return false
+                is SmbException -> return false
+                is SMBApiException -> return cur.statusCode in RETRYABLE_STATUS_CODES
+                is IOException, is TimeoutException -> return true
+            }
+            val next = cur.cause
+            if (next === cur) break
+            cur = next
+        }
+        return false
+    }
+
+    /** Whether [t] is a permanent per-folder SMB status safe to skip on non-root subdirectories. */
+    internal fun isSkippableSubdirError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth++ < 8) {
+            if (cur is SMBApiException) {
+                return cur.statusCode in SKIPPABLE_SUBDIR_STATUS_CODES
+            }
+            val next = cur.cause
+            if (next === cur) break
+            cur = next
+        }
+        return false
+    }
+
     fun <T> withShare(block: (DiskShare) -> T): T {
         var current: DiskShare? = null
         return try {
             current = open()
             block(current)
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
             val failed = current
-            if (failed != null) invalidateIfSame(failed) else invalidate()
+            if (failed == null || !isRetryable(e)) throw e
+            invalidateIfSame(failed)
             block(open())
         }
     }
@@ -56,7 +127,7 @@ object SmbConnection {
     @Synchronized
     private fun open(): DiskShare {
         val live = share
-        if (live != null && connection?.isConnected == true) return live
+        if (live != null && live.isConnected && connection?.isConnected == true) return live
         invalidate()
         val host = SmbAuth.host
         val shareName = SmbAuth.share

@@ -1781,7 +1781,16 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         } else {
             TapeDeckReloadBackdrop.accent(accentTarget, song.swipeIdentity, layout == NowPlayingLayout.TAPE_DECK)
         },
-        animationSpec = tween(if (layout == NowPlayingLayout.SPEAKER) SpeakerSwap.COLOR_MS else 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            when {
+                layout == NowPlayingLayout.SPEAKER -> SpeakerSwap.COLOR_MS
+                (layout == NowPlayingLayout.DEFAULT || layout == NowPlayingLayout.POSTER) &&
+                    !prefs.reduceAnimation &&
+                    (prefs.mixing || PlayerPlatform.host.autoMixVisualState?.value?.mixActive == true) -> 900
+                else -> 240
+            },
+            easing = FastOutSlowInEasing,
+        ),
         label = "trackArtworkAccent",
     )
     LaunchedEffect(accentTarget, artworkAnalysis.unavailable, resolvedAccent) {
@@ -1925,7 +1934,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
     val lyricPicker = rememberLyricsPicker(
         song = song,
         lines = lyricsTranslation.primaryLines.takeIf { !lyrics.isNullOrEmpty() },
-        subLines = lyricsTranslation.subLines,
+        subTracks = lyricsTranslation.subTracks,
         artworkUrl = remoteArt,
         haptics = haptics,
         onCard = { request ->
@@ -3082,7 +3091,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                 ) { particleProgress ->
                     LyricsPanel(
                         lines = lyricsTranslation.primaryLines,
-                        subLines = lyricsTranslation.subLines,
+                        subTracks = lyricsTranslation.subTracks,
                         trackKey = song.videoId,
                         playhead = lyricsPlayhead,
                         looking = !lyricsUnavailable,
@@ -3276,8 +3285,8 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 PosterLyricsSlot(
                                     spotlightLines = lyricsTranslation.primaryLines
                                         .takeIf { syncedLyricsEnabled }.orEmpty(),
-                                    spotlightSubLines = lyricsTranslation.subLines.takeIf { syncedLyricsEnabled },
-                                    subAlpha = if (lyricsTranslation.showingRomanization) 0.74f else 0.56f,
+                                    spotlightSubTracks = lyricsTranslation.subTracks
+                                        .takeIf { syncedLyricsEnabled }.orEmpty(),
                                     displayedLines = lyricsTranslation.displayedLyrics,
                                     syncedLyricsEnabled = syncedLyricsEnabled,
                                     hideLyricsPreview = hideLyricsPreview,
@@ -5291,7 +5300,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 ) { particleProgress ->
                                     LyricsPanel(
                                         lines = lyricsTranslation.primaryLines,
-                                        subLines = lyricsTranslation.subLines,
+                                        subTracks = lyricsTranslation.subTracks,
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
                                         looking = !lyricsUnavailable,
@@ -5895,8 +5904,7 @@ private suspend fun AwaitPointerEventScope.dragQueueIn(
 @Composable
 private fun PosterLyricsSlot(
     spotlightLines: List<LyricLine>,
-    spotlightSubLines: List<LyricLine>?,
-    subAlpha: Float,
+    spotlightSubTracks: List<LyricsSubTrack>,
     displayedLines: List<LyricLine>,
     syncedLyricsEnabled: Boolean,
     hideLyricsPreview: Boolean,
@@ -5915,8 +5923,7 @@ private fun PosterLyricsSlot(
     if (interactiveLyrics) {
         PosterLyricSpotlight(
             lines = spotlightLines,
-            subLines = spotlightSubLines,
-            subAlpha = subAlpha,
+            subTracks = spotlightSubTracks,
             title = title,
             trackKey = trackKey,
             playhead = playhead,

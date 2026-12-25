@@ -52,14 +52,14 @@ import org.jetbrains.compose.resources.stringResource
  * line's timing is: it is handed what the reader was looking at, translation and
  * all, and nothing else.
  *
- * @property subText The romanization or translation drawn small underneath, or
- * null when the panel was showing the original alone.
+ * @property subTexts The romanization and/or translation lines drawn small
+ * underneath, empty when the panel was showing the original alone.
  * @property isGap A stand-in for the lines skipped between two picked ones,
  * drawn as a centred ellipsis rather than as words.
  */
 data class LyricsShareLine(
     val text: String,
-    val subText: String?,
+    val subTexts: List<String> = emptyList(),
     val isGap: Boolean = false,
     /**
      * Where the line is sung in the track, when the lyrics are synced: the
@@ -165,8 +165,8 @@ internal fun rememberLyricsPicker(
     song: Song,
     /** The panel's lines, index for index with the picks. */
     lines: List<LyricLine>?,
-    /** The translation or romanization drawn under each line, if any. */
-    subLines: List<LyricLine>?,
+    /** The romanization and/or translation drawn under each line, if any. */
+    subTracks: List<LyricsSubTrack>,
     artworkUrl: String?,
     haptics: Haptics,
     /** Where the finished card goes; never called on a platform that has none. */
@@ -267,15 +267,22 @@ internal fun rememberLyricsPicker(
                 // picture says the verse was cut here rather than letting two
                 // distant halves read as if they ran on from each other.
                 if (position > 0 && index > chosen[position - 1] + 1) {
-                    add(LyricsShareLine(text = "", subText = null, isGap = true))
+                    add(LyricsShareLine(text = "", subTexts = emptyList(), isGap = true))
                 }
                 val line = source.getOrNull(index) ?: return@forEachIndexed
-                val sub = subLines?.getOrNull(index)?.text
+                val subs = buildList<String> {
+                    subTracks.forEach { track ->
+                        val candidate = track.lines.getOrNull(index)?.text?.takeIf { it.isNotBlank() } ?: return@forEach
+                        if (candidate.trim().equals(line.text.trim(), ignoreCase = true)) return@forEach
+                        if (any { it.trim().equals(candidate.trim(), ignoreCase = true) }) return@forEach
+                        add(candidate)
+                    }
+                }
                 val window = if (synced) singWindow(source, index, chosen.getOrNull(position + 1)) else null
                 add(
                     LyricsShareLine(
                         text = line.text,
-                        subText = sub?.takeIf { it.isNotBlank() && it != line.text },
+                        subTexts = subs,
                         startMs = window?.first,
                         endMs = window?.second,
                         timing = line.takeIf { synced },

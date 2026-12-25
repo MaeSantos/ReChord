@@ -276,6 +276,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
     /** Tracks already looked for on disk this session; see [restoreOnce]. */
     private val restoreAttempted = ConcurrentHashMap.newKeySet<String>()
 
+    /** Tracks whose disk restore is currently running on IO; [request] waits before queuing a decode. */
+    private val restoreInFlight = ConcurrentHashMap.newKeySet<String>()
+
     /** Results that survive the process, so a track is measured once and stays measured. */
     private val store = AnalysisStore { context.filesDir }
 
@@ -343,10 +346,23 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // caller, so a track with nothing stored is looked for once per session
         // rather than on every tick.
         if (!restoreAttempted.add(trackId)) return
-        executor.execute {
-            val stored = store.load(trackId) ?: return@execute
-            Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
-            putResultIfAbsent(trackId, stored)
+        restoreInFlight.add(trackId)
+        sourceResolutionScope.launch {
+            try {
+                if (stopped) {
+                    restoreAttempted.remove(trackId)
+                    return@launch
+                }
+                val stored = store.load(trackId) ?: return@launch
+                if (stopped) {
+                    restoreAttempted.remove(trackId)
+                    return@launch
+                }
+                Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
+                putResultIfAbsent(trackId, stored)
+            } finally {
+                restoreInFlight.remove(trackId)
+            }
         }
     }
 
@@ -408,6 +424,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // earlier session short-circuits the whole path rather than being
         // re-earned from audio the cache may since have evicted.
         restoreOnce(trackId)
+        // Wait for the ~2ms IO disk restore to finish before submitting a heavy decode/ONNX
+        // task onto the executor; the next 250ms tick sees either the restored result or a miss.
+        if (trackId in restoreInFlight) return
 
         // A track playing off the device is not a download in progress. Every
         // byte of it is already there, and none of those bytes are in the cache:
@@ -503,12 +522,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                         else -> Process.THREAD_PRIORITY_DEFAULT
                     },
                 )
-                // [restoreOnce] queues onto this same single-threaded executor,
-                // so a stored result for this track has landed by now if there
-                // was one — but the decision to get here was taken a tick
-                // earlier, when it had not. Without this check a track measured
-                // in an earlier session is restored and then immediately spends
-                // seven seconds recomputing the identical numbers. A provisional
+                // [request] waits for [restoreOnce] on IO before submitting here,
+                // and a stored result may also have landed between ticks. Without
+                // this check a track measured in an earlier session could spend
+                // seconds recomputing the identical numbers. A provisional
                 // result is exempt: superseding one is the whole point of it.
                 val landed = getResult(trackId)
                 val upgrading = landed != null && landed.isUsable && trackId !in provisional &&
@@ -556,10 +573,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 } else {
                     // Marked before it is published, so a reader on the playback
                     // thread can never see a provisional result that is not
-                    // flagged as one.
+                    // flagged as one. Never overwrite a full restored result.
                     analyzeHead(trackId, analysisUri, durationSeconds, headRendition!!)?.let { head ->
-                        provisional.add(trackId)
-                        putResult(trackId, head)
+                        synchronized(resultsLock) {
+                            val current = results[trackId]
+                            if (current == null || !current.isUsable || trackId in provisional) {
+                                provisional.add(trackId)
+                                results[trackId] = head
+                            }
+                        }
                     }
                 }
             } catch (error: Throwable) {
@@ -1743,6 +1765,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         headSkipLogged.clear()
         provisional.clear()
         restoreAttempted.clear()
+        restoreInFlight.clear()
         shortDecodes.clear()
         badRenditions.clear()
         triedRenditions.clear()

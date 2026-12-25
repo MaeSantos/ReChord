@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.audio.bitperfect
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.data.settings.UsbCompatibilityMode
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
 import com.music.bitchord.playback.audio.bitperfect.route.SkipReason
 import java.nio.ByteBuffer
@@ -235,5 +236,16 @@ class DacMemoryTest {
         val pcm = ByteBuffer.wrap(byteArrayOf(0x18, 0xfc.toByte(), 0xe8.toByte(), 0x03))
         BitPerfectPcm.applyGain(pcm, 0, pcm, 0, 4, outputBits = 16, validBits = 16, gain = 0.5)
         assertArrayEquals(byteArrayOf(0x0c, 0xfe.toByte(), 0xf4.toByte(), 0x01), pcm.array())
+    }
+
+    @Test
+    fun compatibilityModeTracksWhetherAnEntryWasExplicitlySaved() {
+        assertEquals(false, memory.hasSavedCompatibilityMode(dac))
+        assertEquals(UsbCompatibilityMode.STANDARD, memory.compatibilityMode(dac))
+        memory.saveCompatibilityMode(dac, UsbCompatibilityMode.EXTENDED)
+        assertEquals(true, memory.hasSavedCompatibilityMode(dac))
+        assertEquals(UsbCompatibilityMode.EXTENDED, memory.compatibilityMode(dac))
+        memory.clear()
+        assertEquals(false, memory.hasSavedCompatibilityMode(dac))
     }
 }

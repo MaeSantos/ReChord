@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.music.bitchord.playback.toneCurve
 import com.music.bitchord.playback.manualCurve
+import com.music.bitchord.playback.parametricCurve
 
 /**
  * The effects both players carry, one set each, and which set belongs to the
@@ -200,7 +201,7 @@ internal class SessionDsp(
             // equaliser reads the settings it wants directly — because seven
             // sources of one curve is seven chances to destructure them in the
             // wrong order.
-            combine<Any, Unit>(
+            combine<Any?, Unit>(
                 AppSettings.equalizerEnabled,
                 AppSettings.equalizerMode,
                 AppSettings.equalizerToneX,
@@ -211,6 +212,8 @@ internal class SessionDsp(
                 AppSettings.equalizerPreampDb,
                 AppSettings.equalizerAutoPreamp,
                 AppSettings.equalizerLimiter,
+                AppSettings.equalizerPeqProfiles,
+                AppSettings.equalizerActivePeqId,
             ) { }.collect { applyEqualizer() }
         }
     }
@@ -226,6 +229,10 @@ internal class SessionDsp(
             EqualizerMode.MANUAL -> manualCurve(
                 bandsDb = AppSettings.equalizerBands.value,
                 manualPreampDb = AppSettings.equalizerPreampDb.value,
+                autoPreamp = AppSettings.equalizerAutoPreamp.value,
+            )
+            EqualizerMode.PARAMETRIC -> parametricCurve(
+                profile = AppSettings.activePeqProfile(),
                 autoPreamp = AppSettings.equalizerAutoPreamp.value,
             )
         }

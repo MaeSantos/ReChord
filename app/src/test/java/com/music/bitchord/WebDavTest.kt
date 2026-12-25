@@ -387,4 +387,55 @@ ${rows.joinToString("\n")}
             assertEquals("MKCOL", server.takeRequest().method)
         }
     }
+
+    @Test
+    fun `listLibrary retries transient 503 on subfolder and skips forbidden non-root subfolder`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val rootXml = multistatus(
+                collection("Music"),
+                file("Music/root.flac", "audio/flac"),
+                collection("Music/Flaky"),
+                collection("Music/Private"),
+            )
+            val flakyXml = multistatus(file("Music/Flaky/recovered.flac", "audio/flac"))
+            var flakyCalls = 0
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.contains("Private") -> MockResponse().setResponseCode(403)
+                        path.contains("Flaky") -> {
+                            flakyCalls++
+                            if (flakyCalls == 1) {
+                                MockResponse().setResponseCode(503)
+                            } else {
+                                MockResponse().setResponseCode(207).setBody(flakyXml)
+                            }
+                        }
+                        else -> MockResponse().setResponseCode(207).setBody(rootXml)
+                    }
+                }
+            }
+            val listing = WebDavClient.listLibrary(server.url("/Music").toString(), "", "").getOrThrow()
+            assertEquals(2, flakyCalls)
+            assertEquals(listOf("root.flac", "recovered.flac"), listing.audio.map { it.displayName })
+        }
+    }
+
+    @Test
+    fun `listLibrary fails fast on root 401 and 403 without retrying`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(401))
+            val unauth = WebDavClient.listLibrary(server.url("/Music").toString(), "u", "p")
+            assertTrue(unauth.isFailure)
+            assertEquals(1, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(403))
+            val forbidden = WebDavClient.listLibrary(server.url("/Music").toString(), "u", "p")
+            assertTrue(forbidden.isFailure)
+            assertEquals(2, server.requestCount)
+        }
+    }
 }

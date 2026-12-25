@@ -18,6 +18,7 @@ import dev.usbdac.ClockReadbackPolicy
 import dev.usbdac.DacCapabilities
 import dev.usbdac.DacErrorCode
 import dev.usbdac.DacException
+import dev.usbdac.DacQuirk
 import dev.usbdac.HandBack
 import dev.usbdac.LinkSpeed
 import dev.usbdac.Pacing
@@ -839,41 +840,127 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun handBackUnityDbOpensHardwareToZeroDbWithoutPositiveBoost() {
-        // Standard negative-to-zero DAC opens to 0.0 dB unity.
+    fun resolveCloseHandBackRestoresOriginalWhileAttachedAndKeepsOnlyWhenLostOrDetached() {
+        // Still-attached closes (including active-playback driver switches and fault fallbacks,
+        // after closeStreamOnly() stops audio) restore the DAC's own pre-ReChord hardware volume
+        // without ever forcing 0.0 dB onto DACs with dedicated hardware volume stages.
         assertEquals(
-            0.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0)),
-            1e-6,
+            HandBack.RESTORE_ORIGINAL,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = false,
+            ),
         )
-        // Positive-boost DAC caps at 0.0 dB unity (no digital/analog boost into clipping).
+        // Only detached or lost devices skip hardware restore.
         assertEquals(
-            0.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = 6.0)),
-            1e-6,
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = true,
+                lost = false,
+            ),
         )
-        // Sub-zero maximum DAC opens to its full maxDb.
         assertEquals(
-            -1.5,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = -60.0, maxDb = -1.5)),
-            1e-6,
-        )
-        // Positive-only range clamps cleanly inside [minDb, maxDb].
-        assertEquals(
-            1.0,
-            UsbdacDirectTransport.handBackUnityDb(HardwareVolumeSnapshot(available = true, minDb = 1.0, maxDb = 12.0)),
-            1e-6,
+            HandBack.KEEP,
+            UsbdacDirectTransport.resolveCloseHandBack(
+                detached = false,
+                lost = true,
+            ),
         )
     }
 
     @Test
-    fun handBackUnityConfirmedChecksReadbackToleranceAndUnmute() {
-        val snap = HardwareVolumeSnapshot(available = true, minDb = -80.0, maxDb = 0.0, stepDb = 0.5, hasMute = true)
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = false))
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -0.5, hasMute = true, appliedMuted = false))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, -12.0, hasMute = true, appliedMuted = false))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = true, appliedMuted = true))
-        assertTrue(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, 0.0, hasMute = false, appliedMuted = true))
-        assertFalse(UsbdacDirectTransport.isHandBackUnityConfirmed(snap, 0.0, Double.NaN, hasMute = false, appliedMuted = false))
+    fun standardModeEscalationMatchesClockTransferAndExplicitFeedbackFaults() {
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.CLOCK_UNVERIFIED, "clock readback failed"),
+            ),
+        )
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.TRANSFER, "isoch pipe error"),
+            ),
+        )
+        assertTrue(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(
+                    DacErrorCode.OPEN_FAILED,
+                    "explicit feedback kept arriving outside the plausible rate window; the DAC is not running at the requested rate",
+                ),
+            ),
+        )
+        assertFalse(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.DEVICE_LOST, "unplugged"),
+            ),
+        )
+        assertFalse(
+            UsbdacDirectTransport.isStandardModeEscalationFailure(
+                DacException(DacErrorCode.UNSUPPORTED, "sample rate unsupported"),
+            ),
+        )
+    }
+
+    @Test
+    fun quirkOverridesAndFlushCancelAreBrandAgnosticInExtendedMode() {
+        val anyExtended = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x35d8,
+            productId = 0x011d,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertEquals(1, anyExtended.size)
+        assertEquals(0x35d8, anyExtended.single().vendorId)
+        assertEquals(0x011d, anyExtended.single().productId)
+        assertEquals(
+            listOf(
+                DacQuirk.InterfaceDelayMs(50L),
+                DacQuirk.ControlMessageDelayUs(5_000L),
+            ),
+            anyExtended.single().quirks,
+        )
+
+        val anyStandard = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x05ac,
+            productId = 0x110b,
+            compatibilityMode = UsbCompatibilityMode.STANDARD,
+        )
+        assertTrue(anyStandard.isEmpty())
+
+        val invalidIds = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0,
+            productId = 0x110b,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
+        )
+        assertTrue(invalidIds.isEmpty())
+
+        val standardCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.STANDARD),
+        )
+        assertTrue(standardCfg.cancelInFlightOnFlush)
+
+        val extendedCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.EXTENDED),
+        )
+        assertFalse(extendedCfg.cancelInFlightOnFlush)
+    }
+
+    @Test
+    fun buildConfigKeepsStartupVolumeOnlyForKnownFixedVolumeDacs() {
+        val defaultConfig = UsbdacSessionHost.buildConfig(UsbdacSessionOptions())
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), defaultConfig.startupVolume)
+
+        val unknownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = false),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), unknownFixedAllowed.startupVolume)
+
+        val knownFixedStillRequired = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = true, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), knownFixedStillRequired.startupVolume)
+
+        val knownFixedAllowed = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = true),
+        )
+        assertEquals(StartupVolume.Keep, knownFixedAllowed.startupVolume)
     }
 }

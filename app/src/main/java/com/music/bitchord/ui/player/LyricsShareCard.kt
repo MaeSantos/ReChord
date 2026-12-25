@@ -360,7 +360,7 @@ internal class LyricsCardPainter internal constructor(
         // How far the sweep has got, in this row's own characters.
         val revealedInLine = if (row.isSub) {
             val lead = timing.text.length.coerceAtLeast(1)
-            (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
+            (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * row.subLength
         } else {
             timing.revealedChars(positionMs)
         }
@@ -529,6 +529,8 @@ internal class Row internal constructor(
     val start: Int = 0,
     /** The translation or romanization under the line, rather than the line itself. */
     val isSub: Boolean = false,
+    /** Total length of the sub-line this row belongs to, for [isSub] sweep scaling. */
+    val subLength: Int = 0,
     /** Right-to-left text, which lights whole rather than sweeping. */
     val rtl: Boolean = false,
 )
@@ -592,7 +594,7 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
             return@forEachIndexed
         }
         var firstOfLine = true
-        fun add(text: String, paint: Paint, height: Float, start: Int, isSub: Boolean, rtl: Boolean) {
+        fun add(text: String, paint: Paint, height: Float, start: Int, isSub: Boolean, subLength: Int, rtl: Boolean) {
             // One verse line is one paragraph: its first row carries the space
             // above it and its wraps sit tight underneath, so a phrase reads as
             // a block rather than as a list of separate sentences.
@@ -601,7 +603,7 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
                 firstOfLine && index > 0 -> size * 0.55f
                 else -> 0f
             }
-            rows += Row(text, paint, height, gap, line = index, start = start, isSub = isSub, rtl = rtl)
+            rows += Row(text, paint, height, gap, line = index, start = start, isSub = isSub, subLength = subLength, rtl = rtl)
             firstOfLine = false
         }
         // Each row remembers where it starts in its line, so the sweep — which
@@ -609,16 +611,18 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
         fun rows(source: String, paint: Paint, height: Float, isSub: Boolean) {
             val rtl = isRtl(source)
             var cursor = 0
+            val subLen = if (isSub) source.length else 0
             wrap(source, paint, width).forEach { piece ->
                 val at = source.indexOf(piece, cursor).takeIf { it >= 0 } ?: cursor
                 cursor = at + piece.length
-                add(piece, paint, height, at, isSub, rtl)
+                add(piece, paint, height, at, isSub, subLen, rtl)
             }
         }
         rows(line.text, primary, size * LEAD, isSub = false)
-        val sub = line.subText
-        if (!sub.isNullOrBlank() && sub != line.text) {
-            rows(sub, secondary, subSize * SUB_LEAD, isSub = true)
+        line.subTexts.forEach { sub ->
+            if (sub.isNotBlank() && sub != line.text) {
+                rows(sub, secondary, subSize * SUB_LEAD, isSub = true)
+            }
         }
     }
     return Plan(rows, -primary.ascent())

@@ -162,21 +162,89 @@ class PosterExpressiveLyricsSizingTest {
     }
 
     @Test
-    fun resolveLyricsLinesSwapsPrimaryAndSecondaryCleanly() {
+    fun resolveLyricsLinesHandlesAllFourStatesAndSwapCleanly() {
         val original = listOf(LyricLine(timeMs = 1_000L, text = "사랑해"))
         val romanized = listOf(LyricLine(timeMs = 1_000L, text = "Saranghae"))
+        val translated = listOf(LyricLine(timeMs = 1_000L, text = "I love you"))
 
-        val (noSecPrimary, noSecSub) = resolveLyricsLines(original, activeSecondary = null, swap = true)
-        assertEquals(original, noSecPrimary)
-        assertNull(noSecSub)
+        // Neither active
+        val none = resolveLyricsLines(original, romanized = null, translated = null, swap = true)
+        assertEquals(original, none.primary)
+        assertTrue(none.subTracks.isEmpty())
 
-        val (defaultPrimary, defaultSub) = resolveLyricsLines(original, activeSecondary = romanized, swap = false)
-        assertEquals(original, defaultPrimary)
-        assertEquals(romanized, defaultSub)
+        // Romanization only (default & swapped)
+        val romanOnly = resolveLyricsLines(original, romanized = romanized, translated = null, swap = false)
+        assertEquals(original, romanOnly.primary)
+        assertEquals(listOf(LyricsSubTrack(romanized, alpha = 0.74f, isRomanization = true)), romanOnly.subTracks)
 
-        val (swappedPrimary, swappedSub) = resolveLyricsLines(original, activeSecondary = romanized, swap = true)
-        assertEquals(romanized, swappedPrimary)
-        assertEquals(original, swappedSub)
+        val romanSwapped = resolveLyricsLines(original, romanized = romanized, translated = null, swap = true)
+        assertEquals(romanized, romanSwapped.primary)
+        assertEquals(listOf(LyricsSubTrack(original, alpha = 0.74f, isRomanization = false)), romanSwapped.subTracks)
+
+        // Translation only (default & swapped)
+        val transOnly = resolveLyricsLines(original, romanized = null, translated = translated, swap = false)
+        assertEquals(original, transOnly.primary)
+        assertEquals(listOf(LyricsSubTrack(translated, alpha = 0.56f, isRomanization = false)), transOnly.subTracks)
+
+        val transSwapped = resolveLyricsLines(original, romanized = null, translated = translated, swap = true)
+        assertEquals(translated, transSwapped.primary)
+        assertEquals(listOf(LyricsSubTrack(original, alpha = 0.56f, isRomanization = false)), transSwapped.subTracks)
+
+        // Both active simultaneously (3-line default: Original -> Romanization -> Translation)
+        val bothDefault = resolveLyricsLines(original, romanized = romanized, translated = translated, swap = false)
+        assertEquals(original, bothDefault.primary)
+        assertEquals(
+            listOf(
+                LyricsSubTrack(romanized, alpha = 0.74f, isRomanization = true),
+                LyricsSubTrack(translated, alpha = 0.56f, isRomanization = false),
+            ),
+            bothDefault.subTracks,
+        )
+
+        // Both active simultaneously (3-line swapped: Translation -> Original -> Romanization)
+        val bothSwapped = resolveLyricsLines(original, romanized = romanized, translated = translated, swap = true)
+        assertEquals(translated, bothSwapped.primary)
+        assertEquals(
+            listOf(
+                LyricsSubTrack(original, alpha = 0.74f, isRomanization = false),
+                LyricsSubTrack(romanized, alpha = 0.62f, isRomanization = true),
+            ),
+            bothSwapped.subTracks,
+        )
+    }
+
+    @Test
+    fun posterBlockFitsEnforcesStrictTotalHeightForThreeLineLyrics() {
+        // Primary takes 58% of maxHeight, 2 sub-lines take 48% -> total 106% MUST NOT fit
+        assertFalse(
+            posterBlockFits(
+                widestWordPx = 220f,
+                fitWidthPx = 300f,
+                primaryHeightPx = 87f,
+                subsHeightPx = 72f,
+                maxHeightPx = 150f,
+            ),
+        )
+        // Shrunk primary + 2 sub-lines fit cleanly within maxHeight
+        assertTrue(
+            posterBlockFits(
+                widestWordPx = 190f,
+                fitWidthPx = 300f,
+                primaryHeightPx = 78f,
+                subsHeightPx = 70f,
+                maxHeightPx = 150f,
+            ),
+        )
+        // Width overflow still fails even when height fits
+        assertFalse(
+            posterBlockFits(
+                widestWordPx = 310f,
+                fitWidthPx = 300f,
+                primaryHeightPx = 60f,
+                subsHeightPx = 50f,
+                maxHeightPx = 150f,
+            ),
+        )
     }
 
     @Test

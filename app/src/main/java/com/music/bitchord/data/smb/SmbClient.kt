@@ -5,9 +5,12 @@ import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.smbj.share.DiskShare
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
+import kotlin.coroutines.coroutineContext
 
 /**
  * Listing (and only listing) over [SmbConnection]: the recursive walk that
@@ -41,56 +44,67 @@ object SmbClient {
             SmbConnection.withShare { diskShare ->
                 diskShare.list(smbPath(SmbAuth.basePath))
             }
-        }.map { }
+        }.onFailure { if (it is CancellationException) throw it }.map { }
     }
 
     suspend fun listLibrary(maxFiles: Int = 10_000): Result<Listing> = withContext(Dispatchers.IO) {
         runCatching {
             require(SmbAuth.isConfigured()) { "SMB is not configured" }
+            val rootDir = SmbAuth.basePath
             val audio = ArrayList<Entry>()
             val images = ArrayList<Entry>()
-            SmbConnection.withShare { diskShare ->
-                val stack = ArrayDeque<String>()
-                stack.add(SmbAuth.basePath)
-                val visited = HashSet<String>()
-                while (stack.isNotEmpty() && audio.size < maxFiles) {
-                    val dir = stack.removeFirst()
-                    if (!visited.add(dir.lowercase())) continue
-                    for (child in listDir(diskShare, dir)) {
-                        val childPath = if (dir.isBlank()) child.path else "$dir/${child.path}"
-                        if (child.isDirectory) {
-                            if (!visited.contains(childPath.lowercase())) stack.add(childPath)
-                        } else {
-                            val name = child.path.substringAfterLast('\\').substringAfterLast('/')
-                            when {
-                                SmbConfig.isAudioFile(name) ->
-                                    audio.add(Entry(childPath, false, child.size, child.lastModifiedMs))
-                                SmbConfig.isImageFile(name) ->
-                                    images.add(Entry(childPath, false, child.size, child.lastModifiedMs))
-                            }
+            val stack = ArrayDeque<String>()
+            stack.add(rootDir)
+            val visited = HashSet<String>()
+            while (stack.isNotEmpty() && audio.size < maxFiles) {
+                coroutineContext.ensureActive()
+                val dir = stack.removeFirst()
+                if (!visited.add(dir.lowercase())) continue
+                val children = try {
+                    SmbConnection.withShare { diskShare -> listDir(diskShare, dir) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    if (dir != rootDir && SmbConnection.isSkippableSubdirError(e)) {
+                        continue
+                    }
+                    throw e
+                }
+                for (child in children) {
+                    val childPath = if (dir.isBlank()) child.path else "$dir/${child.path}"
+                    if (child.isDirectory) {
+                        if (!visited.contains(childPath.lowercase())) stack.add(childPath)
+                    } else {
+                        val name = child.path.substringAfterLast('\\').substringAfterLast('/')
+                        when {
+                            SmbConfig.isAudioFile(name) ->
+                                audio.add(Entry(childPath, false, child.size, child.lastModifiedMs))
+                            SmbConfig.isImageFile(name) ->
+                                images.add(Entry(childPath, false, child.size, child.lastModifiedMs))
                         }
                     }
                 }
             }
             Listing(audio, images)
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
+
+    private fun openReadOnly(diskShare: DiskShare, path: String): com.hierynomus.smbj.share.File =
+        diskShare.openFile(
+            smbPath(path),
+            EnumSet.of(AccessMask.GENERIC_READ),
+            null,
+            SMB2ShareAccess.ALL,
+            SMB2CreateDisposition.FILE_OPEN,
+            null,
+        )
 
     /**
      * Opens [path] (display form) for reading. The handle is the caller's to
      * close — one per player open, so seeks never share a cursor.
      */
     fun openFile(path: String): com.hierynomus.smbj.share.File =
-        SmbConnection.withShare { diskShare ->
-            diskShare.openFile(
-                smbPath(path),
-                EnumSet.of(AccessMask.GENERIC_READ),
-                null,
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OPEN,
-                null,
-            )
-        }
+        SmbConnection.withShare { diskShare -> openReadOnly(diskShare, path) }
 
     /**
      * Reads a whole small file — a cover, never audio. Capped so a
@@ -99,27 +113,29 @@ object SmbClient {
     fun readFully(streamUrl: String, maxBytes: Long = 16 * 1024 * 1024): ByteArray {
         val path = SmbConfig.relativePath(streamUrl, SmbAuth.share)
             ?: throw SmbConnection.SmbException("Not an SMB file: $streamUrl")
-        val file = openFile(path)
-        try {
-            val length = runCatching { file.length }.getOrNull() ?: -1
-            val out = java.io.ByteArrayOutputStream(
-                length.takeIf { it > 0 }?.coerceAtMost(maxBytes)?.toInt() ?: 8192,
-            )
-            val chunk = ByteArray(64 * 1024)
-            var offset = 0L
-            // Bounded by the known length: some servers answer a read past
-            // EOF with bytes no parser accepts instead of an empty one, so
-            // the end of the file is taken from the entry, never probed for.
-            while (length < 0 || offset < length) {
-                val read = file.read(chunk, offset, 0, chunk.size)
-                if (read <= 0) break
-                offset += read
-                if (offset > maxBytes) throw SmbConnection.SmbException("File too large for a cover")
-                out.write(chunk, 0, read)
+        return SmbConnection.withShare { diskShare ->
+            val file = openReadOnly(diskShare, path)
+            try {
+                val length = runCatching { file.length }.getOrNull() ?: -1
+                val out = java.io.ByteArrayOutputStream(
+                    length.takeIf { it > 0 }?.coerceAtMost(maxBytes)?.toInt() ?: 8192,
+                )
+                val chunk = ByteArray(64 * 1024)
+                var offset = 0L
+                // Bounded by the known length: some servers answer a read past
+                // EOF with bytes no parser accepts instead of an empty one, so
+                // the end of the file is taken from the entry, never probed for.
+                while (length < 0 || offset < length) {
+                    val read = file.read(chunk, offset, 0, chunk.size)
+                    if (read <= 0) break
+                    offset += read
+                    if (offset > maxBytes) throw SmbConnection.SmbException("File too large for a cover")
+                    out.write(chunk, 0, read)
+                }
+                out.toByteArray()
+            } finally {
+                runCatching { file.close() }
             }
-            return out.toByteArray()
-        } finally {
-            runCatching { file.close() }
         }
     }
 
@@ -128,27 +144,28 @@ object SmbClient {
      * [com.music.bitchord.data.FastAudioTagReader] can parse embedded metadata
      * and audio specs without transferring the full track.
      */
-    fun readHeader(path: String, maxBytes: Int = 128 * 1024): ByteArray {
-        val file = openFile(path)
-        try {
-            val length = runCatching { file.length }.getOrNull() ?: -1L
-            val target = if (length > 0L) minOf(length, maxBytes.toLong()).toInt() else maxBytes
-            if (target <= 0) return ByteArray(0)
-            val out = java.io.ByteArrayOutputStream(target.coerceAtMost(64 * 1024))
-            val chunk = ByteArray(minOf(target, 32 * 1024))
-            var offset = 0L
-            while (offset < target) {
-                val want = minOf(chunk.size, (target - offset).toInt())
-                val read = file.read(chunk, offset, 0, want)
-                if (read <= 0) break
-                out.write(chunk, 0, read)
-                offset += read
+    fun readHeader(path: String, maxBytes: Int = 128 * 1024): ByteArray =
+        SmbConnection.withShare { diskShare ->
+            val file = openReadOnly(diskShare, path)
+            try {
+                val length = runCatching { file.length }.getOrNull() ?: -1L
+                val target = if (length > 0L) minOf(length, maxBytes.toLong()).toInt() else maxBytes
+                if (target <= 0) return@withShare ByteArray(0)
+                val out = java.io.ByteArrayOutputStream(target.coerceAtMost(64 * 1024))
+                val chunk = ByteArray(minOf(target, 32 * 1024))
+                var offset = 0L
+                while (offset < target) {
+                    val want = minOf(chunk.size, (target - offset).toInt())
+                    val read = file.read(chunk, offset, 0, want)
+                    if (read <= 0) break
+                    out.write(chunk, 0, read)
+                    offset += read
+                }
+                out.toByteArray()
+            } finally {
+                runCatching { file.close() }
             }
-            return out.toByteArray()
-        } finally {
-            runCatching { file.close() }
         }
-    }
 
     /** Display path back to the wire form. */
     fun smbPath(displayPath: String): String =

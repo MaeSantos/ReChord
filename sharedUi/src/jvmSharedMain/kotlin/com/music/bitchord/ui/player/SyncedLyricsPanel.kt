@@ -20,8 +20,8 @@ fun SyncedLyricsPanel(
     looking: Boolean,
     isPlaying: Boolean,
     onSeekToLine: (Long) -> Unit,
-    /** Romanized or translated lines drawn small underneath each primary line. */
-    subLines: List<LyricLine>? = null,
+    /** Romanized and/or translated lines drawn small underneath each primary line. */
+    subTracks: List<LyricsSubTrack> = emptyList(),
     /** See [LyricsPanel]'s own: the sung line held mid-panel, not at its top. */
     centerFocus: Boolean = false,
     modifier: Modifier = Modifier,
@@ -31,7 +31,7 @@ fun SyncedLyricsPanel(
     val effectiveOffset = effectiveLyricsOffsetMs(globalOffset, perSongOffsets[trackKey] ?: 0)
     LyricsPanel(
         lines = lines,
-        subLines = subLines,
+        subTracks = subTracks,
         trackKey = trackKey,
         playhead = rememberLyricPlayhead(position, trackKey),
         looking = looking,

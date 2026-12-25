@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.derivedStateOf
@@ -393,10 +394,15 @@ private const val POSTER_BLUR_SHOWN_PX = 0.5f
 
 internal enum class PosterLineSide { LEFT, CENTER, RIGHT }
 
+@Immutable
+internal data class PosterSubLine(
+    val text: String,
+    val alpha: Float,
+)
+
 internal data class PosterLineEntry(
     val line: LyricLine,
-    val subText: String? = null,
-    val subAlpha: Float = 0.56f,
+    val subTexts: List<PosterSubLine> = emptyList(),
     val isBackground: Boolean = false,
 )
 
@@ -404,23 +410,39 @@ internal class PosterTimedWord(val text: String, val startMs: Long, val endMs: L
     val sungLength: Int = posterSungLength(text)
 }
 
+private fun posterSubDiffersFrom(candidate: String, other: String): Boolean =
+    !candidate.trim().equals(other.trim(), ignoreCase = true)
+
 /** Flattens lead and background vocals, pairing optional translation/romanization sub-lines. */
 internal fun posterPrepareLines(
     lines: List<LyricLine>,
-    subLines: List<LyricLine>?,
-    subAlpha: Float,
+    subTracks: List<LyricsSubTrack> = emptyList(),
 ): List<PosterLineEntry> {
     val out = ArrayList<PosterLineEntry>(lines.size)
     lines.forEachIndexed { index, line ->
-        val sub = subLines?.getOrNull(index)
         if (!line.isGap && line.text.isNotBlank()) {
-            val subText = sub?.text?.takeIf { it.isNotBlank() && it != line.text }
-            out += PosterLineEntry(line.copy(background = null), subText, subAlpha, isBackground = false)
+            val subTexts = buildList<PosterSubLine> {
+                subTracks.forEach { track ->
+                    val candidate = track.lines.getOrNull(index)?.text?.takeIf { it.isNotBlank() } ?: return@forEach
+                    if (!posterSubDiffersFrom(candidate, line.text)) return@forEach
+                    if (any { !posterSubDiffersFrom(candidate, it.text) }) return@forEach
+                    add(PosterSubLine(candidate, track.alpha))
+                }
+            }
+            out += PosterLineEntry(line.copy(background = null), subTexts, isBackground = false)
         }
         val bg = line.background
         if (bg != null && !bg.isGap && bg.text.isNotBlank()) {
-            val bgSub = sub?.background?.text?.takeIf { it.isNotBlank() && it != bg.text }
-            out += PosterLineEntry(bg.copy(alignment = LyricAlignment.End), bgSub, subAlpha, isBackground = true)
+            val bgSubTexts = buildList<PosterSubLine> {
+                subTracks.forEach { track ->
+                    val candidate = track.lines.getOrNull(index)?.background?.text?.takeIf { it.isNotBlank() }
+                        ?: return@forEach
+                    if (!posterSubDiffersFrom(candidate, bg.text)) return@forEach
+                    if (any { !posterSubDiffersFrom(candidate, it.text) }) return@forEach
+                    add(PosterSubLine(candidate, track.alpha))
+                }
+            }
+            out += PosterLineEntry(bg.copy(alignment = LyricAlignment.End), bgSubTexts, isBackground = true)
         }
     }
     return out.sortedBy { it.line.timeMs }
@@ -923,6 +945,14 @@ private object PosterBlurCache {
     }
 }
 
+internal fun posterBlockFits(
+    widestWordPx: Float,
+    fitWidthPx: Float,
+    primaryHeightPx: Float,
+    subsHeightPx: Float,
+    maxHeightPx: Float,
+): Boolean = widestWordPx <= fitWidthPx && (primaryHeightPx + subsHeightPx) <= maxHeightPx
+
 private fun measurePosterLine(
     measurer: TextMeasurer,
     entry: PosterLineEntry,
@@ -936,7 +966,8 @@ private fun measurePosterLine(
     side: PosterLineSide,
 ): PosterLineCells {
     val words = posterTimedWords(entry.line, nextStartMs)
-    val subGap = with(density) { 6.dp.toPx() }
+    val multiSub = entry.subTexts.size > 1
+    val subGap = with(density) { (if (multiSub) 4.dp else 6.dp).toPx() }
     if (words.isEmpty()) return PosterLineCells(emptyList(), 0f, maxWidth, side, emptyList(), subGap)
 
     val align = when (side) {
@@ -946,33 +977,39 @@ private fun measurePosterLine(
     }
     val fitWidth = (maxWidth * 0.94f).coerceAtLeast(1f)
     val subWidth = fitWidth.roundToInt().coerceAtLeast(1)
-    val subEntry = entry.subText?.let { it to entry.subAlpha }
     val subLiftPx = with(density) { 14.dp.toPx() }
-    val subMinFloorPx = with(density) { 13.sp.toPx() }
-    val subMaxPx = with(density) { 22.sp.toPx() }
+    val compactHeightPx = with(density) { 160.dp.toPx() }
+    val subMaxLines = if (multiSub && (maxHeight < compactHeightPx || entry.isBackground)) 1 else 2
+    val subMinFloorPx = with(density) { (if (multiSub) 11.sp else 13.sp).toPx() }
+    val subMaxPx = with(density) { (if (multiSub) 18.sp else 22.sp).toPx() }
+    val subScaleRatio = if (multiSub) 0.27f else 0.32f
+    val subFloorRatio = if (multiSub) 0.58f else 0.65f
+    val subLineHeightRatio = if (multiSub) 1.18f else 1.22f
 
     fun measureSubs(candidateBase: Float): List<PosterSubCell> {
-        val (text, alpha) = subEntry ?: return emptyList()
-        val subFloorPx = minOf(subMinFloorPx, candidateBase * 0.65f)
-        val subPx = (candidateBase * 0.32f).coerceIn(subFloorPx, subMaxPx)
+        if (entry.subTexts.isEmpty()) return emptyList()
+        val subFloorPx = minOf(subMinFloorPx, candidateBase * subFloorRatio)
+        val subPx = (candidateBase * subScaleRatio).coerceIn(subFloorPx, subMaxPx)
         val style = TextStyle(
             fontFamily = fontFamily,
             fontSize = with(density) { subPx.toSp() },
-            lineHeight = with(density) { (subPx * 1.22f).toSp() },
+            lineHeight = with(density) { (subPx * subLineHeightRatio).toSp() },
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.02).em,
             color = color,
             textAlign = align,
             textMotion = TextMotion.Animated,
         )
-        val layout = measurer.measure(
-            text = text,
-            style = style,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            constraints = Constraints(maxWidth = subWidth),
-        )
-        return listOf(PosterSubCell(layout, alpha, subLiftPx))
+        return entry.subTexts.map { sub ->
+            val layout = measurer.measure(
+                text = sub.text,
+                style = style,
+                maxLines = subMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = subWidth),
+            )
+            PosterSubCell(layout, sub.alpha, subLiftPx)
+        }
     }
 
     val scales = posterWordScales(words.map { it.text })
@@ -991,7 +1028,6 @@ private fun measurePosterLine(
     fun evaluate(candidateBase: Float): LineFit {
         val subs = measureSubs(candidateBase)
         val subsHeight = subs.sumOf { it.layout.size.height } + subs.size * subGap
-        val lineHeightBudget = (maxHeight - subsHeight).coerceAtLeast(maxHeight * 0.60f)
         val wholes = words.mapIndexed { i, w ->
             measurer.measure(w.text, style(i, candidateBase), maxLines = 1, softWrap = false, constraints = Constraints())
         }
@@ -1020,7 +1056,7 @@ private fun measurePosterLine(
             wholes = wholes,
             rows = rows,
             subs = subs,
-            fits = widest <= fitWidth && total <= lineHeightBudget,
+            fits = posterBlockFits(widest, fitWidth, total, subsHeight, maxHeight),
         )
     }
 
@@ -1076,7 +1112,7 @@ private fun measurePosterLine(
     return PosterLineCells(cells, space, maxWidth, side, subs, subGap, visualOrder(words, rows))
 }
 
-private data class PosterLineCacheKey(val index: Int, val subText: String?)
+private data class PosterLineCacheKey(val index: Int, val subTexts: List<PosterSubLine>)
 
 private class PosterLineCache {
     private val measured = LinkedHashMap<PosterLineCacheKey, PosterLineCells>()
@@ -1157,7 +1193,8 @@ internal fun PosterExpressiveLyrics(
                 val exit = exitAts[f - 1] ?: break
                 val wordCount = entries[f - 1].line.words.size.takeIf { it > 0 }
                     ?: entries[f - 1].line.text.count { it == ' ' } + 1
-                val goneAt = exit + (wordCount + 1) * POSTER_EXIT_STAGGER_MS.toLong() + POSTER_EXIT_MS.toLong()
+                val subCount = entries[f - 1].subTexts.size.coerceAtLeast(1)
+                val goneAt = exit + (wordCount + subCount) * POSTER_EXIT_STAGGER_MS.toLong() + POSTER_EXIT_MS.toLong()
                 if (t < goneAt) f-- else break
             }
             f
@@ -1210,7 +1247,7 @@ internal fun PosterExpressiveLyrics(
             cache.keepOnly((first - 1)..(shown + 1))
             val next = shown + 1
             if (next in entries.indices) {
-                val nextKey = PosterLineCacheKey(next, entries[next].subText)
+                val nextKey = PosterLineCacheKey(next, entries[next].subTexts)
                 if (!cache.has(nextKey)) {
                     cache.put(nextKey, measure(nextKey), shows = false)
                 }
@@ -1242,7 +1279,7 @@ internal fun PosterExpressiveLyrics(
             val visibleNodes = ArrayList<ActiveStackNode>()
             for (index in first.coerceAtLeast(0)..shown) {
                 val entry = entries[index]
-                val cacheKey = PosterLineCacheKey(index, entry.subText)
+                val cacheKey = PosterLineCacheKey(index, entry.subTexts)
                 if (!cache.has(cacheKey)) {
                     LaunchedEffect(cacheKey, cache) {
                         cache.put(cacheKey, measure(cacheKey), shows = true)

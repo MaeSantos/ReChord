@@ -2133,4 +2133,47 @@
     <string name="stop_after_this_track">在此曲目后停止</string>
     <string name="cancel_stop_after_track">取消曲目后停止</string>
     <string name="after_selected_track">在 %1$s 之后</string>
+    <string name="equalizer_peq">PEQ</string>
+    <string name="equalizer_peq_default_name">已导入 PEQ</string>
+    <string name="equalizer_peq_import_failed">无法读取 PEQ 配置文件</string>
+    <string name="equalizer_peq_imported_single">已导入 %1$s</string>
+    <string name="equalizer_peq_imported_multiple">已导入 %1$d 个 PEQ 配置</string>
+    <string name="equalizer_peq_profiles">参量均衡器配置</string>
+    <string name="equalizer_peq_import_footer">支持 Equalizer APO、AutoEQ、squig.link (.txt) 与 Poweramp (.json)，最多 20 段。</string>
+    <string name="equalizer_peq_import">导入 PEQ 配置</string>
+    <string name="equalizer_peq_import_subtitle">加载 AutoEQ .txt 或 Poweramp .json</string>
+    <string name="equalizer_peq_empty_title">尚未导入 PEQ 配置</string>
+    <string name="equalizer_peq_empty_subtitle">导入 .txt 或 .json 文件以启用参量均衡器</string>
+    <string name="equalizer_peq_bands_header">已启用频段 (%1$d)</string>
+    <string name="equalizer_peq_profile_meta">%1$d 频段 · 前级增益 %2$s</string>
+    <string name="equalizer_rename_preset_title">重命名配置</string>
+    <string name="speed_pitch_title">变速与变调</string>
+    <string name="speed_pitch_subtitle">播放速度、半音音高与 A=432 Hz 调音</string>
+    <string name="speed_pitch_bit_perfect_bypassed">启用 USB 独占源码输出时自动绕过。</string>
+    <string name="playback_speed">速度</string>
+    <string name="playback_pitch">音高</string>
+    <string name="tuning_432hz_title">A=432 Hz 调音</string>
+    <string name="tuning_432hz_subtitle">将标准音高降低 31.8 音分 (432/440 Hz)</string>
+    <string name="speed_pitch_reset">重置</string>
+    <string name="local_save_lyrics">保存歌词</string>
+    <string name="local_lyrics_loading">正在查找歌词…</string>
+    <string name="local_lyrics_saving">正在保存歌词…</string>
+    <string name="local_lyrics_unavailable">未找到此曲目的歌词。</string>
+    <string name="local_lyrics_save_lrc">保存同步歌词 (.lrc)</string>
+    <string name="local_lyrics_save_lrc_subtitle">在音频文件旁保存带时间轴的歌词文件</string>
+    <string name="local_lyrics_no_synced_available">此曲目仅提供纯文本歌词</string>
+    <string name="local_lyrics_save_txt">保存纯文本 (.txt)</string>
+    <string name="local_lyrics_save_txt_subtitle">保存不带时间轴的歌词</string>
+    <string name="local_lyrics_embed_file">嵌入音频文件</string>
+    <string name="local_lyrics_embed_file_subtitle">写入音频元数据 (FLAC, M4A, MP3, OGG, OPUS)</string>
+    <string name="local_lyrics_embed_cue_disabled">分轨 CUE 暂不支持嵌入，请保存为 .lrc 文件</string>
+    <string name="local_lyrics_saved_sidecar">已保存 .%1$s 歌词文件</string>
+    <string name="local_lyrics_embedded">歌词已嵌入音频文件</string>
+    <string name="local_lyrics_save_failed">无法保存歌词</string>
+    <string name="concert_tuning_title">标准音调音</string>
+    <string name="concert_tuning_440">440 Hz</string>
+    <string name="concert_tuning_432">A4 432 Hz</string>
+    <string name="concert_tuning_528">C5 528 Hz</string>
+    <string name="concert_tuning_440_subtitle">标准音高 (A4 = 440 Hz)</string>
+    <string name="concert_tuning_528_subtitle">将 C5 调至 528 Hz (+15.6 音分，A4 ≈ 444 Hz)</string>
 </resources>

@@ -256,7 +256,10 @@ internal class VersionSwapController(host: VersionSwapControllerHost) : VersionS
             // The listener's speed, not the active player's: straight after an
             // Advanced Automix blend the active player is still easing off its
             // beatmatch stretch, and copying that would keep it for good.
-            standbyPlayer.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            standbyPlayer.playbackParameters = androidx.media3.common.PlaybackParameters(
+                AppSettings.playbackSpeed.value,
+                AppSettings.effectivePlaybackPitch(),
+            )
             standbyPlayer.volume = 0f
             standbyPlayer.setMediaItems(newItems, currentIndex, alignedStartPos)
             dsp.armSpare(mediaId, standbyPlayer)

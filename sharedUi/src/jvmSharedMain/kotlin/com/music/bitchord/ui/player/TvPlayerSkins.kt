@@ -431,7 +431,7 @@ fun TvPosterArtworkPanel(
 /** Public TV handle over [rememberLyricsTranslation] so TV shares mobile's translation/romanization/swap engine. */
 class TvLyricsTranslationState(
     val primaryLines: List<LyricLine>,
-    val subLines: List<LyricLine>?,
+    val subTracks: List<LyricsSubTrack>,
     val showingTranslation: Boolean,
     val showingRomanization: Boolean,
     val toggleTranslation: () -> Unit,
@@ -455,7 +455,7 @@ fun rememberTvLyricsTranslation(
     )
     return TvLyricsTranslationState(
         primaryLines = ui.primaryLines,
-        subLines = ui.subLines,
+        subTracks = ui.subTracks,
         showingTranslation = ui.showingTranslation,
         showingRomanization = ui.showingRomanization,
         toggleTranslation = ui.toggleTranslation,
@@ -475,8 +475,7 @@ fun TvPosterInteractiveLyricsPanel(
     position: PlaybackPosition,
     isPlaying: Boolean,
     accent: Color,
-    subLines: List<LyricLine>? = null,
-    subAlpha: Float = 0.56f,
+    subTracks: List<LyricsSubTrack> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val playhead = rememberLyricPlayhead(position, trackKey)
@@ -489,8 +488,7 @@ fun TvPosterInteractiveLyricsPanel(
                 playhead = playhead,
                 isPlaying = isPlaying,
                 onOpenLyrics = {},
-                subLines = subLines,
-                subAlpha = subAlpha,
+                subTracks = subTracks,
                 landscape = true,
                 clickable = false,
             )

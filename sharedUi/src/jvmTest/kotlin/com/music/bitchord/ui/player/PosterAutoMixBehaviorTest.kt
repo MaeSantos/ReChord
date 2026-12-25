@@ -49,4 +49,48 @@ class PosterAutoMixBehaviorTest {
         assertNull(posterTransitionWindowSegment(totalLength = 200f, window = 0.8f..0.8f))
         assertNull(posterTransitionWindowSegment(totalLength = 200f, window = 0.9f..0.7f))
     }
+
+    @Test
+    fun shouldCrossfadeAutoMixSongInfoGatesOnAutoMixDragAndReduceAnimation() {
+        assertTrue(
+            shouldCrossfadeAutoMixSongInfo(
+                mixing = true,
+                visualActive = false,
+                reduceAnimation = false,
+                dragLayersCount = 1,
+            ),
+        )
+        assertTrue(
+            shouldCrossfadeAutoMixSongInfo(
+                mixing = false,
+                visualActive = true,
+                reduceAnimation = false,
+                dragLayersCount = 1,
+            ),
+        )
+        assertFalse(
+            shouldCrossfadeAutoMixSongInfo(
+                mixing = false,
+                visualActive = false,
+                reduceAnimation = false,
+                dragLayersCount = 1,
+            ),
+        )
+        assertFalse(
+            shouldCrossfadeAutoMixSongInfo(
+                mixing = true,
+                visualActive = true,
+                reduceAnimation = true,
+                dragLayersCount = 1,
+            ),
+        )
+        assertFalse(
+            shouldCrossfadeAutoMixSongInfo(
+                mixing = true,
+                visualActive = true,
+                reduceAnimation = false,
+                dragLayersCount = 2,
+            ),
+        )
+    }
 }

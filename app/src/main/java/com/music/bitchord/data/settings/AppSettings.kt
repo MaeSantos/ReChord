@@ -237,8 +237,11 @@ enum class EqualizerMode {
     /** The tone pad: tilt, contour, and how wide each is. */
     DYNAMIC,
 
-    /** Seven sliders and a preset list. */
+    /** Twelve sliders and a preset list. */
     MANUAL,
+
+    /** Imported parametric EQ profile (AutoEQ / Equalizer APO / Poweramp). */
+    PARAMETRIC,
 }
 
 /** Stable persisted ordering for each on-device music library. */
@@ -696,6 +699,12 @@ object AppSettings {
     /** User-saved custom equalizer presets (bands + preamp). */
     val equalizerCustomPresets = MutableStateFlow<List<com.music.bitchord.playback.CustomEqualizerPreset>>(emptyList())
 
+    /** Imported parametric EQ profiles (AutoEQ / Equalizer APO / Poweramp). */
+    val equalizerPeqProfiles = MutableStateFlow<List<com.music.bitchord.playback.PeqProfile>>(emptyList())
+
+    /** Active parametric EQ profile ID when [equalizerMode] is [EqualizerMode.PARAMETRIC]. */
+    val equalizerActivePeqId = MutableStateFlow<String?>(null)
+
     /**
      * Which preset the bands currently are, or [EqualizerPreset.CUSTOM].
      *
@@ -706,6 +715,8 @@ object AppSettings {
     val equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
 
     val playbackSpeed = MutableStateFlow(1.0f)
+    val playbackPitchSemitones = MutableStateFlow(0f)
+    val concertTuning = MutableStateFlow(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
@@ -1587,8 +1598,24 @@ object AppSettings {
         equalizerAutoPreamp.value = prefs.getBoolean(KEY_EQ_AUTO_PREAMP, true)
         equalizerLimiter.value = prefs.getBoolean(KEY_EQ_LIMITER, true)
         equalizerCustomPresets.value = readCustomEqualizerPresets()
+        equalizerPeqProfiles.value = readPeqProfiles()
+        val savedPeqId = prefs.getString(KEY_EQ_ACTIVE_PEQ_ID, null)
+        equalizerActivePeqId.value = savedPeqId?.takeIf { id -> equalizerPeqProfiles.value.any { it.id == id } }
+            ?: equalizerPeqProfiles.value.firstOrNull()?.id
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
-        playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
+        playbackSpeed.value = com.music.bitchord.playback.PlaybackTuning.clampSpeed(prefs.getFloat(KEY_SPEED, 1.0f))
+        playbackPitchSemitones.value = com.music.bitchord.playback.PlaybackTuning.clampSemitones(
+            prefs.getFloat(KEY_PITCH_SEMITONES, 0f),
+        )
+        val savedTuning = prefs.getString(KEY_CONCERT_TUNING, null)
+        concertTuning.value = if (savedTuning != null) {
+            runCatching { com.music.bitchord.playback.ConcertTuning.valueOf(savedTuning) }
+                .getOrDefault(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
+        } else if (prefs.getBoolean(KEY_TUNING_432HZ, false)) {
+            com.music.bitchord.playback.ConcertTuning.A4_432
+        } else {
+            com.music.bitchord.playback.ConcertTuning.STANDARD_440
+        }
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
@@ -2286,6 +2313,124 @@ object AppSettings {
         setEqualizerBands(preset.bandsDb)
     }
 
+    fun activePeqProfile(): com.music.bitchord.playback.PeqProfile? {
+        val id = equalizerActivePeqId.value ?: return equalizerPeqProfiles.value.firstOrNull()
+        return equalizerPeqProfiles.value.firstOrNull { it.id == id }
+            ?: equalizerPeqProfiles.value.firstOrNull()
+    }
+
+    fun importPeqProfiles(incoming: List<com.music.bitchord.playback.PeqProfile>): com.music.bitchord.playback.PeqProfile? {
+        if (incoming.isEmpty()) return null
+        val current = equalizerPeqProfiles.value.toMutableList()
+        var firstImported: com.music.bitchord.playback.PeqProfile? = null
+        for (raw in incoming) {
+            val trimmedName = raw.name.trim().ifEmpty { "Imported PEQ" }
+            val existingIdx = current.indexOfFirst { it.name.equals(trimmedName, ignoreCase = true) }
+            val profile = if (existingIdx >= 0) {
+                raw.copy(id = current[existingIdx].id, name = trimmedName)
+            } else {
+                val uniqueId = if (current.any { it.id == raw.id }) {
+                    "${raw.id}_${System.nanoTime().toString(36)}"
+                } else {
+                    raw.id
+                }
+                raw.copy(id = uniqueId, name = trimmedName)
+            }
+            if (existingIdx >= 0) current.removeAt(existingIdx)
+            current.add(0, profile)
+            if (firstImported == null) firstImported = profile
+        }
+        equalizerPeqProfiles.value = current
+        persistPeqProfiles(current)
+        firstImported?.let { setActivePeqProfile(it.id) }
+        return firstImported
+    }
+
+    fun setActivePeqProfile(id: String?) {
+        equalizerActivePeqId.value = id
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(KEY_EQ_ACTIVE_PEQ_ID, id).apply()
+        }
+    }
+
+    fun renamePeqProfile(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        if (equalizerPeqProfiles.value.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return
+        val updated = equalizerPeqProfiles.value.map {
+            if (it.id == id) it.copy(name = trimmed) else it
+        }
+        equalizerPeqProfiles.value = updated
+        persistPeqProfiles(updated)
+    }
+
+    fun deletePeqProfile(id: String) {
+        val updated = equalizerPeqProfiles.value.filterNot { it.id == id }
+        equalizerPeqProfiles.value = updated
+        persistPeqProfiles(updated)
+        if (equalizerActivePeqId.value == id) {
+            setActivePeqProfile(updated.firstOrNull()?.id)
+        }
+    }
+
+    private fun readPeqProfiles(): List<com.music.bitchord.playback.PeqProfile> {
+        val raw = prefs.getString(KEY_EQ_PEQ_PROFILES, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: continue
+                    val name = obj.optString("name", "").takeIf { it.isNotBlank() } ?: continue
+                    val rawPreamp = obj.optDouble("preamp", 0.0).toFloat()
+                    val preamp = if (!rawPreamp.isFinite()) 0f else rawPreamp.coerceIn(-24f, 24f)
+                    val bandsArr = obj.optJSONArray("bands") ?: continue
+                    val bands = buildList {
+                        for (b in 0 until bandsArr.length().coerceAtMost(com.music.bitchord.playback.MAX_PARAMETRIC_BANDS)) {
+                            val bo = bandsArr.optJSONObject(b) ?: continue
+                            val kind = runCatching {
+                                com.music.bitchord.playback.FilterKind.valueOf(bo.optString("kind", "BELL"))
+                            }.getOrDefault(com.music.bitchord.playback.FilterKind.BELL)
+                            val freq = bo.optDouble("freq", 1000.0).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(20f, 20_000f) ?: 1000f
+                            val gain = bo.optDouble("gain", 0.0).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(-24f, 24f) ?: 0f
+                            val q = bo.optDouble("q", 0.707).toFloat()
+                                .takeIf { it.isFinite() }?.coerceIn(0.1f, 20f) ?: 0.707f
+                            add(com.music.bitchord.playback.ParametricBand(kind, freq, gain, q))
+                        }
+                    }
+                    add(com.music.bitchord.playback.PeqProfile(id, name, preamp, bands))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistPeqProfiles(list: List<com.music.bitchord.playback.PeqProfile>) {
+        if (!this::prefs.isInitialized) return
+        runCatching {
+            val arr = org.json.JSONArray()
+            for (profile in list) {
+                val obj = org.json.JSONObject()
+                obj.put("id", profile.id)
+                obj.put("name", profile.name)
+                obj.put("preamp", profile.preampDb.toDouble())
+                val bandsArr = org.json.JSONArray()
+                for (band in profile.bands) {
+                    val bo = org.json.JSONObject()
+                    bo.put("kind", band.kind.name)
+                    bo.put("freq", band.frequencyHz.toDouble())
+                    bo.put("gain", band.gainDb.toDouble())
+                    bo.put("q", band.q.toDouble())
+                    bandsArr.put(bo)
+                }
+                obj.put("bands", bandsArr)
+                arr.put(obj)
+            }
+            prefs.edit().putString(KEY_EQ_PEQ_PROFILES, arr.toString()).apply()
+        }
+    }
+
     private fun readEqualizerBands(): List<Float> {
         val raw = prefs.getString(KEY_EQ_BANDS, null)
         val stored = raw
@@ -2342,9 +2487,33 @@ object AppSettings {
     }
 
     fun setPlaybackSpeed(value: Float) {
-        playbackSpeed.value = value
-        prefs.edit().putFloat(KEY_SPEED, value).apply()
+        val clamped = com.music.bitchord.playback.PlaybackTuning.clampSpeed(value)
+        playbackSpeed.value = clamped
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_SPEED, clamped).apply()
     }
+
+    fun setPlaybackPitchSemitones(value: Float) {
+        val clamped = com.music.bitchord.playback.PlaybackTuning.clampSemitones(value)
+        playbackPitchSemitones.value = clamped
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_PITCH_SEMITONES, clamped).apply()
+    }
+
+    fun setConcertTuning(value: com.music.bitchord.playback.ConcertTuning) {
+        concertTuning.value = value
+        if (this::prefs.isInitialized) prefs.edit().putString(KEY_CONCERT_TUNING, value.name).apply()
+    }
+
+    fun resetPlaybackTuning() {
+        setPlaybackSpeed(com.music.bitchord.playback.PlaybackTuning.SPEED_DEFAULT)
+        setPlaybackPitchSemitones(com.music.bitchord.playback.PlaybackTuning.PITCH_SEMITONES_DEFAULT)
+        setConcertTuning(com.music.bitchord.playback.ConcertTuning.STANDARD_440)
+    }
+
+    fun effectivePlaybackPitch(): Float =
+        com.music.bitchord.playback.PlaybackTuning.effectivePitch(
+            semitones = playbackPitchSemitones.value,
+            tuning = concertTuning.value,
+        )
 
     fun setShowNerdStats(value: Boolean) {
         showNerdStats.value = value
@@ -4127,7 +4296,12 @@ object AppSettings {
     private const val KEY_EQ_AUTO_PREAMP = "equalizer_auto_preamp"
     private const val KEY_EQ_LIMITER = "equalizer_limiter"
     private const val KEY_EQ_CUSTOM_PRESETS = "equalizer_custom_presets"
+    private const val KEY_EQ_PEQ_PROFILES = "equalizer_peq_profiles"
+    private const val KEY_EQ_ACTIVE_PEQ_ID = "equalizer_active_peq_id"
     private const val KEY_SPEED = "playback_speed"
+    private const val KEY_PITCH_SEMITONES = "playback_pitch_semitones"
+    private const val KEY_TUNING_432HZ = "playback_tuning_432hz"
+    private const val KEY_CONCERT_TUNING = "playback_concert_tuning"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"

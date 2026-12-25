@@ -55,6 +55,7 @@ import kotlinx.coroutines.withContext
  */
 internal object LocalMusicDialogRequests {
     val editTagsTarget = MutableStateFlow<Song?>(null)
+    val saveLyricsTarget = MutableStateFlow<Song?>(null)
     val songTagsUpdated = MutableSharedFlow<Song>(extraBufferCapacity = 4)
     val artworkTarget = MutableStateFlow<ArtworkEditRequest?>(null)
     val playlistCoverTarget = MutableStateFlow<String?>(null)
@@ -143,6 +144,7 @@ internal fun LocalMusicEffectsAndDialogs(
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicRespectNomedia by AppSettings.localMusicRespectNomedia.collectAsStateWithLifecycle()
     val editTagsTarget by LocalMusicDialogRequests.editTagsTarget.collectAsStateWithLifecycle()
+    val saveLyricsTarget by LocalMusicDialogRequests.saveLyricsTarget.collectAsStateWithLifecycle()
     val artworkTarget by LocalMusicDialogRequests.artworkTarget.collectAsStateWithLifecycle()
     val playlistCoverTarget by LocalMusicDialogRequests.playlistCoverTarget.collectAsStateWithLifecycle()
     val deleteDeviceTargets by LocalMusicDialogRequests.deleteDeviceTargets.collectAsStateWithLifecycle()
@@ -301,6 +303,13 @@ internal fun LocalMusicEffectsAndDialogs(
             onSaved = onSongTagsUpdated,
             onChangeArtwork = { LocalMusicDialogRequests.openSongArtwork(target) },
             onDismiss = { LocalMusicDialogRequests.editTagsTarget.value = null },
+        )
+    }
+    saveLyricsTarget?.let { target ->
+        com.music.bitchord.ui.components.SaveLocalLyricsDialog(
+            song = target,
+            onDismiss = { LocalMusicDialogRequests.saveLyricsTarget.value = null },
+            onNotice = onNotice,
         )
     }
     artworkTarget?.let { req ->
