@@ -2176,4 +2176,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">标准音高 (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">将 C5 调至 528 Hz (+15.6 音分，A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">发行日期</string>
+    <string name="sort_release_date_newest">发行日期（最新）</string>
+    <string name="sort_release_date_oldest">发行日期（最旧）</string>
 </resources>

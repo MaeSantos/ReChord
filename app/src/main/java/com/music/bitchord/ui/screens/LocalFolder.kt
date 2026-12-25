@@ -332,6 +332,8 @@ enum class LocalFolderTab {
             FOLDERS -> listOf(
                 LocalMusicSort.TITLE_ASC,
                 LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.YEAR_DESC,
+                LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
                 LocalMusicSort.DATE_MODIFIED,
@@ -364,6 +366,8 @@ enum class LocalFolderTab {
             PLAYLISTS -> listOf(
                 LocalMusicSort.TITLE_ASC,
                 LocalMusicSort.TITLE_DESC,
+                LocalMusicSort.YEAR_DESC,
+                LocalMusicSort.YEAR_ASC,
                 LocalMusicSort.DATE_ADDED,
                 LocalMusicSort.DATE_ADDED_OLDEST,
                 LocalMusicSort.DATE_MODIFIED,
@@ -1112,8 +1116,8 @@ internal fun LocalMusicSort.localizedLabel(): String = when (this) {
     LocalMusicSort.ARTIST_ASC, LocalMusicSort.ARTIST_DESC -> stringResource(R.string.sort_artist)
     LocalMusicSort.ALBUM_ASC, LocalMusicSort.ALBUM_DESC -> stringResource(R.string.sort_album)
     LocalMusicSort.GENRE_ASC, LocalMusicSort.GENRE_DESC -> stringResource(R.string.sort_genre)
-    LocalMusicSort.YEAR_DESC -> stringResource(R.string.sort_year_newest)
-    LocalMusicSort.YEAR_ASC -> stringResource(R.string.sort_year_oldest)
+    LocalMusicSort.YEAR_DESC -> stringResource(R.string.sort_release_date_newest)
+    LocalMusicSort.YEAR_ASC -> stringResource(R.string.sort_release_date_oldest)
     LocalMusicSort.DURATION_DESC -> stringResource(R.string.sort_duration_longest)
     LocalMusicSort.DURATION_ASC -> stringResource(R.string.sort_duration_shortest)
     LocalMusicSort.FILENAME_ASC, LocalMusicSort.FILENAME_DESC -> stringResource(R.string.sort_filename)

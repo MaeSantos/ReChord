@@ -23,7 +23,29 @@ internal fun Song.normalizedAlbum(): String? =
     albumName?.trim()?.takeIf { it.isNotEmpty() }
 
 internal fun Song.normalizedYear(): Int? =
-    localYear?.takeIf { it > 0 }
+    localYear?.takeIf { it > 0 } ?: FastAudioTagReader.parseYear(releaseDate)
+
+/**
+ * Comparable integer key (`YYYYMMDD`) for chronological release-date sorting:
+ * - `"YYYY-MM-DD"` → `YYYYMMDD` (e.g. `20240517`)
+ * - `"YYYY-MM"` → `YYYYMM00` (e.g. `20240500`)
+ * - `"YYYY"` or [localYear] fallback → `YYYY0000` (e.g. `20240000`)
+ * - Missing/invalid → `null` (always sorts last in both directions).
+ */
+internal fun Song.normalizedReleaseDateKey(): Int? {
+    val parsed = FastAudioTagReader.parseReleaseDate(releaseDate)
+    if (parsed != null) {
+        val parts = parsed.split('-')
+        val y = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 1000..2999 }
+        if (y != null) {
+            val m = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..12 } ?: 0
+            val d = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it in 1..31 } ?: 0
+            return y * 10_000 + m * 100 + d
+        }
+    }
+    val y = localYear?.takeIf { it in 1000..2999 } ?: return null
+    return y * 10_000
+}
 
 internal fun Song.normalizedSampleRateHz(): Int? =
     localSampleRateHz?.takeIf { it > 0 }
@@ -185,9 +207,9 @@ private fun yearComparator(
     descending: Boolean,
     secondary: Comparator<Song>,
 ): Comparator<Song> = if (descending) {
-    compareByDescending<Song> { it.normalizedYear() ?: Int.MIN_VALUE }.then(secondary)
+    compareByDescending<Song> { it.normalizedReleaseDateKey() ?: Int.MIN_VALUE }.then(secondary)
 } else {
-    compareBy<Song> { it.normalizedYear() ?: Int.MAX_VALUE }.then(secondary)
+    compareBy<Song> { it.normalizedReleaseDateKey() ?: Int.MAX_VALUE }.then(secondary)
 }
 
 private fun sampleRateComparator(
@@ -334,10 +356,10 @@ internal fun List<LocalGroup>.sortedLocalGroups(
                     .thenComparator { a, b -> byTitle.compare(a.first, b.first) },
             )
             .map { it.first }
-        LocalMusicSort.YEAR_DESC -> map { g -> g to (g.songs.mapNotNull { it.normalizedYear() }.maxOrNull() ?: Int.MIN_VALUE) }
+        LocalMusicSort.YEAR_DESC -> map { g -> g to (g.songs.mapNotNull { it.normalizedReleaseDateKey() }.maxOrNull() ?: Int.MIN_VALUE) }
             .sortedWith(compareByDescending<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
-        LocalMusicSort.YEAR_ASC -> map { g -> g to (g.songs.mapNotNull { it.normalizedYear() }.minOrNull() ?: Int.MAX_VALUE) }
+        LocalMusicSort.YEAR_ASC -> map { g -> g to (g.songs.mapNotNull { it.normalizedReleaseDateKey() }.minOrNull() ?: Int.MAX_VALUE) }
             .sortedWith(compareBy<Pair<LocalGroup, Int>> { it.second }.thenComparator { a, b -> byTitle.compare(a.first, b.first) })
             .map { it.first }
         LocalMusicSort.DURATION_DESC -> map { g -> g to g.songs.sumOf { parseDurationSeconds(it.durationText) ?: 0 } }

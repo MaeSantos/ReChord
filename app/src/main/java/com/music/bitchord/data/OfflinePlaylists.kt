@@ -633,6 +633,7 @@ object OfflinePlaylists {
                             localFileSizeBytes = updated.localFileSizeBytes,
                             localGenre = updated.localGenre,
                             localYear = updated.localYear,
+                            releaseDate = updated.releaseDate,
                         )
                         if (patched != s) changed = true
                         patched
@@ -701,6 +702,7 @@ object OfflinePlaylists {
         localFileSizeBytes = localFileSizeBytes,
         localGenre = localGenre,
         localYear = localYear,
+        releaseDate = releaseDate,
         clipStartMs = clipStartMs,
         clipEndMs = clipEndMs,
     )
@@ -857,6 +859,7 @@ object OfflinePlaylists {
         localFileSizeBytes?.let { put("sizeBytes", it) }
         putOpt("genre", localGenre)
         localYear?.let { put("year", it) }
+        putOpt("releaseDate", releaseDate)
         clipStartMs?.let { put("clipStartMs", it) }
         clipEndMs?.let { put("clipEndMs", it) }
     }
@@ -893,6 +896,7 @@ object OfflinePlaylists {
             localFileSizeBytes = if (obj.has("sizeBytes") && !obj.isNull("sizeBytes")) obj.optLong("sizeBytes").takeIf { it > 0L } else null,
             localGenre = obj.text("genre"),
             localYear = if (obj.has("year") && !obj.isNull("year")) obj.optInt("year").takeIf { it in 1000..2999 } else null,
+            releaseDate = obj.text("releaseDate"),
             clipStartMs = if (obj.has("clipStartMs") && !obj.isNull("clipStartMs")) obj.optLong("clipStartMs") else null,
             clipEndMs = if (obj.has("clipEndMs") && !obj.isNull("clipEndMs")) obj.optLong("clipEndMs") else null,
         )

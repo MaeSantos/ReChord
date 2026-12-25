@@ -964,16 +964,48 @@ object YtMusicRepository {
             if (showByToken.size >= MAX_TOKEN_CACHE) showByToken.clear()
             showByToken[continuation] = podcast
         }
+        val rawSongs = InnertubeParser.collectSongsDeep(response, podcast).distinctBy { it.videoId }
+        val albumYear = if (browseId?.startsWith("MPREb") == true) {
+            extractAlbumHeaderYear(header?.subtitle)
+        } else {
+            null
+        }
+        val songs = if (albumYear != null) {
+            val yearStr = albumYear.toString()
+            rawSongs.map { s ->
+                if (s.localYear == null && s.releaseDate == null) {
+                    s.copy(localYear = albumYear, releaseDate = yearStr)
+                } else {
+                    s
+                }
+            }
+        } else {
+            rawSongs
+        }
         return SongPage(
             // One response can name the same track twice — an album page that
             // also carries a "you might also like" shelf, say. Collecting into a
             // map used to take care of that; paging by hand means saying so.
-            songs = InnertubeParser.collectSongsDeep(response, podcast).distinctBy { it.videoId },
+            songs = songs,
             continuation = continuation,
             library = library,
             header = header,
             description = InnertubeParser.parseDescription(response),
         )
+    }
+
+    private fun extractAlbumHeaderYear(subtitle: String?): Int? {
+        if (subtitle.isNullOrBlank()) return null
+        return subtitle.split('•', '·')
+            .asReversed()
+            .firstNotNullOfOrNull { segment ->
+                val trimmed = segment.trim()
+                if (trimmed.length == 4 && trimmed.all(Char::isDigit)) {
+                    trimmed.toIntOrNull()?.takeIf { it in 1000..2999 }
+                } else {
+                    null
+                }
+            }
     }
 
     /**

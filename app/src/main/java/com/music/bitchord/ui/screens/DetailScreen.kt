@@ -1,7 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.uniqueKeys
-
+import com.music.bitchord.data.normalizedReleaseDateKey
 import com.music.bitchord.ui.components.trackArtSize
 import android.os.Build
 import com.music.bitchord.R
@@ -449,7 +449,7 @@ fun DetailScreen(
         } else {
             val latest = localArtistAlbums.maxWithOrNull(
                 compareBy<com.music.bitchord.data.LocalGroup>(
-                    { g -> g.songs.maxOfOrNull { it.localYear ?: 0 } ?: 0 },
+                    { g -> g.songs.maxOfOrNull { it.normalizedReleaseDateKey() ?: 0 } ?: 0 },
                     { g -> g.songs.maxOfOrNull { it.localDateAddedSeconds ?: 0L } ?: 0L },
                 ),
             ) ?: localArtistAlbums.first()

@@ -2177,4 +2177,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">標準ピッチ (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">C5を528 Hzにシフト (+15.6セント、A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">リリース日</string>
+    <string name="sort_release_date_newest">リリース日（新しい順）</string>
+    <string name="sort_release_date_oldest">リリース日（古い順）</string>
 </resources>

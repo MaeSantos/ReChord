@@ -205,6 +205,7 @@ object JellyfinConfig {
         sizeBytes: Long?,
         discNumber: Int?,
         trackNumber: Int? = null,
+        releaseDate: String? = null,
     ): Song {
         val artworkId = when {
             !primaryImageTag.isNullOrBlank() -> itemId to primaryImageTag
@@ -233,7 +234,9 @@ object JellyfinConfig {
                 ?.takeIf { !albumPrimaryImageTag.isNullOrBlank() }
                 ?.let { imageUrl(baseUrl, it, albumPrimaryImageTag) },
             localGenre = genre?.takeIf { it.isNotBlank() },
-            localYear = year?.takeIf { it > 0 },
+            localYear = year?.takeIf { it > 0 } ?: com.music.bitchord.data.FastAudioTagReader.parseYear(releaseDate),
+            releaseDate = com.music.bitchord.data.FastAudioTagReader.parseReleaseDate(releaseDate)
+                ?: year?.takeIf { it in 1000..2999 }?.toString(),
             localSampleRateHz = sampleRateHz?.takeIf { it > 0 },
             localBitsPerSample = bitDepth?.takeIf { it > 0 },
             localChannels = channels?.takeIf { it > 0 },

@@ -128,6 +128,7 @@ data class QobuzTrack(
     @SerialName("maximum_sampling_rate") val maximumSamplingRate: Double? = null,
     @SerialName("parental_warning") val parentalWarning: Boolean? = null,
     val isrc: String? = null,
+    @SerialName("release_date_original") val releaseDateOriginal: String? = null,
     val performer: QobuzArtist? = null,
     val album: QobuzAlbum? = null,
 ) {
@@ -168,6 +169,7 @@ data class QobuzAlbum(
     val title: String = "",
     val artist: QobuzArtist? = null,
     val image: QobuzImage? = null,
+    @SerialName("release_date_original") val releaseDateOriginal: String? = null,
 )
 
 @Serializable

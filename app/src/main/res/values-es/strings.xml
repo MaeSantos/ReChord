@@ -2181,4 +2181,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Afinación estándar (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Ajustar C5 a 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">Fecha de lanzamiento</string>
+    <string name="sort_release_date_newest">Fecha de lanzamiento (más reciente)</string>
+    <string name="sort_release_date_oldest">Fecha de lanzamiento (más antigua)</string>
 </resources>

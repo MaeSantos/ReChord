@@ -2210,4 +2210,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Diapason standard (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Décaler C5 à 528 Hz (+15,6 cents, A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">Date de sortie</string>
+    <string name="sort_release_date_newest">Date de sortie (plus récente)</string>
+    <string name="sort_release_date_oldest">Date de sortie (plus ancienne)</string>
 </resources>

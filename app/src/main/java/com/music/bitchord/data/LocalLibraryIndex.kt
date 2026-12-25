@@ -177,6 +177,11 @@ internal object LocalLibraryIndex {
                 localDiscNumber = if (com.music.bitchord.data.settings.LocalTagOverride.FIELD_DISC_NUMBER in cleared) null else (ov.discNumber ?: song.localDiscNumber),
                 localGenre = if (com.music.bitchord.data.settings.LocalTagOverride.FIELD_GENRE in cleared) null else (ov.genre ?: song.localGenre),
                 localYear = if (com.music.bitchord.data.settings.LocalTagOverride.FIELD_YEAR in cleared) null else (ov.year ?: song.localYear),
+                releaseDate = when {
+                    com.music.bitchord.data.settings.LocalTagOverride.FIELD_YEAR in cleared -> null
+                    ov.year != null && ov.year != song.localYear -> ov.year.toString()
+                    else -> song.releaseDate
+                },
                 thumbnailUrl = nextThumb,
                 localAlbumArtwork = nextAlbumArt,
             )

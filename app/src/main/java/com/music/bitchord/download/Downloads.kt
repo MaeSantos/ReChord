@@ -2210,6 +2210,7 @@ object Downloads {
             localAlbumArtist = indexed?.localAlbumArtist ?: fast?.albumArtist,
             localGenre = indexed?.localGenre ?: fast?.genre,
             localYear = indexed?.localYear ?: fast?.year?.takeIf { it in 1000..2999 },
+            releaseDate = indexed?.releaseDate ?: fast?.releaseDate ?: (indexed?.localYear ?: fast?.year?.takeIf { it in 1000..2999 })?.toString(),
             localSampleRateHz = sr,
             localBitsPerSample = bps,
             localChannels = indexed?.localChannels ?: fast?.channels,

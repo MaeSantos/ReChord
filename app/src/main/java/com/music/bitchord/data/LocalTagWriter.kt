@@ -73,16 +73,21 @@ object LocalTagWriter {
                 mapped.takeIf { AudioTagCodecRegistry.supportsExtension(it) }
             }
 
-    private fun buildUpdatedSong(song: Song, tags: EditableTags): Song = song.copy(
-        title = tags.title.trim().ifBlank { song.title },
-        artist = tags.artist.trim().ifBlank { "Unknown Artist" },
-        albumName = tags.album.trim().ifBlank { null },
-        localAlbumArtist = tags.albumArtist.trim().ifBlank { null },
-        trackNumber = tags.trackNumber,
-        localDiscNumber = tags.discNumber,
-        localGenre = tags.genre.trim().ifBlank { null },
-        localYear = FastAudioTagReader.parseYear(tags.year),
-    )
+    private fun buildUpdatedSong(song: Song, tags: EditableTags): Song {
+        val parsedReleaseDate = FastAudioTagReader.parseReleaseDate(tags.year)
+        val parsedYear = FastAudioTagReader.parseYear(parsedReleaseDate ?: tags.year)
+        return song.copy(
+            title = tags.title.trim().ifBlank { song.title },
+            artist = tags.artist.trim().ifBlank { "Unknown Artist" },
+            albumName = tags.album.trim().ifBlank { null },
+            localAlbumArtist = tags.albumArtist.trim().ifBlank { null },
+            trackNumber = tags.trackNumber,
+            localDiscNumber = tags.discNumber,
+            localGenre = tags.genre.trim().ifBlank { null },
+            localYear = parsedYear,
+            releaseDate = parsedReleaseDate,
+        )
+    }
 
     suspend fun saveTags(
         context: Context,

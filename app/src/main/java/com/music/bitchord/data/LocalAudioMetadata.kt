@@ -27,6 +27,7 @@ internal object LocalAudioMetadata {
         val discNumber: Int? = null,
         val genre: String? = null,
         val year: Int? = null,
+        val releaseDate: String? = null,
         val sampleRateHz: Int? = null,
         val bitsPerSample: Int? = null,
         val bitrateKbps: Int? = null,
@@ -57,6 +58,7 @@ internal object LocalAudioMetadata {
         var discNumber: Int? = null
         var genre: String? = null
         var year: Int? = null
+        var releaseDate: String? = null
         var sampleRateHz: Int? = null
         var bitsPerSample: Int? = null
         var bitrateKbps: Int? = null
@@ -95,11 +97,13 @@ internal object LocalAudioMetadata {
                     genre = FastAudioTagReader.cleanId3Genre(
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).cleanText(),
                     )
-                    year = FastAudioTagReader.parseYear(
-                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
-                            ?.takeIf { it.isNotBlank() && it != "0" }
-                            ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
-                    )
+                    val rawDate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+                    val rawYear = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                        ?.takeIf { it.isNotBlank() && it != "0" }
+                    releaseDate = FastAudioTagReader.parseReleaseDate(rawDate)
+                        ?: FastAudioTagReader.parseReleaseDate(rawYear)
+                    year = FastAudioTagReader.parseYear(rawYear ?: rawDate)
+                        ?: FastAudioTagReader.parseYear(releaseDate)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         sampleRateHz = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
                             ?.toIntOrNull()?.takeIf { it in 8_000..11_289_600 }
@@ -132,6 +136,7 @@ internal object LocalAudioMetadata {
             discNumber = discNumber,
             genre = genre,
             year = year,
+            releaseDate = releaseDate,
             sampleRateHz = sampleRateHz,
             bitsPerSample = bitsPerSample,
             bitrateKbps = bitrateKbps,

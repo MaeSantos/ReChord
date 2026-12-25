@@ -2182,4 +2182,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard concert pitch (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">Shift C5 to 528 Hz (+15.6 cents, A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">วันที่วางจำหน่าย</string>
+    <string name="sort_release_date_newest">วันที่วางจำหน่าย (ใหม่สุด)</string>
+    <string name="sort_release_date_oldest">วันที่วางจำหน่าย (เก่าสุด)</string>
 </resources>

@@ -221,7 +221,7 @@ object JellyfinClient {
                     append("&Recursive=true")
                     append("&SortBy=AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName")
                     append("&SortOrder=Ascending")
-                    append("&Fields=MediaSources,Genres,AlbumArtist,Artists,RunTimeTicks,ProductionYear")
+                    append("&Fields=MediaSources,Genres,AlbumArtist,Artists,RunTimeTicks,ProductionYear,PremiereDate")
                     append("&StartIndex=$startIndex")
                     append("&Limit=$PAGE_SIZE")
                 }
@@ -301,6 +301,7 @@ object JellyfinClient {
             sizeBytes = source?.size,
             discNumber = item.parentIndexNumber,
             trackNumber = item.indexNumber,
+            releaseDate = item.premiereDate,
         )
     }
 
@@ -357,6 +358,7 @@ object JellyfinClient {
         @SerialName("ImageTags") val imageTags: ImageTags? = null,
         @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
         @SerialName("ProductionYear") val productionYear: Int? = null,
+        @SerialName("PremiereDate") val premiereDate: String? = null,
         @SerialName("Genres") val genres: List<String>? = null,
         @SerialName("Container") val container: String? = null,
         @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,

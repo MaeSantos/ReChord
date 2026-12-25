@@ -42,6 +42,7 @@ internal object ExtendedFastTagReaders {
         var infoTrack: Int? = null
         var infoGenre: String? = null
         var infoYear: Int? = null
+        var infoReleaseDate: String? = null
         var hasInfo = false
         var id3Tags: FastTags? = null
         var hasId3 = false
@@ -94,7 +95,9 @@ internal object ExtendedFastTagReaders {
                                 }
                                 "IGNR" -> { infoGenre = value ?: infoGenre; if (value != null) hasInfo = true }
                                 "ICRD", "IDIT", "YEAR" -> {
-                                    val parsed = FastAudioTagReader.parseYear(value)
+                                    val parsedDate = FastAudioTagReader.parseReleaseDate(value)
+                                    val parsed = FastAudioTagReader.parseYear(parsedDate ?: value)
+                                    if (parsedDate != null) { infoReleaseDate = parsedDate; hasInfo = true }
                                     if (parsed != null) { infoYear = parsed; hasInfo = true }
                                 }
                             }
@@ -126,6 +129,7 @@ internal object ExtendedFastTagReaders {
             channels = channels,
             genre = id3Tags?.genre ?: infoGenre,
             year = id3Tags?.year ?: infoYear,
+            releaseDate = id3Tags?.releaseDate ?: infoReleaseDate,
             replayGainTrackDb = id3Tags?.replayGainTrackDb,
             replayGainAlbumDb = id3Tags?.replayGainAlbumDb,
             replayGainTrackPeak = id3Tags?.replayGainTrackPeak,
@@ -213,6 +217,7 @@ internal object ExtendedFastTagReaders {
             channels = channels,
             genre = id3Tags?.genre,
             year = id3Tags?.year,
+            releaseDate = id3Tags?.releaseDate,
             replayGainTrackDb = id3Tags?.replayGainTrackDb,
             replayGainAlbumDb = id3Tags?.replayGainAlbumDb,
             replayGainTrackPeak = id3Tags?.replayGainTrackPeak,
@@ -379,6 +384,7 @@ internal object ExtendedFastTagReaders {
             channels = channels,
             genre = id3?.genre,
             year = id3?.year,
+            releaseDate = id3?.releaseDate,
             replayGainTrackDb = id3?.replayGainTrackDb,
             replayGainAlbumDb = id3?.replayGainAlbumDb,
             replayGainTrackPeak = id3?.replayGainTrackPeak,
@@ -468,8 +474,11 @@ internal object ExtendedFastTagReaders {
         val aTrack = FastAudioTagReader.parseNumber(map["TRACK"])
         val aDisc = FastAudioTagReader.parseNumber(map["DISC"])
         val aGenre = FastAudioTagReader.cleanId3Genre(map["GENRE"])
+        val aReleaseDate = FastAudioTagReader.parseReleaseDate(
+            map["DATE"] ?: map["RELEASE DATE"] ?: map["ORIGINALDATE"] ?: map["RECORD DATE"] ?: map["YEAR"],
+        )
         val aYear = FastAudioTagReader.parseYear(
-            map["YEAR"] ?: map["DATE"] ?: map["ORIGINALDATE"] ?: map["RELEASE DATE"] ?: map["RECORD DATE"],
+            aReleaseDate ?: map["YEAR"] ?: map["DATE"] ?: map["ORIGINALDATE"] ?: map["RELEASE DATE"] ?: map["RECORD DATE"],
         )
         val aRgTrack = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"])
         val aRgAlbum = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_ALBUM_GAIN"])
@@ -493,6 +502,7 @@ internal object ExtendedFastTagReaders {
             discNumber = aDisc,
             genre = aGenre,
             year = aYear,
+            releaseDate = aReleaseDate,
             replayGainTrackDb = aRgTrack,
             replayGainAlbumDb = aRgAlbum,
             replayGainTrackPeak = aRgTrackPeak,
@@ -580,7 +590,8 @@ internal object ExtendedFastTagReaders {
         val oggTrack = FastAudioTagReader.parseNumber(comments["TRACKNUMBER"] ?: comments["TRACK"])
         val oggDisc = FastAudioTagReader.parseNumber(comments["DISCNUMBER"] ?: comments["DISC"])
         val oggGenre = comments["GENRE"]
-        val oggYear = FastAudioTagReader.parseVorbisYear(comments)
+        val oggReleaseDate = FastAudioTagReader.parseVorbisReleaseDate(comments)
+        val oggYear = FastAudioTagReader.parseVorbisYear(comments) ?: FastAudioTagReader.parseYear(oggReleaseDate)
         val oggRgTrack = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_TRACK_GAIN"]) ?: r128Track
         val oggRgAlbum = FastAudioTagReader.parseReplayGainDb(comments["REPLAYGAIN_ALBUM_GAIN"]) ?: r128Album
         val oggRgTrackPeak = FastAudioTagReader.parseReplayGainPeak(comments["REPLAYGAIN_TRACK_PEAK"])
@@ -604,6 +615,7 @@ internal object ExtendedFastTagReaders {
             channels = channels,
             genre = oggGenre,
             year = oggYear,
+            releaseDate = oggReleaseDate,
             replayGainTrackDb = oggRgTrack,
             replayGainAlbumDb = oggRgAlbum,
             replayGainTrackPeak = oggRgTrackPeak,
@@ -787,8 +799,12 @@ internal object ExtendedFastTagReaders {
         val mTrack = FastAudioTagReader.parseNumber(map["PART_NUMBER"] ?: map["TRACK"])
         val mDisc = FastAudioTagReader.parseNumber(map["DISCNUMBER"] ?: map["DISC"])
         val mGenre = map["GENRE"]
-        val mYear = FastAudioTagReader.parseYear(
+        val mReleaseDate = FastAudioTagReader.parseReleaseDate(
             map["DATE_RELEASED"] ?: map["DATE_RECORDED"] ?: map["ORIGINAL_DATE"]
+                ?: map["RELEASE_DATE"] ?: map["DATE"] ?: map["YEAR"],
+        )
+        val mYear = FastAudioTagReader.parseYear(
+            mReleaseDate ?: map["DATE_RELEASED"] ?: map["DATE_RECORDED"] ?: map["ORIGINAL_DATE"]
                 ?: map["RELEASE_DATE"] ?: map["DATE"] ?: map["YEAR"],
         )
         val mRgTrack = FastAudioTagReader.parseReplayGainDb(map["REPLAYGAIN_TRACK_GAIN"])
@@ -818,6 +834,7 @@ internal object ExtendedFastTagReaders {
             channels = trackSpec.channels,
             genre = mGenre,
             year = mYear,
+            releaseDate = mReleaseDate,
             replayGainTrackDb = mRgTrack,
             replayGainAlbumDb = mRgAlbum,
             replayGainTrackPeak = mRgTrackPeak,

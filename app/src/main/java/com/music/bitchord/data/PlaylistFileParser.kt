@@ -34,6 +34,7 @@ internal object PlaylistFileParser {
         val entries: List<Entry>,
         val albumArtist: String? = null,
         val year: Int? = null,
+        val releaseDate: String? = null,
         val genre: String? = null,
     )
 
@@ -187,6 +188,7 @@ internal object PlaylistFileParser {
         var albumTitle: String? = null
         var albumPerformer: String? = null
         var albumYear: Int? = null
+        var albumReleaseDate: String? = null
         var albumGenre: String? = null
         var currentFile: String? = null
         var currentTrack: RawCueTrack? = null
@@ -200,9 +202,8 @@ internal object PlaylistFileParser {
                 when {
                     rem.startsWith("DATE ", ignoreCase = true) && albumYear == null -> {
                         val rawDate = unquoteCue(rem.substring(5))
-                        albumYear = rawDate?.let {
-                            Regex("""\b(1\d{3}|2\d{3})\b""").find(it)?.groupValues?.get(1)?.toIntOrNull()
-                        }
+                        albumReleaseDate = FastAudioTagReader.parseReleaseDate(rawDate)
+                        albumYear = FastAudioTagReader.parseYear(albumReleaseDate ?: rawDate)
                     }
                     rem.startsWith("GENRE ", ignoreCase = true) && albumGenre == null -> {
                         albumGenre = unquoteCue(rem.substring(6))?.takeIf { it.isNotBlank() }
@@ -282,6 +283,7 @@ internal object PlaylistFileParser {
             entries = entries,
             albumArtist = albumPerformer,
             year = albumYear,
+            releaseDate = albumReleaseDate,
             genre = albumGenre,
         )
     }
@@ -500,6 +502,7 @@ internal object PlaylistFileParser {
             localAlbumArtist = cueAlbumArtist ?: hit.localAlbumArtist,
             trackNumber = trackNum,
             localYear = parsed.year ?: hit.localYear,
+            releaseDate = parsed.releaseDate ?: hit.releaseDate ?: parsed.year?.toString(),
             localGenre = parsed.genre ?: hit.localGenre,
             durationText = clipDurationText,
             clipStartMs = startMs,

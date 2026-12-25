@@ -2209,4 +2209,7 @@
     <string name="concert_tuning_528">C5 528 Hz</string>
     <string name="concert_tuning_440_subtitle">Standard-Kammerton (A4 = 440 Hz)</string>
     <string name="concert_tuning_528_subtitle">C5 auf 528 Hz anheben (+15,6 Cent, A4 ≈ 444 Hz)</string>
+    <string name="sort_release_date">Veröffentlichungsdatum</string>
+    <string name="sort_release_date_newest">Veröffentlichungsdatum (neueste)</string>
+    <string name="sort_release_date_oldest">Veröffentlichungsdatum (älteste)</string>
 </resources>

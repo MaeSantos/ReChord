@@ -146,6 +146,7 @@ internal object RemoteTagMetadata {
         val hiRes = FastAudioTagReader.isHiResAudio(ext, sr, bps, fastTags?.codec, fastTags?.isLossless)
         val genre = fastTags?.genre.cleanTag()
         val year = fastTags?.year?.takeIf { it in 1000..2999 }
+        val releaseDate = fastTags?.releaseDate ?: year?.toString()
         val modSec = lastModifiedMs.takeIf { it > 0L }?.div(1_000L)
 
         return baseSong.copy(
@@ -167,6 +168,7 @@ internal object RemoteTagMetadata {
             localFileSizeBytes = fileSizeBytes.takeIf { it > 0L },
             localGenre = genre,
             localYear = year,
+            releaseDate = releaseDate,
             localReplayGainTrackDb = fastTags?.replayGainTrackDb,
             localReplayGainAlbumDb = fastTags?.replayGainAlbumDb,
             localReplayGainTrackPeak = fastTags?.replayGainTrackPeak,
