@@ -879,48 +879,46 @@ class UsbdacSessionHostTest {
     }
 
     @Test
-    fun quirkOverridesForAppliesInterfaceAndControlDelaysFor05ac110b() {
-        val jkyStandard = UsbdacSessionHost.quirkOverridesFor(
-            vendorId = 0x05ac,
-            productId = 0x110b,
-            manufacturerName = "JKY Technology",
-            compatibilityMode = UsbCompatibilityMode.STANDARD,
+    fun quirkOverridesAndFlushCancelAreBrandAgnosticInExtendedMode() {
+        val anyExtended = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0x35d8,
+            productId = 0x011d,
+            compatibilityMode = UsbCompatibilityMode.EXTENDED,
         )
-        assertEquals(1, jkyStandard.size)
-        assertEquals(0x05ac, jkyStandard.single().vendorId)
-        assertEquals(0x110b, jkyStandard.single().productId)
+        assertEquals(1, anyExtended.size)
+        assertEquals(0x35d8, anyExtended.single().vendorId)
+        assertEquals(0x011d, anyExtended.single().productId)
         assertEquals(
             listOf(
                 DacQuirk.InterfaceDelayMs(50L),
                 DacQuirk.ControlMessageDelayUs(5_000L),
-                DacQuirk.SetInterfaceFirst,
             ),
-            jkyStandard.single().quirks,
+            anyExtended.single().quirks,
         )
 
-        val extended05ac = UsbdacSessionHost.quirkOverridesFor(
+        val anyStandard = UsbdacSessionHost.quirkOverridesFor(
             vendorId = 0x05ac,
             productId = 0x110b,
-            manufacturerName = "Apple Inc.",
-            compatibilityMode = UsbCompatibilityMode.EXTENDED,
-        )
-        assertEquals(1, extended05ac.size)
-
-        val standardApple = UsbdacSessionHost.quirkOverridesFor(
-            vendorId = 0x05ac,
-            productId = 0x110b,
-            manufacturerName = "Apple Inc.",
             compatibilityMode = UsbCompatibilityMode.STANDARD,
         )
-        assertTrue(standardApple.isEmpty())
+        assertTrue(anyStandard.isEmpty())
 
-        val otherDac = UsbdacSessionHost.quirkOverridesFor(
-            vendorId = 0x35d8,
-            productId = 0x011d,
-            manufacturerName = "Generic",
+        val invalidIds = UsbdacSessionHost.quirkOverridesFor(
+            vendorId = 0,
+            productId = 0x110b,
             compatibilityMode = UsbCompatibilityMode.EXTENDED,
         )
-        assertTrue(otherDac.isEmpty())
+        assertTrue(invalidIds.isEmpty())
+
+        val standardCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.STANDARD),
+        )
+        assertTrue(standardCfg.cancelInFlightOnFlush)
+
+        val extendedCfg = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(compatibilityMode = UsbCompatibilityMode.EXTENDED),
+        )
+        assertFalse(extendedCfg.cancelInFlightOnFlush)
     }
 
     @Test

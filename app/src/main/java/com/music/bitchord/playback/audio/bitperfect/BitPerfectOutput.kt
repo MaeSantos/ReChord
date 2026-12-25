@@ -50,6 +50,7 @@ import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionHost
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionOptions
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSilentKeepAlive
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -1156,6 +1157,10 @@ internal object BitPerfectOutput {
     }
 
     private var lastDetachNotifiedDeviceId: Int? = null
+    /** Per-attachment Standard-mode transfer/clock failure count before auto-escalating to Extended. */
+    private val standardFailureCountsByDeviceId = ConcurrentHashMap<Int, Int>()
+    /** Attached USB device IDs temporarily promoted to Extended mode after repeated Standard-mode failures. */
+    private val autoExtendedDeviceIds = ConcurrentHashMap.newKeySet<Int>()
 
     /** Called by [UsbdacDirectTransport] on [DacEvent.DeviceLost] to pause immediately on physical unplug. */
     internal fun onDirectUsbDeviceLost(deviceId: Int) {
@@ -1178,6 +1183,8 @@ internal object BitPerfectOutput {
         // A detached DAC stops its stream at once rather than at the next write.
         UsbDirectDevices.onDetached = { deviceId ->
             UsbdacSessionHost.onDetached(deviceId)
+            standardFailureCountsByDeviceId.remove(deviceId)
+            autoExtendedDeviceIds.remove(deviceId)
             rawDsdSuppressedUntilMs = 0L
             var detachedParked: Parked? = null
             var notifyDetachPause = false
@@ -2760,11 +2767,27 @@ internal object BitPerfectOutput {
                 }
             } else if (error.awaitsHandback) {
                 handback.start(UsbHandback.FAILED_CLAIM_SETTLE_MS)
-                if ((error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
-                        error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE) &&
-                    !retrying
-                ) {
-                    reopen.directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
+                val isProtocolFailure = error.message == UsbdacDirectTransport.TRANSFER_FAILED ||
+                    error.message == UsbdacDirectTransport.CLOCK_UNVERIFIED_MESSAGE
+                if (isProtocolFailure) {
+                    var justEscalated = false
+                    if (options.compatibilityMode == UsbCompatibilityMode.STANDARD &&
+                        !memory.hasSavedCompatibilityMode(id)
+                    ) {
+                        val failures = standardFailureCountsByDeviceId.merge(device.deviceId, 1, Int::plus) ?: 1
+                        if (failures >= 2 && autoExtendedDeviceIds.add(device.deviceId)) {
+                            justEscalated = true
+                            synchronized(this) {
+                                cachedUsbOptions = resolveUsbOptions(context, device)
+                            }
+                            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                                "USB auto-escalated to Extended compatibility after $failures Standard failures: usb=${UsbdacTelemetry.hex4(device.vendorId)}:${UsbdacTelemetry.hex4(device.productId)} reason=${error.message}",
+                            )
+                        }
+                    }
+                    if (!retrying || justEscalated) {
+                        reopen.directRetryAtMs = android.os.SystemClock.elapsedRealtime() + UsbHandback.CLOSING_RETRY_MS
+                    }
                 }
                 synchronized(this) {
                     // Preserve any armed directHandbackCap from an earlier Direct USB close so
@@ -2991,6 +3014,25 @@ internal object BitPerfectOutput {
         activeAdvancingGeneration = transport.generation
         if (transport is UsbdacDirectTransport) {
             recordProvenExactPcmLocked(context, transport)
+            standardFailureCountsByDeviceId.remove(transport.usbDeviceId)
+            if (transport.compatibilityMode == UsbCompatibilityMode.EXTENDED &&
+                autoExtendedDeviceIds.remove(transport.usbDeviceId)
+            ) {
+                val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+                    ?.takeIf { it.deviceId == transport.usbDeviceId }
+                if (attached != null) {
+                    val id = usbDacId(attached)
+                    val memory = dacMemory(context)
+                    if (!memory.hasSavedCompatibilityMode(id)) {
+                        memory.saveCompatibilityMode(id, UsbCompatibilityMode.EXTENDED)
+                        _usbCompatibilityChoice.value = UsbCompatibilityMode.EXTENDED
+                        cachedUsbOptions = resolveUsbOptions(context, attached)
+                        com.music.bitchord.data.AppDiagnostics.recordUsb(
+                            "USB Extended compatibility proven and saved for usb=${transport.usbIds}",
+                        )
+                    }
+                }
+            }
         } else if (transport.driver == BitPerfectDriver.DIRECT_PCM && directHandbackCap.isPending) {
             applyDirectHandbackCapIfDue(context)
         }
@@ -3239,8 +3281,18 @@ internal object BitPerfectOutput {
         val resolvedDevice = device ?: UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
         val id = resolvedDevice?.let(::usbDacId)
         val memory = dacMemory(context)
-        val compatibilityMode = id?.let { memory.compatibilityMode(it, AppSettings.usbCompatibilityMode.value) }
+        val configuredCompatibility = id?.let { memory.compatibilityMode(it, AppSettings.usbCompatibilityMode.value) }
             ?: AppSettings.usbCompatibilityMode.value
+        val compatibilityMode = if (
+            configuredCompatibility == UsbCompatibilityMode.STANDARD &&
+            resolvedDevice != null &&
+            resolvedDevice.deviceId in autoExtendedDeviceIds &&
+            (id == null || !memory.hasSavedCompatibilityMode(id))
+        ) {
+            UsbCompatibilityMode.EXTENDED
+        } else {
+            configuredCompatibility
+        }
         val knownNoHardwareVolume = resolvedDevice?.let { dev ->
             val key = "$USB_HW_VOL_PREFIX${deviceKey(dev)}"
             val capPrefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
@@ -3294,8 +3346,13 @@ internal object BitPerfectOutput {
 
     @Synchronized
     fun chooseUsbCompatibilityMode(context: Context, mode: UsbCompatibilityMode) {
-        val changed = mode != _usbCompatibilityChoice.value
-        val dac = attachedDirectDac(context)
+        val attached = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)
+        val wasAutoExtended = attached?.deviceId?.let { devId ->
+            standardFailureCountsByDeviceId.remove(devId)
+            autoExtendedDeviceIds.remove(devId)
+        } == true
+        val changed = mode != _usbCompatibilityChoice.value || wasAutoExtended
+        val dac = attached?.let(::usbDacId)
         if (dac != null) dacMemory(context).saveCompatibilityMode(dac, mode) else AppSettings.setUsbCompatibilityMode(mode)
         rawDsdSuppressedUntilMs = 0L
         _usbCompatibilityChoice.value = mode

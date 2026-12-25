@@ -735,9 +735,9 @@ internal object UsbdacSessionHost {
     }
 
     /**
-     * Supplies targeted [QuirkOverride] entries for USB DACs omitted from `usbdac-core`'s
-     * VID/PID-only table due to manufacturer string disambiguation (e.g. `05ac:110b` shared
-     * by Apple EarPods USB-C and JKY Technology Q2A dongles).
+     * Supplies brand-agnostic protocol timing [QuirkOverride] entries when
+     * [UsbCompatibilityMode.EXTENDED] is active for any USB DAC, helping unlisted
+     * or slow-settling dongles without changing UAC2/UAC3 setup ordering.
      */
     fun quirkOverridesFor(
         device: UsbDevice,
@@ -745,33 +745,26 @@ internal object UsbdacSessionHost {
     ): List<QuirkOverride> = quirkOverridesFor(
         vendorId = device.vendorId,
         productId = device.productId,
-        manufacturerName = runCatching { device.manufacturerName }.getOrNull(),
         compatibilityMode = compatibilityMode,
     )
 
     internal fun quirkOverridesFor(
         vendorId: Int,
         productId: Int,
-        manufacturerName: String?,
         compatibilityMode: UsbCompatibilityMode,
     ): List<QuirkOverride> {
-        if (vendorId == 0x05ac && productId == 0x110b) {
-            val isJkyClone = manufacturerName?.contains("jky", ignoreCase = true) == true
-            if (isJkyClone || compatibilityMode == UsbCompatibilityMode.EXTENDED) {
-                return listOf(
-                    QuirkOverride(
-                        vendorId = 0x05ac,
-                        productId = 0x110b,
-                        quirks = listOf(
-                            DacQuirk.InterfaceDelayMs(50L),
-                            DacQuirk.ControlMessageDelayUs(5_000L),
-                            DacQuirk.SetInterfaceFirst,
-                        ),
-                    ),
-                )
-            }
-        }
-        return emptyList()
+        if (compatibilityMode != UsbCompatibilityMode.EXTENDED) return emptyList()
+        if (vendorId <= 0 || productId <= 0) return emptyList()
+        return listOf(
+            QuirkOverride(
+                vendorId = vendorId,
+                productId = productId,
+                quirks = listOf(
+                    DacQuirk.InterfaceDelayMs(50L),
+                    DacQuirk.ControlMessageDelayUs(5_000L),
+                ),
+            ),
+        )
     }
 
     /** Target in-memory ring depth in ms for [profile]; shared with [UsbdacDirectTransport]. */
@@ -856,7 +849,7 @@ internal object UsbdacSessionHost {
             requireHardwareVolume = options.requireHardwareVolume,
             captureFeedbackTrace = options.captureFeedbackTrace,
             handBack = HandBack.RESTORE_ORIGINAL,
-            cancelInFlightOnFlush = true,
+            cancelInFlightOnFlush = options.compatibilityMode == UsbCompatibilityMode.STANDARD,
             adaptiveQueue = adaptiveQueue,
         ).withUsbQueueProfile(queueProfile)
     }
