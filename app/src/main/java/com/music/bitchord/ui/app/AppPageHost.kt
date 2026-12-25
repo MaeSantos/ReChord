@@ -396,7 +396,7 @@ private fun AppRoutePage(
             }
             LibraryGridPage(
                 shelf = shelf,
-                gridState = shell.libraryShowAllGridState,
+                gridState = shell.libraryShowAllGridStateFor(shelf.title),
                 onItemClick = actions::onLibraryItemClick,
                 onItemLongPress = actions::onBrowseLongPress,
                 onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {

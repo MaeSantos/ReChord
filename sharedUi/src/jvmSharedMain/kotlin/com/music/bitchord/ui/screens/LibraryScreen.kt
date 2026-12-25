@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -492,9 +493,14 @@ fun LibraryGridPage(
             keyboard?.show()
         }
     }
+    val lastScrollCriteria = remember { mutableStateOf(query to librarySort) }
     LaunchedEffect(query, librarySort) {
-        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
-            gridState.scrollToItem(0)
+        val current = query to librarySort
+        if (shouldResetScrollOnCriteriaChange(lastScrollCriteria.value, current)) {
+            lastScrollCriteria.value = current
+            if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+                gridState.scrollToItem(0)
+            }
         }
     }
     val layoutDir = LocalLayoutDirection.current
@@ -602,6 +608,12 @@ private fun isMetricOrCountSegment(segment: String): Boolean {
     val firstWord = tail.substringBefore(' ')
     return firstWord in SHELF_TRACK_COUNT_WORDS || firstWord in SHELF_METRIC_TAIL_WORDS
 }
+
+/**
+ * Returns `true` only when filter/sort criteria actually changed after initial
+ * composition, preventing Back re-entry from resetting preserved scroll state.
+ */
+fun <T> shouldResetScrollOnCriteriaChange(previous: T, current: T): Boolean = previous != current
 
 fun shelfItemReleaseYear(subtitle: String): Int? {
     if (subtitle.isBlank()) return null

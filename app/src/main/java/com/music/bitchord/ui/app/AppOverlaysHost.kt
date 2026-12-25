@@ -410,7 +410,7 @@ private fun AppUpdateAndSortDialogs(
             selected = effectiveLibrarySort,
             onSelect = { option, dismiss ->
                 AppSettings.setLibrarySortForShelf(activeShelfTitle, option)
-                shell.libraryShowAllGridState.requestScrollToItem(0)
+                shell.libraryShowAllGridStateFor(activeShelfTitle).requestScrollToItem(0)
                 if (dismiss) modals.librarySortMenuOpen = false
             },
             onDismiss = { modals.librarySortMenuOpen = false },

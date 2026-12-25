@@ -970,9 +970,14 @@ internal fun ArtistShelfGridPage(
         filterArtistShelfItems(ordered, query)
     }
     val cardKeys = remember(filteredItems) { uniqueKeys(filteredItems) { it.browseId ?: it.videoId ?: it.title } }
+    val lastScrollCriteria = remember { androidx.compose.runtime.mutableStateOf(query to sort) }
     LaunchedEffect(query, sort) {
-        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
-            gridState.scrollToItem(0)
+        val current = query to sort
+        if (shouldResetScrollOnCriteriaChange(lastScrollCriteria.value, current)) {
+            lastScrollCriteria.value = current
+            if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+                gridState.scrollToItem(0)
+            }
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
@@ -1202,9 +1207,13 @@ internal fun ArtistAllSongsPage(
     }
     val songKeys = remember(filteredSongs) { uniqueKeys(filteredSongs) { it.videoId } }
     val isCurrentRow = playingRowMatcher(filteredSongs, currentSong)
+    val lastSearchQuery = remember { androidx.compose.runtime.mutableStateOf(query) }
     LaunchedEffect(query) {
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-            listState.scrollToItem(0)
+        if (shouldResetScrollOnCriteriaChange(lastSearchQuery.value, query)) {
+            lastSearchQuery.value = query
+            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                listState.scrollToItem(0)
+            }
         }
     }
     Box(modifier.fillMaxSize().background(palette.background)) {

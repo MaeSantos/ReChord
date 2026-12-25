@@ -229,6 +229,14 @@ internal class AppShellState(
         get() = selectedTabState.intValue
         set(value) { selectedTabState.intValue = value }
 
+    internal val libraryShowAllGridStates = mutableMapOf<String, LazyGridState>()
+
+    fun libraryShowAllGridStateFor(shelfTitle: String?): LazyGridState {
+        val key = shelfTitle?.trim().orEmpty()
+        if (key.isEmpty()) return libraryShowAllGridState
+        return libraryShowAllGridStates.getOrPut(key) { LazyGridState() }
+    }
+
     var showNowPlaying: Boolean
         get() = showNowPlayingState.value
         set(value) { showNowPlayingState.value = value }
