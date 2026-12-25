@@ -111,6 +111,19 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         val position = player.currentPosition.coerceAtLeast(0L)
+        // Direct Source Stream resolved to a DASH/HLS manifest before reading
+        // media bytes: hand off to the manifest source without spending a
+        // recovery attempt or logging an error.
+        if (error.isManifestSourceRequired()) {
+            val reopenedMime = replayAsManifest(player, item, uri, position, beforeRead = true)
+            if (reopenedMime != null) {
+                TrackLog.d("BitChord", "playback for $mediaId resolved to manifest before read; reopening as $reopenedMime", about = mediaId)
+                if (rawDsd == null) {
+                    recordPlaybackDiagnostic(error, DiagnosticOutcome.MANIFEST_REOPEN, detail = reopenedMime)
+                }
+                return
+            }
+        }
         val attempts = recoveries.getOrDefault(mediaId, 0) + 1
         recoveries[mediaId] = attempts
         // A local file that is not there is the one failure retrying cannot
@@ -486,6 +499,7 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         item: MediaItem,
         uri: Uri?,
         position: Long,
+        beforeRead: Boolean = false,
     ): String? {
         val mediaId = item.mediaId
         // Already declared, and still unreadable: this is a real failure and
@@ -496,11 +510,19 @@ internal class PlaybackErrorRecovery(host: PlaybackErrorRecoveryHost) : Playback
         val reopenedUri = StreamContainer.markedForManifestReopen(playbackUri.toString(), mime)
         if (reopenedUri == playbackUri.toString()) return null
 
-        TrackLog.w(
-            "BitChord",
-            "$mediaId was served a manifest through a progressive source; reopening it as $mime",
-            about = mediaId,
-        )
+        if (beforeRead) {
+            TrackLog.d(
+                "BitChord",
+                "$mediaId resolved to a manifest before reading media bytes; opening as $mime",
+                about = mediaId,
+            )
+        } else {
+            TrackLog.w(
+                "BitChord",
+                "$mediaId was served a manifest through a progressive source; reopening it as $mime",
+                about = mediaId,
+            )
+        }
         // Not claimed as [retryingMediaId], on the same reasoning as
         // [restreamMissingLocalFile]: that flag stops a retry against the same
         // stream refilling its own budget, and this is the first attempt this

@@ -77,6 +77,25 @@ class SharedCallsTest {
     }
 
     @Test
+    fun `a producer throwing an exception is not cached for the window`() = runBlocking {
+        val calls = AtomicInteger()
+        val shared = shared<String>(ttlMs = 60_000)
+
+        val first = shared.get("q", { "" }) {
+            if (calls.incrementAndGet() == 1) throw IllegalStateException("unexpected boom")
+            Result.success("recovered")
+        }
+        assertTrue(first.isFailure)
+
+        val second = shared.get("q", { "" }) {
+            calls.incrementAndGet()
+            Result.success("recovered")
+        }
+        assertEquals("recovered", second.getOrNull())
+        assertEquals(2, calls.get())
+    }
+
+    @Test
     fun `an explicit refresh drops a completed answer`() = runBlocking {
         val calls = AtomicInteger()
         val shared = shared<String>(ttlMs = 60_000)
