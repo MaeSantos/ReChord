@@ -519,9 +519,7 @@ object SourceResolver {
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
         val request = requestForNow()
-        val quick = rankedAbove(youtube.configId, active).filter {
-            it.kind.worthPrefetching || (request == StreamRequest.Lossless && it.kind == SourceKind.ADDON)
-        }
+        val quick = rankedAbove(youtube.configId, active).filter { it.kind.worthPrefetching }
         if (quick.isEmpty()) return null
         val (source, stream) = bestAcross(
             quick,

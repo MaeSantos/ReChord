@@ -69,6 +69,7 @@ import com.music.bitchord.data.smb.SmbRepository
 import com.music.bitchord.data.webdav.WebDavRepository
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.sources.AddonSource
+import com.music.bitchord.data.sources.addon.AddonClient
 import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.sources.SourceHealth
 import com.music.bitchord.data.sources.SourceKind
@@ -1174,8 +1175,8 @@ internal fun BulkSourceImportDialog(onDismiss: () -> Unit) {
                             val seen = mutableSetOf<String>()
                             batch.forEachIndexed { index, url ->
                                 progress = "Checking ${index + 1} of ${batch.size}"
-                                // Avoid a duplicate network request for identical pasted lines.
-                                if (!seen.add(url)) {
+                                // Avoid a duplicate network request for identical pasted lines or share blobs.
+                                if (!seen.add(AddonClient.normalizeBase(url))) {
                                     skipped++
                                     return@forEachIndexed
                                 }

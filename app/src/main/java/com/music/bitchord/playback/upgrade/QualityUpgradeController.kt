@@ -1145,7 +1145,7 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
             // fetch Automix makes that neither of those two gates, and a
             // megabyte pulled for an analysis that will not run is a megabyte
             // taken off the connection the party is syncing over.
-            if (!ListenTogether.state.value.inParty && !memoryUnderPressure()) {
+            if (!ListenTogether.state.value.inParty && !memoryUnderPressure() && !StreamContainer.isManifest(stream.url)) {
                 launch(Dispatchers.IO) {
                     AudioCache.warmRange(Uri.parse(upgradedUri), 0, ANALYSIS_HEAD_BYTES)
                 }
@@ -1241,7 +1241,9 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
                 // write to the same disk cache entry and must run in order.
                 if (!renditionAlreadyFilled) AudioCache.discardRendition(Uri.parse(upgradedUri))
 
-                AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
+                if (!StreamContainer.isManifest(stream.url)) {
+                    AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
+                }
             }
             val checking = withContext(Dispatchers.Main) {
                 if (!stillCurrent()) return@withContext null
@@ -1396,8 +1398,13 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         //   upgrade landing at 39889ms, past the 32496ms warmed for it
         // ```
         if (buffered >= wantedThrough || audition.bufferedPercentage >= 100) {
+            val minBytes = provenLoadFloorBytes(
+                bufferedPercentage = audition.bufferedPercentage,
+                durationMs = length,
+                positionMs = audition.currentPosition.coerceAtLeast(0L),
+            )
             // Measured: "buffered through 23466ms" with 2.7kB actually cached, and the swap then looped.
-            if (bytesLoaded < MIN_PROVEN_LOAD_BYTES) return Audition.Waiting
+            if (bytesLoaded < minBytes) return Audition.Waiting
             return Audition.Ready(buffered)
         }
         return Audition.Waiting
@@ -1650,6 +1657,21 @@ internal class QualityUpgradeController(host: QualityUpgradeControllerHost) : Qu
         const val UPGRADE_PREBUFFER_MS = 12_000L
         /** Loaded media bytes an audition needs before its buffered position is believed. */
         const val MIN_PROVEN_LOAD_BYTES = UPGRADE_HEADER_BYTES
+        /** Lower clamp for fully-buffered short tracks or end-of-track tails (16 KiB). */
+        const val MIN_FULLY_BUFFERED_LOAD_BYTES = 16L * 1024
+        /** Conservative floor bitrate (32 kbps = 4,000 B/s) when fully buffered. */
+        private const val PROVEN_FLOOR_BYTES_PER_SEC = 4_000L
+
+        internal fun provenLoadFloorBytes(
+            bufferedPercentage: Int,
+            durationMs: Long,
+            positionMs: Long,
+        ): Long {
+            if (bufferedPercentage < 100 || durationMs <= 0L) return MIN_PROVEN_LOAD_BYTES
+            val remainingMs = (durationMs - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+            val estimatedBytes = (remainingMs * PROVEN_FLOOR_BYTES_PER_SEC) / 1_000L
+            return estimatedBytes.coerceIn(MIN_FULLY_BUFFERED_LOAD_BYTES, MIN_PROVEN_LOAD_BYTES)
+        }
         /**
          * Opening fetched after an upgrade so the track stays analysable. Four
          * megabytes is a little over twelve seconds of lossless — the shortest

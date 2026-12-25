@@ -1,5 +1,6 @@
 package com.music.bitchord.playback.recovery
 
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -8,7 +9,62 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.playback.QualityUpgrade
+import com.music.bitchord.playback.StreamContainer
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Raised when a progressive Media3 source opens a virtual `bitchord://` URI
+ * that resolved to a DASH or HLS manifest. Handled immediately by
+ * [PlaybackErrorRecovery] before any manifest bytes are read or cached.
+ */
+internal class ManifestSourceRequired : IOException("Playback requires a manifest source")
+
+internal fun Throwable?.isManifestSourceRequired(): Boolean {
+    var cause = this
+    var depth = 0
+    while (cause != null && depth++ < 8) {
+        if (cause is ManifestSourceRequired) return true
+        cause = cause.cause?.takeIf { it !== cause }
+    }
+    return false
+}
+
+/**
+ * Pure-JVM predicate for [checkDirectManifestReopen]: returns true when a
+ * direct playback open on a virtual `bitchord://` URI resolved to a DASH/HLS
+ * manifest before it has been marked for manifest reopen or forced via upgrade.
+ */
+internal fun shouldReopenManifestBeforeRead(
+    uriString: String,
+    scheme: String?,
+    resolvedUrl: String,
+    reopenManifests: Boolean,
+    hasForcedStream: Boolean,
+): Boolean =
+    reopenManifests &&
+        scheme == "bitchord" &&
+        StreamContainer.isManifest(resolvedUrl) &&
+        !StreamContainer.hasManifestReopenMarker(uriString) &&
+        !hasForcedStream
+
+/**
+ * Signals [PlaybackErrorRecovery] to reopen as `DashMediaSource`/`HlsMediaSource`
+ * before fetching bytes when a direct playback source resolves to a manifest.
+ */
+internal fun checkDirectManifestReopen(uri: Uri, resolvedUrl: String, reopenManifests: Boolean) {
+    if (shouldReopenManifestBeforeRead(
+            uriString = uri.toString(),
+            scheme = uri.scheme,
+            resolvedUrl = resolvedUrl,
+            reopenManifests = reopenManifests,
+            hasForcedStream = QualityUpgrade.forcedStream(uri) != null,
+        )
+    ) {
+        throw ManifestSourceRequired()
+    }
+}
 
 /**
  * Media3's retry budget, with one thing added: a load error that cannot
@@ -37,11 +93,11 @@ internal class PermanentAwareLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() 
         return super.getRetryDelayMsFor(loadErrorInfo)
     }
 
-    private fun isPermanent(error: Throwable?): Boolean {
+    internal fun isPermanent(error: Throwable?): Boolean {
         var cause = error
         var depth = 0
         while (cause != null && depth++ < CAUSE_DEPTH) {
-            if (cause is StreamResolver.PermanentlyUnplayableException) return true
+            if (cause is StreamResolver.PermanentlyUnplayableException || cause is ManifestSourceRequired) return true
             cause = cause.cause?.takeIf { it !== cause }
         }
         return false

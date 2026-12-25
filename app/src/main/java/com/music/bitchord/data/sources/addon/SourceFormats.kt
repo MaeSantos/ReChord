@@ -56,7 +56,7 @@ sealed interface DetectedFormat {
 internal fun cleartextAddonRefusal(url: String, cleartextAllowed: Boolean): String? {
     val parsed = url.toHttpUrlOrNull() ?: return null
     if (!cleartextAllowed && parsed.scheme == "http") {
-        return "ReChord requires an HTTPS addon address; plain HTTP is blocked by this build's network policy"
+        return "ReChord requires an HTTPS addon address (plain HTTP is allowed on localhost or local networks such as 192.168.x.x)"
     }
     return null
 }
@@ -92,14 +92,20 @@ object SourceFormats {
      *     guessed, still works, and there is no honest reason to turn it away
      *     over a missing description of something that demonstrably functions.
      */
-    suspend fun identify(rawUrl: String): Result<DetectedFormat> = withContext(Dispatchers.IO) {
-        val url = rawUrl.trim().trimEnd('/')
+    suspend fun identify(rawUrl: String): Result<DetectedFormat> =
+        identify(rawUrl) { com.music.bitchord.data.sources.cleartextPermitted(it) }
+
+    internal suspend fun identify(
+        rawUrl: String,
+        cleartextAllowed: (String) -> Boolean,
+    ): Result<DetectedFormat> = withContext(Dispatchers.IO) {
+        val url = AddonUrlCodec.resolve(rawUrl).trim().trimEnd('/')
         if (url.toHttpUrlOrNull() == null) {
             return@withContext Result.success(
                 DetectedFormat.Unsupported("That is not a web address ReChord can open"),
             )
         }
-        cleartextAddonRefusal(url, cleartextAllowed = com.music.bitchord.data.sources.cleartextPermitted(url))?.let { refusal ->
+        cleartextAddonRefusal(url, cleartextAllowed = cleartextAllowed(url))?.let { refusal ->
             return@withContext Result.success(DetectedFormat.Unsupported(refusal))
         }
 
