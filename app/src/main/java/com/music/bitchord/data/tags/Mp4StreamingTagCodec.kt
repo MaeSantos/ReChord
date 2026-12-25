@@ -64,7 +64,7 @@ internal object Mp4StreamingTagCodec : AudioTagCodec {
      * Streaming MP4/M4A metadata rewriter supporting text tags, lyrics (`©lyr` + [WORD_LYRICS_FIELD]),
      * cover art (`covr`), and optional fragmented-MP4 `sidx` insertion in a single streaming copy.
      */
-    fun rewriteWithExtras(
+    override fun rewriteWithExtras(
         inputFile: File,
         outputFile: File,
         tags: EditableTags?,

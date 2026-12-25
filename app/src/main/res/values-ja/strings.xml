@@ -2134,4 +2134,41 @@
     <string name="stop_after_this_track">この曲の後に停止</string>
     <string name="cancel_stop_after_track">曲後の停止をキャンセル</string>
     <string name="after_selected_track">%1$s の後</string>
+    <string name="equalizer_peq">PEQ</string>
+    <string name="equalizer_peq_default_name">インポート済み PEQ</string>
+    <string name="equalizer_peq_import_failed">PEQプロファイルを読み込めませんでした</string>
+    <string name="equalizer_peq_imported_single">%1$s をインポートしました</string>
+    <string name="equalizer_peq_imported_multiple">%1$d 件のPEQプロファイルをインポートしました</string>
+    <string name="equalizer_peq_profiles">パラメトリックEQプロファイル</string>
+    <string name="equalizer_peq_import_footer">Equalizer APO、AutoEQ、squig.link (.txt)、Poweramp (.json)（最大20バンド）に対応。</string>
+    <string name="equalizer_peq_import">PEQプロファイルをインポート</string>
+    <string name="equalizer_peq_import_subtitle">AutoEQ .txt または Poweramp .json を読み込む</string>
+    <string name="equalizer_peq_empty_title">PEQプロファイルがありません</string>
+    <string name="equalizer_peq_empty_subtitle">.txt または .json ファイルをインポートして適用</string>
+    <string name="equalizer_peq_bands_header">有効なバンド (%1$d)</string>
+    <string name="equalizer_peq_profile_meta">%1$d バンド · プリアンプ %2$s</string>
+    <string name="equalizer_rename_preset_title">プロファイル名を変更</string>
+    <string name="speed_pitch_title">速度とピッチ</string>
+    <string name="speed_pitch_subtitle">再生速度、半音ピッチ、A=432 Hz チューニング</string>
+    <string name="speed_pitch_bit_perfect_bypassed">USBビットパーフェクト出力中はバイパスされます。</string>
+    <string name="playback_speed">速度</string>
+    <string name="playback_pitch">ピッチ</string>
+    <string name="tuning_432hz_title">A=432 Hz チューニング</string>
+    <string name="tuning_432hz_subtitle">基準ピッチを31.8セント下げる (432/440 Hz)</string>
+    <string name="speed_pitch_reset">リセット</string>
+    <string name="local_save_lyrics">歌詞を保存</string>
+    <string name="local_lyrics_loading">歌詞を検索中…</string>
+    <string name="local_lyrics_saving">歌詞を保存中…</string>
+    <string name="local_lyrics_unavailable">この曲の歌詞が見つかりません。</string>
+    <string name="local_lyrics_save_lrc">同期歌詞を保存 (.lrc)</string>
+    <string name="local_lyrics_save_lrc_subtitle">タイムスタンプ付きファイルを音声と同じ場所に保存</string>
+    <string name="local_lyrics_no_synced_available">この曲はテキスト歌詞のみ利用可能です</string>
+    <string name="local_lyrics_save_txt">テキストで保存 (.txt)</string>
+    <string name="local_lyrics_save_txt_subtitle">タイムスタンプなしで歌詞を保存</string>
+    <string name="local_lyrics_embed_file">音声ファイルに埋め込む</string>
+    <string name="local_lyrics_embed_file_subtitle">メタデータに書き込み (FLAC, M4A, MP3, OGG, OPUS)</string>
+    <string name="local_lyrics_embed_cue_disabled">分割CUEトラックでは利用不可（.lrc保存を使用）</string>
+    <string name="local_lyrics_saved_sidecar">.%1$s 歌詞ファイルを保存しました</string>
+    <string name="local_lyrics_embedded">歌詞を音声ファイルに埋め込みました</string>
+    <string name="local_lyrics_save_failed">歌詞を保存できませんでした</string>
 </resources>

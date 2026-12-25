@@ -2138,4 +2138,41 @@
     <string name="stop_after_this_track">Detener después de esta pista</string>
     <string name="cancel_stop_after_track">Cancelar detención tras pista</string>
     <string name="after_selected_track">Después de %1$s</string>
+    <string name="equalizer_peq">PEQ</string>
+    <string name="equalizer_peq_default_name">PEQ importado</string>
+    <string name="equalizer_peq_import_failed">No se pudo leer el perfil PEQ</string>
+    <string name="equalizer_peq_imported_single">Importado %1$s</string>
+    <string name="equalizer_peq_imported_multiple">%1$d perfiles PEQ importados</string>
+    <string name="equalizer_peq_profiles">Perfiles EQ paramétricos</string>
+    <string name="equalizer_peq_import_footer">Compatible con Equalizer APO, AutoEQ, squig.link (.txt) y Poweramp (.json) hasta 20 bandas.</string>
+    <string name="equalizer_peq_import">Importar perfil PEQ</string>
+    <string name="equalizer_peq_import_subtitle">Cargar AutoEQ .txt o Poweramp .json</string>
+    <string name="equalizer_peq_empty_title">Sin perfiles PEQ importados</string>
+    <string name="equalizer_peq_empty_subtitle">Importa un archivo .txt o .json para aplicar EQ paramétrico</string>
+    <string name="equalizer_peq_bands_header">Bandas activas (%1$d)</string>
+    <string name="equalizer_peq_profile_meta">%1$d bandas · Preamplificador %2$s</string>
+    <string name="equalizer_rename_preset_title">Renombrar perfil</string>
+    <string name="speed_pitch_title">Velocidad y tono</string>
+    <string name="speed_pitch_subtitle">Tempo de reproducción, semitonos y afinación A=432 Hz</string>
+    <string name="speed_pitch_bit_perfect_bypassed">Omitido mientras la salida USB Bit-Perfect está activa.</string>
+    <string name="playback_speed">Velocidad</string>
+    <string name="playback_pitch">Tono</string>
+    <string name="tuning_432hz_title">Afinación A=432 Hz</string>
+    <string name="tuning_432hz_subtitle">Bajar tono de concierto 31,8 cents (432/440 Hz)</string>
+    <string name="speed_pitch_reset">Restablecer</string>
+    <string name="local_save_lyrics">Guardar letra</string>
+    <string name="local_lyrics_loading">Buscando letra…</string>
+    <string name="local_lyrics_saving">Guardando letra…</string>
+    <string name="local_lyrics_unavailable">No se encontró letra para esta pista.</string>
+    <string name="local_lyrics_save_lrc">Guardar sincronizada (.lrc)</string>
+    <string name="local_lyrics_save_lrc_subtitle">Guardar archivo con tiempos junto al audio</string>
+    <string name="local_lyrics_no_synced_available">Solo hay letra sin sincronizar para esta pista</string>
+    <string name="local_lyrics_save_txt">Guardar texto (.txt)</string>
+    <string name="local_lyrics_save_txt_subtitle">Guardar letra sin marcas de tiempo</string>
+    <string name="local_lyrics_embed_file">Incrustar en archivo de audio</string>
+    <string name="local_lyrics_embed_file_subtitle">Escribir letra en metadatos (FLAC, M4A, MP3, OGG, OPUS)</string>
+    <string name="local_lyrics_embed_cue_disabled">No disponible para pistas CUE divididas; guarda un .lrc</string>
+    <string name="local_lyrics_saved_sidecar">Archivo de letra .%1$s guardado</string>
+    <string name="local_lyrics_embedded">Letra incrustada en el archivo de audio</string>
+    <string name="local_lyrics_save_failed">No se pudo guardar la letra</string>
 </resources>

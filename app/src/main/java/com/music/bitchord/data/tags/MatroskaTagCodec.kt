@@ -62,7 +62,7 @@ internal object MatroskaTagCodec : AudioTagCodec {
      * Streaming Matroska/WebM rewriter supporting editable tags, lyrics (`LYRICS` + [WORD_LYRICS_FIELD]),
      * and cover art (`Attachments`) without loading audio `Cluster`s into memory.
      */
-    fun rewriteWithExtras(
+    override fun rewriteWithExtras(
         inputFile: File,
         outputFile: File,
         tags: EditableTags?,

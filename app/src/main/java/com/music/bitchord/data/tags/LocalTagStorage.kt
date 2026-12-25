@@ -52,8 +52,9 @@ internal object LocalTagStorage {
         context: Context,
         song: Song,
         extHint: String?,
-        tags: EditableTags,
+        tags: EditableTags?,
         afterSystemGrant: Boolean,
+        extras: ExtraTagPayload? = null,
     ): CommitResult {
         val appContext = context.applicationContext
         val directFile = song.localPath?.let(::File)?.takeIf { it.exists() && it.isFile }
@@ -117,7 +118,13 @@ internal object LocalTagStorage {
         val tmpOut = sameDirTmp ?: File.createTempFile("rechord-tag-out-", ".${extHint ?: "bin"}", appContext.cacheDir)
 
         try {
-            val rewritten = runCatching { codec.rewrite(inputFile, tmpOut, tags) }
+            val rewritten = runCatching {
+                if (extras != null) {
+                    codec.rewriteWithExtras(inputFile, tmpOut, tags, extras)
+                } else {
+                    tags != null && codec.rewrite(inputFile, tmpOut, tags)
+                }
+            }
                 .onFailure { Log.w(TAG, "tag codec ${codec.name} failed for ${song.title}: ${it.message}") }
                 .getOrDefault(false)
             val inputLen = inputFile.length()

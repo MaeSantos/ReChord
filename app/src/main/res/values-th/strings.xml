@@ -2139,4 +2139,41 @@
     <string name="stop_after_this_track">หยุดหลังเพลงนี้</string>
     <string name="cancel_stop_after_track">ยกเลิกการหยุดหลังเพลง</string>
     <string name="after_selected_track">หลัง %1$s</string>
+    <string name="equalizer_peq">PEQ</string>
+    <string name="equalizer_peq_default_name">Imported PEQ</string>
+    <string name="equalizer_peq_import_failed">Could not read PEQ profile</string>
+    <string name="equalizer_peq_imported_single">Imported %1$s</string>
+    <string name="equalizer_peq_imported_multiple">Imported %1$d PEQ profiles</string>
+    <string name="equalizer_peq_profiles">Parametric EQ profiles</string>
+    <string name="equalizer_peq_import_footer">Supports Equalizer APO, AutoEQ, squig.link (.txt), and Poweramp (.json) files up to 20 bands.</string>
+    <string name="equalizer_peq_import">Import PEQ profile</string>
+    <string name="equalizer_peq_import_subtitle">Load AutoEQ .txt or Poweramp .json</string>
+    <string name="equalizer_peq_empty_title">No PEQ profiles imported</string>
+    <string name="equalizer_peq_empty_subtitle">Import a .txt or .json file to apply parametric EQ</string>
+    <string name="equalizer_peq_bands_header">Active bands (%1$d)</string>
+    <string name="equalizer_peq_profile_meta">%1$d bands · Preamp %2$s</string>
+    <string name="equalizer_rename_preset_title">Rename profile</string>
+    <string name="speed_pitch_title">Speed &amp; Pitch</string>
+    <string name="speed_pitch_subtitle">Playback tempo, semitone pitch, and A=432 Hz tuning</string>
+    <string name="speed_pitch_bit_perfect_bypassed">Bypassed while Direct USB Bit-Perfect output is active.</string>
+    <string name="playback_speed">Speed</string>
+    <string name="playback_pitch">Pitch</string>
+    <string name="tuning_432hz_title">A=432 Hz tuning</string>
+    <string name="tuning_432hz_subtitle">Shift concert pitch down 31.8 cents (432/440 Hz)</string>
+    <string name="speed_pitch_reset">Reset</string>
+    <string name="local_save_lyrics">Save lyrics</string>
+    <string name="local_lyrics_loading">Looking up lyrics…</string>
+    <string name="local_lyrics_saving">Saving lyrics…</string>
+    <string name="local_lyrics_unavailable">No lyrics found for this track.</string>
+    <string name="local_lyrics_save_lrc">Save synced (.lrc)</string>
+    <string name="local_lyrics_save_lrc_subtitle">Save timestamped sidecar file next to audio</string>
+    <string name="local_lyrics_no_synced_available">Only plain text lyrics available for this track</string>
+    <string name="local_lyrics_save_txt">Save plain (.txt)</string>
+    <string name="local_lyrics_save_txt_subtitle">Save plain lyrics without timestamps</string>
+    <string name="local_lyrics_embed_file">Embed into audio file</string>
+    <string name="local_lyrics_embed_file_subtitle">Write lyrics into file metadata (FLAC, M4A, MP3, OGG, OPUS)</string>
+    <string name="local_lyrics_embed_cue_disabled">Not available for split CUE tracks; save a .lrc sidecar instead</string>
+    <string name="local_lyrics_saved_sidecar">Saved .%1$s lyrics file</string>
+    <string name="local_lyrics_embedded">Lyrics embedded into audio file</string>
+    <string name="local_lyrics_save_failed">Could not save lyrics</string>
 </resources>
